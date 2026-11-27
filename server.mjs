@@ -1,0 +1,19 @@
+import {createServer} from 'node:http';
+import {loadConfig} from './server/config.mjs';
+import {createAuth} from './server/auth.mjs';
+import {createApp} from './server/app.mjs';
+import {loadFiles} from './server/files.mjs';
+const config=loadConfig(),files=await loadFiles(import.meta.dirname,config.privateDir),app=createApp(config,{...files,auth:createAuth(config)});
+const server=createServer({maxHeaderSize:16384,requestTimeout:30000,headersTimeout:15000},async(req,res)=>{
+ try{
+  if(req.headers.host!==new URL(config.origin).host&&req.url!=='/healthz'){res.writeHead(400);return res.end('Invalid host');}
+  const chunks=[];let size=0;
+  for await(const chunk of req){size+=chunk.length;if(size>config.maxBody){res.writeHead(413);res.end('Request too large');req.destroy();return;}chunks.push(chunk);}
+  const method=req.method||'GET';
+  const response=await app(new Request(new URL(req.url,config.origin),{method,headers:req.headers,body:['GET','HEAD'].includes(method)?undefined:Buffer.concat(chunks)}));
+  const headers=Object.fromEntries(response.headers);const cookies=response.headers.getSetCookie();if(cookies.length)headers['set-cookie']=cookies;
+  res.writeHead(response.status,headers);res.end(method==='HEAD'?undefined:Buffer.from(await response.arrayBuffer()));
+ }catch{if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});res.end('Server error');}
+});
+server.listen(config.port,'0.0.0.0',()=>console.log('Stunnenberg server ready'));
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{server.close(()=>process.exit(0));setTimeout(()=>process.exit(1),20000).unref();});
