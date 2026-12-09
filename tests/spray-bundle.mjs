@@ -1,0 +1,5 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+const built=await readFile('dist/server/index.js','utf8'),worker=(await import('data:text/javascript;base64,'+Buffer.from(built).toString('base64'))).default;
+const html=await (await worker.fetch(new Request('https://example.test/'))).text();assert.match(html,/calculation.js\?v=shared-design-1/);const response=await worker.fetch(new Request('https://example.test/calculation.js?v=compact-spray-1'));assert.equal(response.status,200);assert.match(response.headers.get('Content-Type'),/javascript/);const js=await response.text(),ctx=vm.createContext({document:{addEventListener(){}}});vm.runInContext(js,ctx);assert.equal(vm.runInContext('typeof Calculation.startSpray',ctx),'function');assert.equal(vm.runInContext('typeof SprayCalculation.editor',ctx),'function');const app=await (await worker.fetch(new Request('https://example.test/app.js'))).text();assert.match(app,/if\(a==='choose-spray'\)\{try\{Calculation.startSpray\(\)/);console.log('PASS: built deployment contains spray calculator and direct entry in the main calculation bundle.');

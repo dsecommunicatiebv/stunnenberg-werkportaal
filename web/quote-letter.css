@@ -1,0 +1,65 @@
+/* Letter layout based on the user's Access offer, scoped away from portal controls. */
+.quote-letter.document{background:#fff;color:#191919;font:14px/1.45 Arial,Helvetica,sans-serif;letter-spacing:0;padding:0;border:1px solid #e5e5e5;border-radius:0;box-shadow:0 3px 18px #0000000d;min-height:1000px;display:flex;flex-direction:column;overflow-wrap:anywhere}
+.quote-letter *{box-sizing:border-box}
+.quote-letter-content{padding:24px 34px 28px;flex:1}
+.quote-letter .quote-letterhead{width:100%;border-collapse:collapse;table-layout:fixed;margin:0 0 36px;white-space:normal}
+.quote-letter .quote-letterhead td{padding:0;border:0;background:#fff;vertical-align:top}
+.quote-letter .quote-letterhead td:last-child{text-align:right}
+.quote-letter .quote-logo{width:205px;max-width:100%;height:auto;display:inline-block}
+.quote-letter .quote-recipient{font:14px/1.45 Arial,Helvetica,sans-serif;min-height:95px;margin:0 0 40px;font-style:normal}
+.quote-letter .quote-recipient strong{font-weight:400}
+.quote-letter .quote-recipient p{margin:14px 0 0}
+.quote-letter .quote-date{margin:0 0 20px}
+.quote-letter h2.quote-number{font:bold 18px/1.3 Arial,Helvetica,sans-serif;letter-spacing:0;text-transform:none;margin:0 0 5px}
+.quote-letter .quote-state{font-size:11px;color:#666;margin:0 0 25px}
+.quote-letter .quote-intro{margin:0 0 14px;line-height:1.45;font-size:13px}
+.quote-letter h3.quote-project{font:bold 15px/1.4 Arial,Helvetica,sans-serif;letter-spacing:0;text-transform:none;border-top:1px solid #222;border-bottom:1px solid #222;padding:5px 0;margin:0}
+.quote-letter .quote-items{width:100%;table-layout:fixed;border-collapse:collapse;white-space:normal;margin:0}
+.quote-letter .quote-items th{background:#fff;color:#333;border:0;padding:5px 0 7px;text-transform:none;letter-spacing:0;font:12px Arial,Helvetica,sans-serif;text-align:left}
+.quote-letter .quote-items th:last-child{width:110px;text-align:right}
+.quote-letter .quote-items td{vertical-align:top;padding:7px 0 12px;border:0;color:#191919;font:13px/1.45 Arial,Helvetica,sans-serif;white-space:normal}
+.quote-letter .quote-items .quote-line-number{width:24px;padding-right:6px}
+.quote-letter .quote-line-title{display:block;font-weight:700;margin-bottom:3px}
+.quote-letter .quote-items .quote-description{padding-right:18px}
+.quote-letter .quote-items p{font:13px/1.45 Arial,Helvetica,sans-serif;color:#191919;white-space:pre-wrap;margin:3px 0 7px}
+.quote-letter .quote-line-price{width:110px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap!important}
+.quote-letter .quote-specifications{font-size:12px;line-height:1.4}
+.quote-letter .quote-spec{margin:2px 0}
+.quote-letter .quote-spec span{display:inline;color:#444;font-size:12px;margin:0 5px 0 0}
+.quote-letter .quote-spec strong{font-size:12px;font-weight:400}
+.quote-letter .quote-amount-summary{border-top:1px solid #222;padding-top:9px;margin:0 0 16px;text-align:right;break-inside:avoid}
+.quote-letter .quote-amount-summary>div{display:flex;justify-content:flex-end;gap:24px;margin:4px 0;font-size:13px}
+.quote-letter .quote-amount-summary strong{min-width:110px;font-weight:400;font-variant-numeric:tabular-nums}
+.quote-letter .quote-grand-total{font-weight:700}.quote-letter .quote-grand-total strong{font-weight:700}
+.quote-letter .quote-amount-summary p{font-size:12px;margin:5px 0}
+.quote-letter .quote-conditions p{font-size:11px;line-height:1.4;margin:4px 0}
+.quote-letter .quote-prototype{color:#777;font-size:10px!important}
+.quote-letter .quote-footer{display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;gap:16px;color:#fff;background:linear-gradient(105deg,#ffb52c,#ffa21e);padding:20px 26px 17px 34px;clip-path:polygon(0 20%,3% 0,100% 0,100% 80%,97% 100%,0 100%);font:11px/1.4 Arial,Helvetica,sans-serif;margin-top:auto}
+.quote-letter .quote-footer strong{font-weight:400}
+.drawer:has(.quote-letter){width:min(1040px,100%)}
+.quote-print-page{margin:0;background:#eee;color:#191919;padding:20px;font-family:Arial,Helvetica,sans-serif}
+.quote-print-page .quote-letter{max-width:210mm;margin:0 auto;min-height:285mm}
+.quote-print-actions{max-width:210mm;margin:0 auto 12px;text-align:right}
+.quote-print-actions button{padding:9px 14px;background:#ffa21e;border:0;font-weight:700;cursor:pointer}
+@media(max-width:600px){.quote-letter-content{padding:20px 16px}.quote-letter .quote-letterhead{margin-bottom:24px}.quote-letter .quote-logo{width:155px}.quote-letter .quote-items th:last-child,.quote-letter .quote-line-price{width:95px}.quote-letter .quote-items .quote-description{padding-right:10px}.quote-letter .quote-footer{grid-template-columns:1fr 1fr;gap:12px;padding:20px 16px}.quote-print-page{padding:0}}
+@page{size:A4;margin:12mm 12mm 37mm;@bottom-right{content:'Pagina ' counter(page) ' van ' counter(pages);font:8pt Arial;color:#333}}
+@media print{
+ html,body.quote-print-page{background:#fff;margin:0;padding:0}
+ .quote-print-actions{display:none}
+ .quote-print-page .quote-letter{border:0;box-shadow:none;min-height:0;max-width:none;width:100%;display:block}
+ .quote-letter-content{padding:0}
+ .quote-letter .quote-letterhead{margin-bottom:10mm}
+ .quote-letter .quote-recipient{margin-bottom:12mm}
+ .quote-letter .quote-footer{position:fixed;bottom:-31mm;left:-12mm;right:-12mm;min-height:29mm;height:auto;margin:0;padding:5mm 12mm 4mm;font-size:7pt;line-height:1.3;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .quote-letter .quote-items thead{display:table-header-group}
+ .quote-letter .quote-items tr,.quote-letter .quote-amount-summary,.quote-letter .quote-conditions{break-inside:avoid}
+}
+
+.quote-letter .quote-grand-total{border-top:1px solid #222;padding-top:7px;width:300px;max-width:100%;margin:7px 0 0 auto!important}.quote-letter .quote-vat-controls{margin-top:12px;font-size:11px}.quote-letter .quote-vat-missing{color:#8d2f20;font-weight:bold}.customer-vat-field{margin:12px 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}@media print{.quote-vat-controls{display:none!important}}
+
+/* End the VAT explanation at the totals label column, before the amount. */
+.quote-letter .quote-amount-summary .quote-vat-explanation{margin-right:134px;text-align:right}
+
+.quote-letter .quote-amount-summary .quote-vat-check{text-align:left;color:#52604d;margin-top:12px}.quote-letter .quote-amount-summary .quote-vat-warning{color:#8d2f20;background:#fff4dd;padding:9px 12px}@media print{.quote-vat-check{display:none!important}}
+
+.print-price-editor{grid-column:1/-1;background:#fff8d5;border:1px solid #e5dcc1;border-radius:8px;padding:14px;margin:10px 0;font-size:14px}.print-price-editor h4{margin:0 0 8px}.print-price-editor p{font-size:14px}.print-price-editor input{max-width:180px}

@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createWorker} from '../worker/index.mjs';
+const directory={customers:[{number:3932,name:'Klant A',searchName:'A',city:'Ede'},{number:7509,name:'Klant B',city:'Elst'},{number:99,name:'Geblokkeerd',blocked:true}],contacts:[{id:'c1',customerNumber:3932},{id:'c2',customerNumber:7509}],addresses:[{id:'a1',customerNumber:3932},{id:'a2',customerNumber:7509}],colors:[{id:'p1',customerNumber:3932,ink:true,foil:false,paint:true},{id:'p2',customerNumber:7509}]};
+directory.billing=[{id:'b1',customerNumber:3932,invoiceEmail:'factuur@example.test'},{id:'b2',customerNumber:7509,invoiceEmail:'ander@example.test'}];
+const worker=createWorker({}, {directory});
+const hdr={'oai-authenticated-user-id':'owner','oai-authenticated-user-email':'arnoud@stunnenberg.nl'};
+const req=(path,headers=hdr,method='GET')=>worker.fetch(new Request('https://example.test'+path,{headers,method}));
+assert.equal((await req('/api/directory/customer?number=3932',{})).status,403);
+assert.equal((await req('/api/directory/customer?number=3932',{...hdr,'oai-authenticated-user-email':'other@example.test'})).status,403);
+assert.equal((await req('/api/directory/search?q=klant',{...hdr,origin:'https://other.test'})).status,403);
+assert.equal((await req('/api/directory/search?q=klant',hdr,'POST')).status,405);
+const found=await (await req('/api/directory/search?q=klant')).json();assert.equal(found.customers.length,2);assert.deepEqual(Object.keys(found.customers[0]),['number','name','city']);
+assert.equal((await(await req('/api/directory/search?q=geblokkeerd')).json()).customers.length,0);
+const selected=await(await req('/api/directory/customer?number=3932')).json();assert.equal(selected.billing.length,1);assert.equal(selected.billing[0].id,'b1');assert.equal(selected.contacts.length,1);assert.equal(selected.contacts[0].id,'c1');assert.equal(selected.addresses[0].id,'a1');assert.equal(selected.colors[0].paint,true);
+assert.equal((await req('/private-data/customer-directory.json')).status,404);assert.equal((await req('/api/directory/all')).status,404);assert.equal((await req('/api/directory/customer?number=0')).status,400);
+const actual=JSON.parse(await readFile('private-data/customer-directory.json','utf8'));
+assert.ok(actual.customers.length>5000);for(const [key,rows] of Object.entries(actual)){const ids=new Set();for(const row of rows){for(const field of Object.keys(row))assert.ok(!/login|wachtwoord|password|kredietlimiet/i.test(field));if(!['billing','customers'].includes(key)){assert.ok(!('iban' in row));assert.ok(!('bankAccount' in row));}const id=key==='customers'?row.number:row.id;assert.ok(!ids.has(id));ids.add(id);}}
+assert.ok(actual.colors.some(c=>c.ink));assert.ok(actual.colors.some(c=>c.foil));assert.ok(actual.colors.some(c=>c.paint));
+console.log('PASS: directory owner authorisation, customer-scoped contact/address/color joins, read-only API, search bounds, blocked customers, no static data download, allowlisted import without credentials/bank data, distinct color flags and authorised bank fields restricted to customer/billing records.');

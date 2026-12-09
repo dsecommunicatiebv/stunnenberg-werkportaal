@@ -1,0 +1,26 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const events={},nodes={},stored={},stub=()=>({innerHTML:'',textContent:'',style:{},classList:{add(){},remove(){}},focus(){},querySelectorAll:()=>[]});let failSave=false;
+const ctx=vm.createContext({console,Date,Intl,structuredClone,crypto:require('crypto').webcrypto,localStorage:{getItem:k=>stored[k]||null,setItem:(k,v)=>{if(failSave)throw Error('quota');stored[k]=v;}},FormData:class{constructor(f){this.data=f.values||{};}get(k){return this.data[k]??null;}*[Symbol.iterator](){yield*Object.entries(this.data);}},document:{body:{style:{}},activeElement:null,querySelector:s=>nodes[s]??(nodes[s]=stub()),addEventListener:(n,f)=>(events[n]??=[]).push(f)},window:{location:{hash:'#stamgegevens'},scrollTo(){},addEventListener(){}},setTimeout:()=>1,clearTimeout(){}});vm.createContext(ctx);
+const scripts=[...fs.readFileSync('web/index.html','utf8').matchAll(/<script src="([^"?]+)/g)].map(m=>m[1]);for(const file of scripts)vm.runInContext(fs.readFileSync('web/'+file,'utf8'),ctx,{filename:file});
+const run=s=>vm.runInContext(s,ctx),V=run('Vehicle');
+
+const F=run('FoilPrices'),groups=run('AccessCatalog.cutPriceGroups');
+assert.ok(groups.length>=60);
+assert.equal(F.match({supplierId:'186',group:' AVR-800-KLR ',width:123}).record.id,'6585');
+assert.equal(F.match({supplierId:'147',group:'AVR-800-KLR',width:123}).record,undefined,'never match a supplier name or a foreign ID');
+assert.equal(F.match({supplierId:'',group:'AVR-800-KLR',width:123}).record,undefined,'missing supplier must not match');
+assert.equal(F.match({supplierId:'186',group:'AVR-800-KLR',width:61}).status,'breedte wijkt af');
+const g=groups.find(g=>g.id==='6585');assert.equal(F.match({supplierId:'186',group:g.group,width:123},[g,{...g,id:'duplicate'}]).status,'meerdere prijzen');
+assert.equal(F.match({supplierId:'186',group:'AVR-SWF-br',width:152.4}).record.id,'6596');
+assert.equal(F.match({supplierId:'147',group:'AVR-SWF-br',width:152.4}).record,undefined);
+let v=run("AccessCatalog.materials.filter(m=>m.supplierId==='186'&&m.name.includes('Avery'))");assert.equal(v.filter(m=>!m.linked).length,0,'all 282 Avery colours linked, including 19 explicit code aliases');
+assert.ok(v.length>=282);
+run("db.masterData={tables:{cutPrices:{'6585':{price:12.34,markup:44}}}};MasterData.apply()");
+v=run("AccessCatalog.materials.filter(m=>m.supplierId==='186'&&m.group==='AVR-800-KLR')");assert.ok(v.length>=70);assert.ok(v.every(m=>m.price===12.34&&m.markup===44));
+const ref=v[0].ref;run("db.masterData.tables.foils={"+JSON.stringify(ref)+":{price:19.25}};MasterData.apply()");assert.equal(V.material(ref).price,19.25,'explicit colour override retains precedence');assert.equal(V.material(v[1].ref).price,12.34);
+run("db.masterData.active={cutPrices:{'6585':false}};MasterData.apply()");assert.ok(!V.search('860-01').some(m=>m.priceId==='6585'),'disabled group hides new colour selections');
+run('db.masterData={};MasterData.apply()');assert.equal(V.search('751-070').find(m=>m.supplierId==='147').price,9.91);
+const rows=F.status();assert.equal(rows.find(s=>s.supplierId==='186').linked,rows.find(s=>s.supplierId==='186').total);
+const page=run('SupplierPriceUpdates.page()');assert.match(page,/Elke zondag om 03:00 uur/);assert.match(page,/Laatste geslaagde prijsupdate/);assert.match(page,/Nog geen geslaagde update vastgelegd/);assert.match(page,/11 snijfolie-prijsgroepen/);assert.match(page,/Verschillende actuele leveranciersprijzen/);
+const before=run('AccessCatalog.supplierPriceUpdates.nauta.lastUpdatedAt');run('MasterData.apply();SupplierPriceUpdates.page()');assert.equal(run('AccessCatalog.supplierPriceUpdates.nauta.lastUpdatedAt'),before,'opening settings never fakes a successful update');
+console.log('PASS: supplier/code/width identity, alias repair, duplicate and missing guards, group-wide price and markup changes, explicit colour overrides, deactivation, verified Nauta price, and truthful supplier update dates.');

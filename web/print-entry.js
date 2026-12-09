@@ -1,0 +1,19 @@
+// Internal print lines start with product selection, then their own calculator.
+// Shared customer/header data belongs to the dossier; no second intake form.
+const PrintEntry=(()=>{
+ let session=0,contextId='',completed=false;
+ function open(){if(clientMode)return;if(typeof Dossiers==='undefined')return;const dossier=Dossiers.context();if(!dossier){Dossiers.start();return;}contextId=dossier.id;completed=false;session++;
+  showModal('Drukwerkregel toevoegen',`<div class="note">${dossier.standalonePurpose?'Losse calculatie':'Aanvraag'}: <strong>${esc(dossier.title)}</strong><br>${dossier.standalonePurpose?'Zonder klantkoppeling.':esc(dossier.client)+' · klant- en PO-gegevens worden overgenomen.'}</div>${CustomerBrands.allowed(dossier)?`<label><span class="label">Merk voor deze regel</span><select class="field" data-print-entry-brand>${['Algemeen','ATAG','ETNA','Pelgrim','ASKO','Hisense'].map(b=>`<option value="${b}">${b}</option>`).join('')}</select></label>`:''}<div class="actions"><button type="button" class="btn" data-standard-open="Drukwerk">Standaard drukwerkcalculatie kiezen</button></div><div class="calculation-choices">${(typeof MasterData==='undefined'?PrintWork.products:MasterData.options('printProducts',PrintWork.products)).map(([key,label])=>`<button type="button" class="calculation-choice" data-print-product="${key}" data-print-entry-session="${session}"><span><strong>${esc(label)}</strong><small>Direct naar de ${key==='anders'?'drukwerkcalculatie':'productcalculatie'}</small></span>${icon('arrow')}</button>`).join('')}</div><div class="note" data-print-entry-error hidden role="alert"></div><div class="actions"><button type="button" class="btn" data-dossier-open="${esc(dossier.id)}">Terug naar aanvraag</button></div>`,'Kies de productsoort. Omschrijving, aantal en specificaties vul je één keer in, bij de calculatie.');
+ }
+ function error(message){const node=document.querySelector('[data-print-entry-error]');if(node){node.hidden=false;node.textContent=message;}toast(message);}
+ function select(type,token){if(typeof MasterData!=='undefined'&&!MasterData.isActive('printProducts',type))return;if(clientMode||completed||Number(token)!==session||!PrintWork.products.some(([key])=>key===type))return;const dossier=Dossiers.get(contextId);if(!dossier||Dossiers.context()?.id!==dossier.id){error('Deze aanvraag is niet meer geselecteerd. Open de aanvraag opnieuw.');return;}
+  completed=true;const label=PrintWork.products.find(([key])=>key===type)[1],brand=document.querySelector('[data-print-entry-brand]')?.value||'Algemeen',date=new Date().toISOString().slice(0,10);
+  const request={id:'A-'+crypto.randomUUID(),client:dossier.client,customerNumber:dossier.customerNumber,brand:CustomerBrands.allowed(dossier)?brand:'',subject:label,route:'Drukwerk',type,qty:1,format:'',material:'',description:'',date,due:'In overleg',dueISO:'',status:'calc',version:1,missing:'Productgegevens en calculatie nog invullen.',history:['Drukwerkregel gestart · '+DateFields.show(date)],files:[],po:dossier.po||'',materialCost:0,production:0,hours:0,rate:75,margin:30};
+  try{Dossiers.attach(request,dossier.id);request.printCalculation=PrintWork.defaults(request);request.printResult=null;}catch(e){completed=false;error(e.message);return;}
+  db.requests.unshift(request);let stored=false;try{stored=save()!==false;}catch{}
+  if(!stored){db.requests=db.requests.filter(r=>r.id!==request.id);completed=false;error('De regel kon niet worden opgeslagen. Kies opnieuw; de aanvraag is niet gewijzigd.');return;}
+  Dossiers.consume();if(request.standalonePurpose)view='Calculaties';render();openDetail(request.id,'calculatie',true);
+ }
+ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-print-product]');if(b)select(b.dataset.printProduct,b.dataset.printEntrySession);});
+ return {open};
+})();

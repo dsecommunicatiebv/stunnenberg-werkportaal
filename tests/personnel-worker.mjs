@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {personnelRoute} from '../worker/personnel.mjs';
+const env={PERSONNEL_GATEWAY_KEY:'test-gateway',PERSONNEL_FUNCTION_URL:'https://function.test',PERSONNEL_PUBLISHABLE_KEY:'public-test'};
+const headers={'oai-authenticated-user-id':'site-user-1','content-type':'application/json',origin:'https://example.test'};
+let last;
+const mock=async(url,opts)=>{last={url,opts,body:JSON.parse(opts.body)};return new Response(JSON.stringify(last.body.action==='login'?{user:{id:'LH',role:'employee'}}:{ok:true}),{status:200});};
+const req=(path,method='POST',body={},extra={})=>new Request('https://example.test/api/personnel/'+path,{method,headers:{...headers,...extra},...(method==='POST'?{body:JSON.stringify(body)}:{})});
+assert.equal((await personnelRoute(new Request('https://example.test/api/personnel/me'),env,mock)).status,401);
+assert.equal((await personnelRoute(req('save','POST',{}, {origin:'https://attacker.test'}),env,mock)).status,403);
+assert.equal((await personnelRoute(new Request('https://example.test/api/personnel/save',{method:'POST',headers:{'oai-authenticated-user-id':'x','content-type':'application/json'},body:'{}'}),env,mock)).status,403);
+const login=await personnelRoute(req('login','POST',{username:'luc',pin:'0000',token:'injected',role:'manager',siteUser:'forged'}),env,mock);assert.equal(login.status,200);const cookie=login.headers.get('set-cookie');assert.match(cookie,/HttpOnly; Secure; SameSite=Strict/);assert.match(cookie,/__Host-st-personnel=[a-f0-9]{64}/);assert.equal(last.body.siteUser,'site-user-1');assert.equal(last.body.payload.role,undefined);assert.notEqual(last.body.payload.token,'injected');assert.ok(!JSON.stringify(await login.json()).includes(last.body.payload.token));
+await personnelRoute(req('me','GET',{}, {cookie:cookie.split(';')[0]}),env,mock);assert.equal(last.body.action,'list');assert.equal(last.body.session,cookie.split(';')[0].split('=')[1]);
+assert.equal((await personnelRoute(req('rosters'),env,mock)).status,404);assert.equal((await personnelRoute(req('save','POST',{text:'x'.repeat(9000)}),env,mock)).status,413);assert.equal((await personnelRoute(req('me','GET'),{},mock)).status,503);
+const logout=await personnelRoute(req('logout'),env,mock);assert.match(logout.headers.get('set-cookie'),/Max-Age=0/);
+console.log('PASS: authenticated platform boundary, strict same-origin writes, HttpOnly secure random sessions, no client role/session injection, bounded input, no public roster action, fail-closed unavailable storage and logout.');

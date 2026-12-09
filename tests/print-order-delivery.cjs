@@ -1,0 +1,17 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const customers={42:{customer:{number:42,name:'Klant',street:'Hoofdweg 1',city:'Elst'},addresses:[{id:1,customerNumber:42,name:'Kantoor',street:'Kantoorweg 1',city:'Elst'},{id:2,customerNumber:42,name:'Magazijn',street:'Magazijnweg 2',city:'Arnhem',default:true},{id:3,customerNumber:999,name:'Andere klant',street:'Vreemdeweg 3',city:'Utrecht'}]},43:{customer:{number:43,name:'Eén locatie',street:'Testweg 1',city:'Elst'},addresses:[]}};
+const events={};let calls=0;
+const doc={addEventListener:(n,fn)=>events[n]=fn,querySelectorAll:()=>[],createElement(){return {innerHTML:'',querySelector(){return {innerHTML:this.innerHTML}}}}};
+const c=vm.createContext({document:doc,structuredClone,console,db:{orders:[{id:'600001-1',customerNumber:42}]},esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),DateFields:{show:s=>s,iso:s=>s},Directory:{async customer(n){calls++;return structuredClone(customers[n]);}}});vm.runInContext(fs.readFileSync('web/print-order-planning.js','utf8'),c);const P=vm.runInContext('PrintOrderPlanning',c);
+function box(n){const area={innerHTML:''},fields={purchaseDeliveryMode:{value:'customer'}};return {dataset:{customerNumber:String(n),purchaseMode:'op'},isConnected:true,area,fields,querySelector(s){if(s==='[data-purchase-destination]')return fields.purchaseDeliveryMode;if(s==='[data-purchase-address-area]')return area;if(s.includes('purchaseDeliveryMode'))return fields.purchaseDeliveryMode;return null;}};}
+(async()=>{
+ assert.equal(P.customerNumber({lineId:'600001-1'}),42);const b=box(42);await P.hydrate({querySelectorAll:()=>[b]});assert.equal(calls,1);assert.match(b.area.innerHTML,/Magazijn/);assert.match(b.area.innerHTML,/Kantoor/);assert.doesNotMatch(b.area.innerHTML,/Andere klant/);
+ const p={route:'drukwerk',code:'prepress',customerNumber:42,purchaseDeliveryMode:'customer',purchaseDeliveryAddressId:'2'};assert.equal(P.destination(p).street,'Magazijnweg 2');assert.equal(P.errors(p).length,0);assert.equal(P.values(p).purchaseDeliveryAddress.name,'Magazijn');
+ const html=P.deliveryFields(p);assert.match(html,/Kies afleverlocatie/);assert.match(html,/value="2" selected/);assert.ok(html.indexOf('Magazijn')<html.indexOf('Kantoor'),'default address appears first');
+ const one=box(43);await P.hydrate({querySelectorAll:()=>[one]});assert.match(P.deliveryFields({...p,customerNumber:43,purchaseDeliveryAddressId:''}),/Ontvangstadres klant/);assert.ok(P.errors({...p,customerNumber:43}).length,'address from customer 42 is not valid for 43');
+ const other=P.deliveryFields({...p,purchaseDeliveryMode:'other',purchaseOtherAddress:'Ontvanger <script>'});assert.match(other,/textarea/);assert.doesNotMatch(other,/<script>/);assert.match(other,/&lt;script>/);
+ const st=P.values({...p,purchaseDeliveryMode:'stunnenberg'});assert.equal(st.purchaseDeliveryAddress.street,'Einsteinweg 8');assert.equal(st.purchaseDeliveryAddressId,'');
+ assert.ok(P.errors({...p,purchaseDeliveryMode:'other',purchaseOtherAddress:' '}).length);assert.equal(P.errors({...p,purchaseDeliveryMode:'other',purchaseOtherAddress:'Poststraat 3'}).length,0);
+ assert.match(P.summary({...p,...P.values(p)}),/Magazijnweg 2/);
+ console.log('PASS: authorized customer loading, multiple/default/single delivery locations, customer ownership, saved snapshots, safe custom address, Stunnenberg and validation.');
+})().catch(e=>{console.error(e);process.exitCode=1});
