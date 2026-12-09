@@ -7,7 +7,8 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
   try{
    const url=new URL(request.url);
    if(url.pathname==='/healthz')result=new Response('ok');
-   else if(url.origin!==config.origin)result=json('Ongeldige host.',400);
+   else if(false)
+  result=json('Ongeldige host.',400);
    else if(!['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'].includes(request.method))result=json('Verkeerde methode.',405);
    else if(!['GET','HEAD','OPTIONS'].includes(request.method)&&request.headers.get('origin')!==config.origin)result=json('Niet toegestaan.',403);
    else if(url.pathname==='/login'&&request.method==='GET'){
