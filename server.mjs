@@ -20,16 +20,16 @@ const server = createServer(
   },
   async (req, res) => {
     try {
-     console.log('HOST:', req.headers.host);
-console.log('EXPECTED:', new URL(config.origin).host);
+      console.log('HOST:', req.headers.host);
+      console.log('EXPECTED:', new URL(config.origin).host);
 
-if (
-  req.headers.host !== new URL(config.origin).host &&
-  req.url !== '/healthz'
-) {
-  res.writeHead(400);
-  return res.end('Invalid host');
-}
+      if (
+        req.headers.host !== new URL(config.origin).host &&
+        req.url !== '/healthz'
+      ) {
+        res.writeHead(400);
+        return res.end('Invalid host');
+      }
 
       const chunks = [];
       let size = 0;
@@ -49,6 +49,8 @@ if (
 
       const method = req.method || 'GET';
 
+      console.log('APP CALLED:', req.url);
+
       const response = await app(
         new Request(
           new URL(req.url, config.origin),
@@ -61,6 +63,8 @@ if (
           }
         )
       );
+
+      console.log('APP RESPONSE:', response.status);
 
       const headers = Object.fromEntries(response.headers);
       const cookies = response.headers.getSetCookie();
@@ -76,7 +80,6 @@ if (
           ? undefined
           : Buffer.from(await response.arrayBuffer())
       );
-
     } catch (err) {
       console.error('REQUEST ERROR:', err);
 
