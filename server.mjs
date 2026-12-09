@@ -20,13 +20,16 @@ const server = createServer(
   },
   async (req, res) => {
     try {
-      if (
-        req.headers.host !== new URL(config.origin).host &&
-        req.url !== '/healthz'
-      ) {
-        res.writeHead(400);
-        return res.end('Invalid host');
-      }
+     console.log('HOST:', req.headers.host);
+console.log('EXPECTED:', new URL(config.origin).host);
+
+if (
+  req.headers.host !== new URL(config.origin).host &&
+  req.url !== '/healthz'
+) {
+  res.writeHead(400);
+  return res.end('Invalid host');
+}
 
       const chunks = [];
       let size = 0;
