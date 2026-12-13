@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Access-proef · Stunnenberg Werkportaal</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/access-proef.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <p><a href="/">Terug naar het Werkportaal</a></p>
+    <section class="box">
+      <h1>Access-proef</h1>
+      <p>Bekijk de klanten, contacten en verzendadressen uit de proefimport.</p>
+      <p id="proef-status" role="status"></p>
+      <form id="proef-zoeken" hidden>
+        <label for="proef-vraag">Zoek op klantnummer, naam of plaats</label>
+        <input id="proef-vraag" class="field" type="search" minlength="2" maxlength="100" required>
+        <button class="btn primary" type="submit">Zoeken</button>
+      </form>
+      <ul id="proef-resultaten"></ul>
+    </section>
+    <section id="proef-detail" class="box" hidden aria-live="polite"></section>
+    <section id="proef-leveranciers" class="box" hidden>
+      <h2>Leverancierscorrectie</h2>
+      <ul id="proef-leveranciers-lijst"></ul>
+    </section>
+  </main>
+</body>
+</html>

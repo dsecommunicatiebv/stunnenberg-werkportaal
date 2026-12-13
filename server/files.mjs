@@ -9,6 +9,17 @@ export async function loadFiles(root,privateDir){
   const path=await realpath(join(privateRoot,file));if(!within(privateRoot,path)||(await stat(path)).isFile()!==true)throw Error('Invalid private data file.');
   data[key]=JSON.parse(await readFile(path,'utf8'));if(!Array.isArray(data[key][field]))throw Error('Invalid private data structure: '+file);
  }
+ const previewFile='access-preview.json';
+ const previewPath=await realpath(join(privateRoot,previewFile)).catch(error=>{
+  if(error.code==='ENOENT')return null;
+  throw error;
+ });
+ if(previewPath){
+  if(!within(privateRoot,previewPath)||!(await stat(previewPath)).isFile())throw Error('Invalid private data file.');
+  const preview=JSON.parse(await readFile(previewPath,'utf8'));
+  if(!['customers','contacts','addresses','suppliers'].every(key=>Array.isArray(preview?.[key])))throw Error('Invalid private data structure: '+previewFile);
+  data.accessPreview=preview;
+ }
  const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.mjs':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.woff2':'font/woff2','.pdf':'application/pdf'},assets={};
  async function walk(dir){for(const item of await readdir(dir,{withFileTypes:true})){if(item.isSymbolicLink())throw Error('Symlinks are forbidden in webroot.');const path=join(dir,item.name);if(item.isDirectory())await walk(path);else if(item.isFile())assets['/'+relative(web,path).replaceAll('\\','/')]={type:mime[extname(path)]||'application/octet-stream',data:(await readFile(path)).toString('base64')};}}
  await walk(web);return {assets,data};
