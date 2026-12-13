@@ -1,6 +1,7 @@
 import {realpath,opendir,mkdir,lstat} from 'node:fs/promises';
 import {resolve,relative,isAbsolute,sep} from 'node:path';
 import {createLogisticsStore} from './logistics-store.mjs';
+import {createSupplierAccess} from './supplier-access.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
 const json=(error,status)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json'}});
 const page=body=>new Response('<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Stunnenberg werkportaal</title><style>body{font:18px system-ui;margin:3rem auto;max-width:40rem;padding:1rem;background:#f6f6f3}a,button{display:inline-block;padding:1rem;background:#ffcc00;color:black;border:0;border-radius:8px;font:inherit}h1{font-size:2rem}</style><h1>Stunnenberg werkportaal</h1>'+body+'</html>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
@@ -40,6 +41,7 @@ export function projectCreator(directory){
  };
 }
 export function createApp(config,{auth,assets={},data={},worker=createWorker(assets,{...data,projectFolders:projectReader(config.projectsDir),createProjectFolders:projectCreator(config.projectsDir)})}={}){
+ const supplierAccess=createSupplierAccess(config,data);
  const workerEnv={...config.workerEnv,LOGISTICS_STORE:createLogisticsStore(config)};
  return async request=>{
   let result,cookies=[];
@@ -58,6 +60,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
     else{
      const session=await auth.authenticate(request);cookies=session.setCookies;
      if(!session.user)result=url.pathname.startsWith('/api/')?json('Aanmelding vereist.',401):new Response(null,{status:303,headers:{Location:'/login?returnTo='+encodeURIComponent(url.pathname+url.search)}});
+     else if(url.pathname==='/api/purchase/supplier-access')result=await supplierAccess(request,session.user,session.accessToken);
      else if(url.pathname==='/account')result=page('<p>U bent aangemeld.</p><form action="/auth/logout" method="post"><button>Uitloggen</button></form><p><a href="/">Terug naar het portaal</a></p>');
      else{
       const headers=new Headers(request.headers);

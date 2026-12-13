@@ -18,9 +18,9 @@ export function createAuth(config,{fetcher=fetch,now=Date.now,clientFactory=crea
  async function authenticate(request){const raw=cookies(request),a=unseal(names.access,raw[names.access]),r=unseal(names.refresh,raw[names.refresh]),started=a?.started??r?.started;
   if(!Number.isFinite(started)||started>now()+30000||now()-started>=config.sessionSeconds*1000)return {user:null,setCookies:clear()};
   let user=null;if(a?.token&&a.expires*1000>now()+30000)user=await verified(a.token);
-  if(user){return {user:allowed(user)?user:null,setCookies:allowed(user)?[]:clear()};}
+  if(user){return allowed(user)?{user,accessToken:a.token,setCookies:[]}:{user:null,setCookies:clear()};}
   if(!r?.token)return {user:null,setCookies:clear()};
-  const session=await refresh(r.token);if(!session)return {user:null,setCookies:clear()};user=await verified(session.access_token);if(!allowed(user))return {user:null,setCookies:clear()};return {user,setCookies:sessionCookies(session,started)};
+  const session=await refresh(r.token);if(!session)return {user:null,setCookies:clear()};user=await verified(session.access_token);if(!allowed(user))return {user:null,setCookies:clear()};return {user,accessToken:session.access_token,setCookies:sessionCookies(session,started)};
  }
  async function handle(request){const url=new URL(request.url),raw=cookies(request);
   if(url.pathname==='/auth/login'){

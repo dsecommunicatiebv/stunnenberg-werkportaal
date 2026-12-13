@@ -60,7 +60,17 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .directory-role-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:8px 12px}
 .directory-role-fields [data-relation-role-number]:not([hidden]){display:block;margin-top:8px}
 .directory-role-fields [data-relation-role-number][hidden]{display:none}
-.directory-role-number strong{display:block;font-variant-numeric:tabular-nums}
+.directory-role-inline{grid-template-columns:repeat(3,minmax(0,max-content));gap:4px 14px;align-items:start}
+.directory-role-inline .label{margin-bottom:4px;overflow-wrap:anywhere}
+.directory-role-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px}
+.directory-role-inline .directory-role-value{display:block;width:calc(10ch + 12px);max-width:100%;padding:5px;font-variant-numeric:tabular-nums}
+.directory-role-inline .directory-role-value[readonly]{background:#f5f5ef}
+.directory-role-controls button{white-space:normal;text-align:left}
+.directory-role-note[hidden]{display:none}
+@media(max-width:540px){.directory-role-inline{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:6px}}
+.directory-supplier-access{margin-top:12px}
+.directory-supplier-access .actions{margin-top:8px}
+.directory-supplier-access [data-record-status]:empty{display:none}
 .directory-role-note{margin:4px 0 0}
 .directory-tabs [hidden],.directory-purchase-articles [hidden]{display:none}
 .directory-tab-panel[data-directory-panel="purchase"]{padding-block:8px 10px}

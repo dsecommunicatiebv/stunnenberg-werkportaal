@@ -8,7 +8,7 @@ const C=vm.runInContext('CustomerRecords',ctx);
 assert.equal(C.search([],'Oude zoeknaam')[0].number,1);
 assert.equal(C.search([],'Nieuwe klantnaam')[0].number,1);
 assert.match(boxes.company.innerHTML,/<legend>Relatierollen<\/legend>/);
-assert.match(boxes.company.innerHTML,/<span class="label">Relatienummer<\/span><strong>1<\/strong>/);
+assert.match(boxes.company.innerHTML,/<span class="label">Relatienummer<\/span><input[^>]*value="1" readonly>/);
 assert.match(boxes.company.innerHTML,/data-record-field="relationDebtorNumber" value="402"/);
 assert.match(boxes.company.innerHTML,/data-extra-debtors>03051/);
 assert.match(boxes.company.innerHTML,/data-record-field="relationCreditorNumber" value="204780"/);
@@ -71,7 +71,7 @@ const supplierAction={dataset:{roleAction:'Creditor',roleActionLabel:'Leverancie
 const creditorToggle=fields.relationCreditorEnabled;
 Object.assign(creditorToggle,{type:'checkbox',defaultChecked:true,
  matches:s=>s==='input'||s==='[data-relation-role-toggle]',
- closest:s=>s==='[data-record-editor]'?panel:{querySelector:selector=>selector==='[data-role-action]'?supplierAction:roleNumberLabel}
+ closest:s=>s==='[data-record-editor]'?panel:{querySelector:selector=>selector==='[data-role-action]'?supplierAction:selector==='[data-role-extra]'?null:roleNumberLabel}
 });
 const clickSupplierRole=()=>events.click.find(listener=>listener.toString().includes('[data-role-action],[data-purchase-save]'))({target:{closest:()=>supplierAction}});
 clickSupplierRole();
