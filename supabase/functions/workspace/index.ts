@@ -83,11 +83,27 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
  if(kind==='plan'){
   const source=String(data.sourceLineId||''),hours=Number(data.hours),date=String(data.date||'');
   if(String(data.id)!==id||!Number.isSafeInteger(Number(data.id))||Number(data.id)<1||!source||source.length>200||!Number.isFinite(hours)||hours<0||hours>10000||!/^20\d\d-\d\d-\d\d$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date||!Array.isArray(data.people)||data.people.length>20||data.people.some(n=>typeof n!=='string'||n.length>100))return out({error:'Controleer de planningsregel.'},400);
+
+  if(source.startsWith('access:102:')){
+   const matches=await db('portal_access_plan_sources',{query:'?id=eq.'+encodeURIComponent(source)+'&select=id,customer_number,order_number,route,archive_key'});
+   const reference=matches[0];
+   if(!reference||String(data.orderNumber)!==reference.order_number||data.planningGroup!==reference.route+':'+reference.order_number||
+      data.accessArchiveKey!==reference.archive_key||Number(data.customerNumber)!==reference.customer_number){
+    return out({error:'De planning hoort niet bij deze Access-orderregel.'},409);
+   }
+   if(expected>0){
+    const previous=await db(table,{query:'?id=eq.'+encodeURIComponent(id)+'&select=access_source_line_id'});
+    if(previous[0]?.access_source_line_id!==source)return out({error:'De bronorderregel mag niet worden gewijzigd.'},409);
+   }
+   row.access_source_line_id=source;row.order_line_id=null;row.request_line_id=null;row.customer_number=reference.customer_number;
+   row.data={...data,central:true};
+  }else{
   const order=await db(TABLES.orders,{query:'?id=eq.'+encodeURIComponent(source)+'&select=id,customer_number,route,data,deleted'});
   if(order.length&&!order[0].deleted){if(String(data.orderNumber)!==order[0].data.orderNumber||data.planningGroup!==order[0].route+':'+order[0].data.orderNumber)return out({error:'De planning hoort niet bij deze order.'},409);const h=await orderHead(order[0].data.orderNumber);if(h){const po=await poState(h);if(po.missing&&!h.poWorkflow?.orderOverride?.reason)return out({error:'PO vereist: Arnoud moet de order eerst forceren.'},422);if(po.missing&&data.done&&data.workCode==='delivery'&&!h.poWorkflow?.deliveryOverride?.reason)return out({error:'PO ontbreekt: aflevering vereist afzonderlijke vrijgave door Arnoud.'},422);}
   row.order_line_id=source;row.request_line_id=null;row.customer_number=order[0].customer_number;}
   else{const request=await db(TABLES.requests,{query:'?id=eq.'+encodeURIComponent(source)+'&select=id,customer_number,status,deleted'});if(!request.length||request[0].deleted||request[0].status==='ordered')return out({error:'De gekoppelde order of aanvraag ontbreekt of is gewijzigd.'},409);row.request_line_id=source;row.order_line_id=null;row.customer_number=request[0].customer_number;}
   row.data={...data,central:true};
+  }
  }
  if(kind==='orderPlanningSettings'){
   const match=id.match(/^(Belettering|Drukwerk):(6\d{5})$/);if(!match)return out({error:'Ongeldige planningsgroep.'},400);
