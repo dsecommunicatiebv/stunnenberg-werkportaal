@@ -221,7 +221,7 @@ const WorkThirdPartyCatalog={
   [225, 154, 189, "Panel Vision", 40, 7048],
   [83, 61, 131, "Parket Winkel Zevenaar", 40, 3179],
   [78, 58, 127, "PerfectSupplies", 40, 5970],
-  [13, 52, 119, "Philadelphia Werkstation", 40, 4390],
+  [13, 52, 119, "Philadelphia WEC", 40, 7277],
   [125, 8, 156, "Piet Hoevenaars Sign Indu", 40, 6900],
   [70, 48, 115, "PinkCube", 40, 5820],
   [76, 42, 54, "Pol Bewegwijzering bv", 40, 5259],

@@ -74,9 +74,11 @@ export function createSupplierAccess(config,data,fetcher=fetch){
    const storedKey=stored.key_version==='access-import'?config.supplierImportKey:key;
    if(stored.sealed&&!storedKey)throw Error('Missing supplier import key');
    const record={...empty,...decrypt(storedKey,number,stored.sealed)};
-   const publicData=({login,password,orderEmail,accountNumber,webshop,contact,phone,source})=>({
-    orderEmail,accountNumber,webshop,contact,phone,source,hasLogin:!!login,hasPassword:!!password
-   });
+   const publicData=({login,password,orderEmail,accountNumber,webshop,contact,phone,source})=>{
+    const sources=new Map(source.map(entry=>[entry.supplierId,entry]));
+    for(const entry of stored.source_additions||[])if(!sources.has(entry.supplierId))sources.set(entry.supplierId,entry);
+    return {orderEmail,accountNumber,webshop,contact,phone,source:[...sources.values()],hasLogin:!!login,hasPassword:!!password};
+   };
    if(action==='save'){
     if(revision!==stored.revision)return json({error:'De bestelgegevens zijn tussentijds gewijzigd. Open de relatie opnieuw.'},409);
     let normalized;

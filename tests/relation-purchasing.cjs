@@ -7,6 +7,7 @@ test('existing and edited purchasing profiles control the Werk derden suppliers'
  const context=vm.createContext({});
  vm.runInContext(fs.readFileSync('web/work-third-party-catalog.js','utf8'),context);
  const suppliers=vm.runInContext('WorkThirdPartySuppliers',context);
+ assert.equal(suppliers.options(52,'Belettering').find(row=>row[2]===119)[5],7277);
  assert.ok(suppliers.settings(5475).articleTypes.includes(13));
  assert.equal(suppliers.options(13,'Belettering').find(row=>row[5]===5475)[0],28);
  assert.ok(!suppliers.options(13,'Drukwerk').some(row=>row[5]===5475));

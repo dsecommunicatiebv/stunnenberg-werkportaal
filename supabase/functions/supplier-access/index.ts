@@ -40,7 +40,7 @@ export function createSupplierAccessHandler({env,fetcher=fetch,expectedHash=gate
    if(values?.relationCreditorEnabled===false||values?.relationCreditorEnabled!==true&&baseSupplier!==true)return json({error:'Geen actieve leverancier.'},403);
    const table='portal_supplier_access';
    if(action==='read'){
-    const result=await db(table,{relation_number:'eq.'+number,select:'sealed,revision,key_version',limit:'1'});
+    const result=await db(table,{relation_number:'eq.'+number,select:'sealed,revision,key_version,source_additions',limit:'1'});
     if(!result.ok)return json({error:'Opslag niet beschikbaar.'},503);
     const [row]=await result.json();
     return json(row||{sealed:'',revision:0});

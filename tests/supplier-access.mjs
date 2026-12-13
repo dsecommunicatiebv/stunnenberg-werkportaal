@@ -27,7 +27,7 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
     rows.set(record.relation_number,record);
    }else{
     if(rows.get(number)?.revision!==Number(url.searchParams.get('revision').slice(3)))return Response.json([]);
-    rows.set(number,record);
+    rows.set(number,{...rows.get(number),...record});
    }
    return Response.json([record]);
   }
@@ -59,10 +59,10 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
   orderEmail:'import@example.com',password:'import password',contact:'Contact uit Access',
   source:[{supplierId:5,categories:['Belettering']}],unknownSecret:'internal'
  })),imported.final()]);
- rows.set(43,{revision:1,key_version:'access-import',sealed:Buffer.concat([iv,imported.getAuthTag(),content]).toString('base64url')});
+ rows.set(43,{revision:1,key_version:'access-import',source_additions:[{supplierId:6,name:'Aanvullende leverancier'},{supplierId:5,name:'Dubbel bronrecord'}],sealed:Buffer.concat([iv,imported.getAuthTag(),content]).toString('base64url')});
  const importedRead=await (await call('read',{number:43})).json();
  assert.equal(importedRead.contact,'Contact uit Access');
- assert.equal(importedRead.source[0].supplierId,5);
+ assert.deepEqual(importedRead.source,[{supplierId:5,categories:['Belettering']},{supplierId:6,name:'Aanvullende leverancier'}]);
  assert.equal(importedRead.hasPassword,true);
  assert.equal('unknownSecret' in importedRead,false);
  assert.equal('password' in importedRead,false);
@@ -70,6 +70,7 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
  const importedSave=await call('save',{number:43,revision:1,values:{orderEmail:'saved@example.com',accountNumber:'',webshop:''}});
  assert.equal(importedSave.status,200);
  assert.equal(rows.get(43).key_version,'primary');
+ assert.equal((await (await call('read',{number:43})).json()).source[1].supplierId,6);
  assert.equal((await (await call('reveal',{number:43})).json()).password,'import password');
 
  const values={orderEmail:'orders@example.com',accountNumber:'00047',webshop:'example.com',login:'portal-user',password:' secret password '};
