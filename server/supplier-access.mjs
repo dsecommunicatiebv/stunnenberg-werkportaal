@@ -1,7 +1,7 @@
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 
 const owner='arnoud@stunnenberg.nl';
-const empty={orderEmail:'',accountNumber:'',webshop:'',login:'',password:'',contact:'',phone:'',source:[]};
+const empty={orderEmail:'',accountNumber:'',webshop:'',login:'',password:'',apiToken:'',contact:'',phone:'',source:[]};
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
 
 function encrypt(key,number,values){
@@ -24,10 +24,10 @@ function decrypt(key,number,sealed){
 function clean(input){
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Controleer de bestelgegevens.');
  const fields={};
- for(const [name,limit] of Object.entries({orderEmail:254,accountNumber:120,webshop:1000,login:254,password:500,contact:254,phone:120})){
-  if(!Object.hasOwn(input,name)&&['login','password','contact','phone'].includes(name))continue;
-  if(typeof input[name]!=='string'||input[name].length>limit)throw Error('Controleer de bestelgegevens.');
-  fields[name]=name==='password'?input[name]:input[name].trim();
+ for(const [name,limit] of Object.entries({orderEmail:254,accountNumber:120,webshop:1000,login:254,password:500,apiToken:1024,contact:254,phone:120})){
+  if(!Object.hasOwn(input,name)&&['login','password','apiToken','contact','phone'].includes(name))continue;
+  if(typeof input[name]!=='string'||input[name].length>limit||name==='apiToken'&&Buffer.byteLength(input[name],'utf8')>limit)throw Error('Controleer de bestelgegevens.');
+  fields[name]=name==='password'||name==='apiToken'?input[name]:input[name].trim();
  }
  if(fields.orderEmail&&!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(fields.orderEmail))throw Error('Vul een geldig bestel-e-mailadres in.');
  if(fields.webshop){
@@ -78,10 +78,10 @@ export function createSupplierAccess(config,data,fetcher=fetch){
    const storedKey=stored.key_version==='access-import'?config.supplierImportKey:key;
    if(stored.sealed&&!storedKey)throw Error('Missing supplier import key');
    const record={...empty,...decrypt(storedKey,number,stored.sealed)};
-   const publicData=({login,password,orderEmail,accountNumber,webshop,contact,phone,source})=>{
+   const publicData=({login,password,apiToken,orderEmail,accountNumber,webshop,contact,phone,source})=>{
     const sources=new Map(source.map(entry=>[entry.supplierId,entry]));
     for(const entry of stored.source_additions||[])if(!sources.has(entry.supplierId))sources.set(entry.supplierId,entry);
-    return {orderEmail,accountNumber,webshop,contact,phone,source:[...sources.values()],hasLogin:!!login,hasPassword:!!password};
+    return {orderEmail,accountNumber,webshop,contact,phone,source:[...sources.values()],hasLogin:!!login,hasPassword:!!password,hasApiToken:!!apiToken};
    };
    if(action==='save'){
     if(revision!==stored.revision)return json({error:'De bestelgegevens zijn tussentijds gewijzigd. Open de relatie opnieuw.'},409);
@@ -92,7 +92,7 @@ export function createSupplierAccess(config,data,fetcher=fetch){
     if(updated.status!==200)return json({error:updated.error},updated.status);
     return json({revision:updated.revision,...publicData(next)});
    }
-   if(action==='reveal')return json({revision:stored.revision,login:record.login,password:record.password});
+   if(action==='reveal')return json({revision:stored.revision,login:record.login,password:record.password,apiToken:record.apiToken});
    return json({revision:stored.revision,...publicData(record)});
   }catch{return json({error:'Bestelgegevens zijn tijdelijk niet beschikbaar.'},503);}
  };

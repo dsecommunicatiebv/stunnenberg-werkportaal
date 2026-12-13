@@ -1,6 +1,7 @@
 const SupplierAccess=(()=>{
  const publicFields=['orderEmail','accountNumber','webshop','contact','phone'];
- const secretFields=['login','password'];
+ const maskedFields=['password','apiToken'];
+ const secretFields=['login',...maskedFields];
  const panels=new WeakMap();
  const field=(panel,name)=>panel.querySelector('[data-supplier-access-field="'+name+'"]');
  const status=panel=>panel.querySelector('[data-record-status]');
@@ -19,10 +20,13 @@ const SupplierAccess=(()=>{
   if(!response.ok)throw Object.assign(Error(result.error||'Bestelgegevens ophalen mislukt.'),{status:response.status});
   return result;
  }
+ function setSecretsVisible(panel,visible){
+  for(const name of maskedFields)field(panel,name).type=visible?'text':'password';
+  panel.querySelector('[data-supplier-access-reveal]').textContent=visible?'Inloggegevens verbergen':'Opgeslagen inloggegevens tonen';
+ }
  function clearSecrets(panel){
   for(const name of secretFields)field(panel,name).value='';
-  field(panel,'password').type='password';
-  panel.querySelector('[data-supplier-access-reveal]').textContent='Opgeslagen inloggegevens tonen';
+  setSecretsVisible(panel,false);
  }
  function renderSource(panel,sources){
   const area=panel.querySelector('[data-supplier-access-source]');
@@ -49,7 +53,8 @@ const SupplierAccess=(()=>{
   }
   field(panel,'login').placeholder=result.hasLogin?'Opgeslagen':'';
   field(panel,'password').placeholder=result.hasPassword?'Opgeslagen':'';
-  panel.querySelector('[data-supplier-access-reveal]').hidden=!result.hasLogin&&!result.hasPassword;
+  field(panel,'apiToken').placeholder=result.hasApiToken?'Opgeslagen':'';
+  panel.querySelector('[data-supplier-access-reveal]').hidden=!result.hasLogin&&!result.hasPassword&&!result.hasApiToken;
   panel.querySelector('[data-supplier-access-fields]').disabled=false;
   panel.dataset.dirty='no';
   clearSecrets(panel);
@@ -98,6 +103,7 @@ const SupplierAccess=(()=>{
      <label><span class="label">Telefoon leverancier</span><input class="field" data-supplier-access-field="phone" type="tel" maxlength="120"></label>
      <label><span class="label">Login bij leverancier</span><input class="field" data-supplier-access-field="login" maxlength="254" autocomplete="off"></label>
      <label><span class="label">Wachtwoord bij leverancier</span><input class="field" data-supplier-access-field="password" maxlength="500" type="password" autocomplete="new-password"></label>
+     <label><span class="label">API-token</span><input class="field" data-supplier-access-field="apiToken" maxlength="1024" type="password" autocomplete="off"></label>
     </div>
     <div class="actions">
      <button type="button" class="btn primary" data-supplier-access-save>Bestelgegevens opslaan</button>
@@ -125,9 +131,8 @@ const SupplierAccess=(()=>{
    if(button.hasAttribute('data-supplier-access-reveal')){
     const password=field(panel,'password');
     if(password.type==='text'){
-     password.type='password';
-     button.textContent='Opgeslagen inloggegevens tonen';
-     if(panel.dataset.dirty!=='yes')clearSecrets(panel);
+     if(panel.dataset.dirty==='yes')setSecretsVisible(panel,false);
+     else clearSecrets(panel);
      return;
     }
     const revealVersion=++state.revealVersion;
@@ -135,8 +140,7 @@ const SupplierAccess=(()=>{
     if(!panel.isConnected||revealVersion!==state.revealVersion)return;
     if(state.revision!==result.revision)throw Error('De bestelgegevens zijn tussentijds gewijzigd. Open de relatie opnieuw.');
     for(const name of secretFields){const input=field(panel,name);if(!input.value)input.value=result[name]||'';}
-    password.type='text';
-    button.textContent='Inloggegevens verbergen';
+    setSecretsVisible(panel,true);
     return;
    }
    const values=Object.fromEntries(publicFields.map(name=>[name,field(panel,name).value]));
@@ -155,7 +159,7 @@ const SupplierAccess=(()=>{
   if(!panel)return;
   panels.get(panel).revealVersion++;
   if(panel.dataset.dirty!=='yes')clearSecrets(panel);
-  else field(panel,'password').type='password';
+  else setSecretsVisible(panel,false);
  }
  document.addEventListener('click',e=>{
   const button=e.target.closest?.('[data-supplier-access-save],[data-supplier-access-reveal],[data-supplier-access-reload]');
