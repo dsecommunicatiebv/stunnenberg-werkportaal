@@ -91,7 +91,8 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  invoice.preview(proposal);
  assert.doesNotMatch(modal,/<h[234][^>]*>(Afzender|Conceptfactuur)</);
  assert.match(modal,/aria-label="Factuurvoorvertoning"/);
- assert.match(modal,/uw referentie: PO nr 9876543210 · Referentie van de klant/);
+ assert.match(modal,/<strong>factuur:<\/strong>/);
+ assert.match(modal,/PO-nummer: 9876543210<\/div>\s*<div>uw referentie: Referentie van de klant/);
  assert.match(modal,/ordercontact: Voorbeeldcontact/);
  assert.match(modal,/<th scope="col">oplage<\/th>/);
  assert.match(modal,/<td>1<\/td>\s*<td>DTP Q4/);

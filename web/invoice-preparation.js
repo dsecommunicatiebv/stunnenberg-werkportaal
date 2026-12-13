@@ -302,11 +302,11 @@ const InvoicePreparation=(()=>{
      ${contacts.length===1?`<div>ordercontact: ${esc(contacts[0])}</div>`:''}
     </div>
     ${orders.map(order=>{
-     const ref=str(order.reference),po=str(order.po);
-     const customerReference=po&&po!=='0'&&po!=='—'&&po!=='-'&&!ref.includes(po)?['PO nr '+po,ref].filter(Boolean).join(' · '):ref;
+     const po=filled(order.po),reference=str(order.reference);
      return `<section class="invoice-order">
       <div class="invoice-order-intro">
-       ${customerReference?`<div>uw referentie: ${esc(customerReference)}</div>`:''}
+       ${po?`<div>PO-nummer: ${esc(po)}</div>`:''}
+       ${reference?`<div>uw referentie: ${esc(reference)}</div>`:''}
        ${contacts.length>1&&order.contact?`<div>ordercontact: ${esc(order.contact)}</div>`:''}
        <div>Onder ordernummer ${esc(order.number)} brengen wij u de volgende diensten en/of goederen in rekening:</div>
        ${order.title?`<h3>${esc(order.title)}</h3>`:''}
