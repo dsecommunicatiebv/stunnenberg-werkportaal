@@ -1,7 +1,8 @@
 const WorkThirdParty=(()=>{
  const type='werk-derden',branch='Werk derden',maxParts=40;
- const types=()=>WorkThirdPartyCatalog.types;
- const suppliers=(id,category)=>WorkThirdPartySuppliers.options(id,category,typeof db==='undefined'?{}:db.customerRecords);
+ const purchasingRecords=()=>typeof db==='undefined'?{}:db.customerRecords;
+ const types=()=>WorkThirdPartySuppliers.articleTypes(purchasingRecords());
+ const suppliers=(id,category)=>WorkThirdPartySuppliers.options(id,category,purchasingRecords());
  const getType=id=>types().find(row=>String(row[0])===String(id));
  const getSupplier=(typeId,category,id)=>suppliers(typeId,category).find(row=>String(row[0])===String(id))
   ||WorkThirdPartyCatalog.suppliers.find(row=>String(row[1])===String(typeId)&&String(row[0])===String(id));
@@ -58,7 +59,7 @@ const WorkThirdParty=(()=>{
   return `<fieldset class="box" data-third-part ${identify?'data-third-identify':''} hidden><legend>Post ${i+1} · Artikelgegevens</legend>
    <div class="form-grid">
     <label><span class="label">Werksoort / productsoort</span><select class="field" data-third-field="typeId"><option value="">Kies een soort</option>
-     ${types().map(([id,name])=>`<option value="${id}" ${String(id)===String(p.typeId)?'selected':''}>${escText(name)}${counts.get(name)>1?' · '+id:''}</option>`).join('')}</select></label>
+     ${types().map(([id,name])=>`<option value="${escText(id)}" ${String(id)===String(p.typeId)?'selected':''}>${escText(name)}${counts.get(name)>1?' · '+id:''}</option>`).join('')}</select></label>
     ${textField('subject','Artikelomschrijving',p.subject,160)}
    </div>
    <div data-third-identify-controls ${identify?'':'hidden'}>
@@ -92,7 +93,7 @@ const WorkThirdParty=(()=>{
    const saved=previous?.parts?.[index];
    const sameSupplier=values.supplierLinkId&&String(saved?.supplierLinkId)===values.supplierLinkId&&String(saved?.typeId)===values.typeId;
    return {...values,supplierId:supplier?.[2]??(sameSupplier?saved.supplierId:null),supplierName:supplier?.[3]||(sameSupplier?saved.supplierName:'')||values.supplierManual||'',supplierCustomerNumber:supplier?.[5]??(sameSupplier?saved.supplierCustomerNumber:null),
-    typeName:getType(values.typeId)?.[1]||''};
+    typeName:getType(values.typeId)?.[1]||(String(saved?.typeId)===values.typeId?saved.typeName:'')||''};
   });
   return {version:1,workThirdParty:true,branch,subject:form.elements.subject.value.trim(),description:form.elements.description.value.trim(),parts,reviewed:form.elements.reviewed.checked,
    qty:form.elements.qty.value.trim(),invoiceReference:form.elements.invoiceReference.value.trim(),

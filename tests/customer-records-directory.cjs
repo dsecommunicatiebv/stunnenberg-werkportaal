@@ -72,7 +72,7 @@ const checkedArticle={value:'13',checked:true};
 const purchaseStatus={},purchaseError={};
 const purchasePanel={
  dataset:{dirty:'yes'},
- querySelectorAll:s=>s.includes('purchase-category')?[checkedCategory]:s.includes('purchase-type')?[checkedArticle]:[checkedCategory,checkedArticle],
+ querySelectorAll:s=>s==='[data-purchase-draft]'?[]:s.includes('purchase-category')?[checkedCategory]:s.includes('purchase-type')?[checkedArticle]:[checkedCategory,checkedArticle],
  querySelector:s=>s==='[data-record-error]'?purchaseError:purchaseStatus
 };
 const purchaseButton={hasAttribute:()=>true,closest:s=>s==='#customer-browser-form'?form:purchasePanel};
@@ -81,6 +81,23 @@ assert.equal(JSON.stringify(db.customerRecords[key].values.purchaseCategories),'
 assert.equal(JSON.stringify(db.customerRecords[key].values.purchaseArticleTypes),'[13]');
 assert.equal(db.customerRecords[key].values.relationCreditorNumber,'204780');
 assert.equal(purchaseStatus.textContent,'Opgeslagen');
+const customId='custom:f04b7f36-a2a8-4081-9903-b65cc839d529';
+let draft=true;
+const newArticle={value:customId,checked:true,closest:s=>s==='[data-purchase-draft]'&&!draft?null:draftRow};
+const draftRow={
+ querySelector:s=>s==='[data-purchase-type]'?newArticle:{textContent:'Nieuwe folie'},
+ removeAttribute(){draft=false;}
+};
+purchasePanel.querySelectorAll=s=>s==='[data-purchase-draft]'?(draft?[draftRow]:[]):s.includes('purchase-category')?[checkedCategory]:s.includes('purchase-type')?(newArticle.checked?[checkedArticle,newArticle]:[checkedArticle]):[checkedCategory,checkedArticle,newArticle];
+const purchaseSave=()=>events.click.find(listener=>listener.toString().includes('[data-purchase-save]'))({target:{closest:()=>purchaseButton}});
+purchaseSave();
+assert.equal(JSON.stringify(db.customerRecords[key].values.purchaseCustomArticles),JSON.stringify([{id:customId,name:'Nieuwe folie'}]));
+assert.ok(db.customerRecords[key].values.purchaseArticleTypes.includes(customId));
+newArticle.checked=false;
+purchaseSave();
+assert.ok(!db.customerRecords[key].values.purchaseArticleTypes.includes(customId));
+assert.equal(db.customerRecords[key].values.purchaseCustomArticles.length,1);
+
 
 assert.ok(boxes.contacts.innerHTML.includes('data-record-editor'));await D.prefill(form,2);assert.ok(boxes.company.innerHTML.includes('Klant 2'));assert.ok(boxes.contacts.innerHTML.includes('Contact 2'));assert.equal(field.customerNumber.value,2);assert.doesNotMatch(boxes.roles.innerHTML,/Debiteur|Crediteur/);
 form.id='dossier-header-form';boxes.contacts.innerHTML='';await D.prefill(form,1);assert.equal(field.contactId.value,'c1');assert.equal(field.contactName.value,'Contact 1');assert.equal(D.enrich({},form).client,'Nieuwe klantnaam');

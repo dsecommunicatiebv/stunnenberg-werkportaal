@@ -198,7 +198,7 @@ const CustomerRecords=(()=>{
  return `<section data-record-editor="${esc(key)}" data-dirty="no" ${kind==='billing'?`data-billing-id="${esc(recordId)}"`:''}><h3>${labels[kind]}</h3>${body}${kind==='billing'&&typeof BillingFinance!=='undefined'?BillingFinance.editor(data.customer,recordId?record:null,{showSave:false}):''}<div class="note" data-record-error hidden role="alert"></div><div class="actions ${addressPanel?'customer-address-actions':''}"><button type="button" class="btn primary" data-record-save="${esc(key)}" data-save-action>Opslaan</button>${kind==='colors'?addButton(kind):''}${addressPanel?'<button type="button" class="btn" data-record-copy-to-billing>Overnemen naar Factuurgegevens</button>':''}${removable?`<button type="button" class="btn" data-record-remove ${canRemove?'':'disabled'}>× Verwijderen</button>`:''}${kind==='company'?`<button type="button" class="btn" data-customer-activity>${record.inactive?'Klant opnieuw activeren':'Klant inactief zetten'}</button><span data-customer-activity-status>${record.inactive?'Klant is inactief':''}</span>`:''}<span data-record-status role="status">Opgeslagen gegevens</span></div></section>`;
  }
  function render(form,raw){const data=apply(raw);forms.set(form,data);updateCounts(form,data);form.querySelector('[data-directory-overview]').innerHTML=`<p class="subtext"><strong>${esc(data.customer.name)} · ${data.customer.number}</strong></p>`;for(const kind of ['company','colors'])form.querySelector('[data-directory-'+kind+']').innerHTML=editor(data,kind);form.querySelector('[data-directory-addresses]').innerHTML=editor(data,data.addresses.length?'addresses':'companyAddress');form.querySelector('[data-directory-panel="contacts"]').innerHTML=editor(data,'contacts');form.querySelector('[data-directory-billing]').innerHTML=editor(data,'billing');}
- function allowLeave(form){const dirty=[...(form?.querySelectorAll?.('[data-record-editor][data-dirty="yes"]')||[])];if(!dirty.length)return true;if(typeof window==='undefined'||!window.confirm?.('Er zijn niet-opgeslagen wijzigingen. Wil je deze laten vervallen en verdergaan?'))return false;for(const panel of dirty){for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.checked=input.defaultChecked;else input.value=input.defaultValue;syncRoleNumber(input);}panel.dataset.dirty='no';const status=panel.querySelector('[data-record-status]');if(status)status.textContent='Wijzigingen vervallen';}return true;}
+ function allowLeave(form){const dirty=[...(form?.querySelectorAll?.('[data-record-editor][data-dirty="yes"]')||[])];if(!dirty.length)return true;if(typeof window==='undefined'||!window.confirm?.('Er zijn niet-opgeslagen wijzigingen. Wil je deze laten vervallen en verdergaan?'))return false;for(const panel of dirty){for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.checked=input.defaultChecked;else input.value=input.defaultValue;syncRoleNumber(input);syncPurchaseRemove(input);}for(const row of panel.querySelectorAll('[data-purchase-draft]'))row.remove();panel.dataset.dirty='no';const status=panel.querySelector('[data-record-status]');if(status)status.textContent='Wijzigingen vervallen';}return true;}
  function savePanel(panel,key){if(typeof clientMode!=='undefined'&&clientMode||panel.isConnected===false)return;const context=panels.get(key);if(!context)return;const {n,kind,id,created,data}=context,values={},error=panel.querySelector('[data-record-error]');try{for(const [name,label,type] of schemas[kind]){const el=panel.querySelector('[data-record-field="'+name+'"]');let value=type==='check'?el.checked:String(el.value||'').trim();if(type==='required'&&!value)throw Error('Vul '+label+' in.');if(type==='email'&&value&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw Error('Controleer '+label+'.');if(type==='number'){if(!/^\d+$/.test(value)||Number(value)>365)throw Error('Vul een betalingstermijn van 0 t/m 365 dagen in.');value=Number(value);}if(['percent','amount'].includes(type)){value=Number(value.replace(',','.'));if(!Number.isFinite(value)||value<0||type==='percent'&&value>100)throw Error('Controleer '+label+'.');}values[name]=value;}
  if(kind==='company')Object.assign(values,readRelationRoleFields(panel));
  if(kind==='billing'&&!values.invoiceEmail)values.mailAddress='';
@@ -226,7 +226,7 @@ const CustomerRecords=(()=>{
   if(!input.matches?.('input'))return;
   const panel=input.closest('[data-record-editor]');
   if(!panel)return;
-  const dirty=[...panel.querySelectorAll('input')].some(field=>!field.hasAttribute?.('data-purchase-article-filter')&&(field.type==='checkbox'
+  const dirty=[...panel.querySelectorAll('input')].some(field=>!field.matches?.('[data-purchase-article-filter],[data-purchase-article-new]')&&(field.type==='checkbox'
    ?field.checked!==field.defaultChecked
    :field.value!==field.defaultValue));
   const state=dirty?'yes':'no';
@@ -236,22 +236,63 @@ const CustomerRecords=(()=>{
  }
  document.addEventListener('input',e=>updateDirty(e.target));
  document.addEventListener('change',e=>{if(typeof clientMode!=='undefined'&&clientMode)return;const kind=e.target.dataset?.recordSelect;if(!kind){syncRoleNumber(e.target);updateDirty(e.target);return;}const form=e.target.closest('#customer-browser-form');if(!allowLeave(form)){e.target.value=e.target.dataset.currentId;return;}const panel=e.target.closest('[data-record-editor]'),data=forms.get(form);if(data)panel.outerHTML=kind==='addresses'&&e.target.value===companyAddressId?editor(data,'companyAddress'):editor(data,kind,e.target.value);});
+ function purchaseArticleRow(id,name,{checked=false,duplicate=false,draft=false}={}){
+  return `<div data-purchase-article ${draft?'data-purchase-draft':''}>
+   <label class="calc-check"><input type="checkbox" data-purchase-type value="${esc(id)}" ${checked&&!draft?'checked':''}>
+    <span data-purchase-article-name>${esc(name)}</span>${duplicate?' · '+esc(id):''}
+   </label>
+   <button type="button" class="directory-purchase-remove" data-purchase-remove aria-label="${esc(name)} loskoppelen" ${checked?'':'hidden'}>×</button>
+  </div>`;
+ }
+ function syncPurchaseRemove(input){
+  if(!input.matches?.('[data-purchase-type]'))return;
+  input.closest('[data-purchase-article]').querySelector('[data-purchase-remove]').hidden=!input.checked;
+ }
+ function filterPurchaseArticles(panel){
+  const filter=panel.querySelector('[data-purchase-article-filter]').value.trim().toLocaleLowerCase('nl');
+  for(const row of panel.querySelectorAll('[data-purchase-article]'))
+   row.hidden=!row.querySelector('[data-purchase-article-name]').textContent.toLocaleLowerCase('nl').includes(filter);
+ }
+ function addPurchaseArticle(panel){
+  const input=panel.querySelector('[data-purchase-article-new]');
+  const name=input.value.trim();
+  if(!name){recordError(panel,'Vul de naam van het inkoopartikel in.');input.focus();return;}
+  const existing=[...panel.querySelectorAll('[data-purchase-article-name]')].filter(item=>item.textContent.toLocaleLowerCase('nl')===name.toLocaleLowerCase('nl'));
+  if(existing.length>1){recordError(panel,'Deze naam komt meer dan eenmaal voor. Selecteer de juiste soort in de lijst.');return;}
+  if(!existing.length){
+   const list=panel.querySelector('.directory-purchase-articles'),id='custom:'+crypto.randomUUID();
+   list.insertAdjacentHTML('beforeend',purchaseArticleRow(id,name,{checked:true,draft:true}));
+  }
+  const row=existing[0]?.closest('[data-purchase-article]')||panel.querySelector('[data-purchase-article]:last-child');
+  const check=row.querySelector('[data-purchase-type]');
+  check.checked=true;
+  syncPurchaseRemove(check);
+  input.value='';
+  panel.querySelector('[data-record-error]').hidden=true;
+  panel.querySelector('[data-purchase-article-filter]').value='';
+  filterPurchaseArticles(panel);
+  updateDirty(check);
+  check.focus();
+ }
  function renderPurchasePanel(form,data,active){
   const area=form.querySelector('[data-directory-purchase]');
   if(!area)return;
   if(!active||typeof WorkThirdPartySuppliers==='undefined'){area.innerHTML='';return;}
   if(area.querySelector('[data-dirty="yes"]'))return;
   const {categories,articleTypes}=WorkThirdPartySuppliers.settings(data.customer.number,data.customer);
-  const articles=[...WorkThirdPartyCatalog.types].sort((a,b)=>a[1].localeCompare(b[1],'nl'));
+  const articles=WorkThirdPartySuppliers.articleTypes(database().customerRecords).sort((a,b)=>a[1].localeCompare(b[1],'nl'));
   const counts=new Map();
   for(const [,name] of articles)counts.set(name,(counts.get(name)||0)+1);
   area.innerHTML=`<section data-record-editor data-dirty="no">
    <fieldset class="directory-role-editor"><legend>Hoofdindeling</legend><div class="directory-role-fields">
     ${WorkThirdPartySuppliers.categories.map(category=>`<label class="calc-check"><input type="checkbox" data-purchase-category value="${esc(category)}" ${categories.includes(category)?'checked':''}> ${esc(category)}</label>`).join('')}
    </div></fieldset>
-   <label class="directory-purchase-search"><span class="label">Inkoopartikel zoeken</span><input class="field" data-purchase-article-filter></label>
+   <div class="directory-purchase-tools"><label class="directory-purchase-search"><span class="label">Inkoopartikel zoeken</span><input class="field" data-purchase-article-filter></label>
+   <div class="directory-purchase-add"><label><span class="label">Nieuw inkoopartikel</span><input class="field" maxlength="160" data-purchase-article-new></label>
+    <button type="button" class="btn small" data-purchase-add>Artikel toevoegen</button>
+   </div></div>
    <fieldset class="directory-purchase-articles"><legend>Inkoopartikelen</legend>
-    ${articles.map(([id,label])=>`<label class="calc-check" data-purchase-article><input type="checkbox" data-purchase-type value="${id}" ${articleTypes.includes(id)?'checked':''}> ${esc(label)}${counts.get(label)>1?' · '+id:''}</label>`).join('')}
+    ${articles.map(([id,label])=>purchaseArticleRow(id,label,{checked:articleTypes.some(type=>String(type)===String(id)),duplicate:counts.get(label)>1})).join('')}
    </fieldset>
    <p class="note" data-record-error role="alert" hidden></p>
    <div class="actions"><button type="button" class="btn primary" data-purchase-save data-save-action>Opslaan</button><span data-record-status role="status">Opgeslagen gegevens</span></div>
@@ -262,10 +303,19 @@ const CustomerRecords=(()=>{
   if(!data||!relationRoles(data.roles,apply(data).customer).creditorNumber)return;
   const n=Number(data.customer.number),key=scope(n,'company'),previous=database().customerRecords?.[key];
   const purchaseCategories=[...panel.querySelectorAll('[data-purchase-category]:checked')].map(input=>input.value);
-  const purchaseArticleTypes=[...panel.querySelectorAll('[data-purchase-type]:checked')].map(input=>Number(input.value));
-  if(!writeRecord(key,{...previous,customerNumber:n,kind:'company',id:'',values:{name:data.customer.name,...previous?.values,purchaseCategories,purchaseArticleTypes}})){
+  const selected=[...panel.querySelectorAll('[data-purchase-type]:checked')];
+  const purchaseArticleTypes=selected.map(input=>/^\d+$/.test(input.value)?Number(input.value):input.value);
+  const added=selected.filter(input=>input.closest?.('[data-purchase-draft]')).map(input=>({
+   id:input.value,name:input.closest('[data-purchase-article]').querySelector('[data-purchase-article-name]').textContent
+  }));
+  const purchaseCustomArticles=[...(previous?.values?.purchaseCustomArticles||[]),...added];
+  if(!writeRecord(key,{...previous,customerNumber:n,kind:'company',id:'',values:{name:data.customer.name,...previous?.values,purchaseCategories,purchaseArticleTypes,purchaseCustomArticles}})){
    recordError(panel,'Opslaan van de inkoopartikelen is niet gelukt.');
    return;
+  }
+  for(const row of panel.querySelectorAll('[data-purchase-draft]')){
+   if(row.querySelector('[data-purchase-type]').checked)row.removeAttribute('data-purchase-draft');
+   else row.remove();
   }
   for(const input of panel.querySelectorAll('input[type="checkbox"]'))input.defaultChecked=input.checked;
   panel.dataset.dirty='no';
@@ -291,15 +341,26 @@ const CustomerRecords=(()=>{
  }
  document.addEventListener('click',e=>{
   if(typeof clientMode!=='undefined'&&clientMode)return;
-  const button=e.target.closest?.('[data-purchase-save]');
+  const button=e.target.closest?.('[data-purchase-save],[data-purchase-add],[data-purchase-remove]');
   if(button?.hasAttribute?.('data-purchase-save'))savePurchase(button.closest('[data-record-editor]'),button.closest('#customer-browser-form'));
+  else if(button?.hasAttribute?.('data-purchase-add'))addPurchaseArticle(button.closest('[data-record-editor]'));
+  else if(button?.hasAttribute?.('data-purchase-remove')){
+   const input=button.closest('[data-purchase-article]').querySelector('[data-purchase-type]');
+   input.checked=false;
+   syncPurchaseRemove(input);
+   updateDirty(input);
+   input.focus();
+  }
  });
  document.addEventListener('input',e=>{
   const field=e.target;
-  if(!field.matches?.('[data-purchase-article-filter]'))return;
-  const filter=field.value.trim().toLocaleLowerCase('nl');
-  for(const label of field.closest('[data-record-editor]').querySelectorAll('[data-purchase-article]'))
-   label.hidden=!label.textContent.toLocaleLowerCase('nl').includes(filter);
+  syncPurchaseRemove(field);
+  if(field.matches?.('[data-purchase-article-filter]'))filterPurchaseArticles(field.closest('[data-record-editor]'));
+ });
+ document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.isComposing||!e.target.matches?.('[data-purchase-article-new]'))return;
+  e.preventDefault();
+  addPurchaseArticle(e.target.closest('[data-record-editor]'));
  });
  function copyToBilling(panel,form){
   const context=panels.get(panel.dataset.recordEditor);

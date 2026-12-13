@@ -350,23 +350,31 @@ const WorkThirdPartySuppliers=(()=>{
    articleTypes:values.purchaseArticleTypes??[...new Set(existing.map(row=>row[1]))]
   };
  };
+ function articleTypes(records={}){
+  const articles=new Map(WorkThirdPartyCatalog.types.map(row=>[String(row[0]),row]));
+  for(const record of Object.values(records)){
+   if(record.kind!=='company'||record.deleted)continue;
+   for(const {id,name} of record.values?.purchaseCustomArticles||[])articles.set(id,[id,name,0,40,'']);
+  }
+  return [...articles.values()];
+ }
  function options(type,category,records={}){
   const rows=linksByType.get(Number(type))||[],result=[];
   const companies=new Map(Object.values(records).filter(row=>row.kind==='company'&&!row.deleted).map(row=>[Number(row.customerNumber),row.values]));
   const eligible=(number,values={})=>{
    const purchase=settings(number,values);
-   return !values.inactive&&values.relationCreditorEnabled!==false&&purchase.categories.includes(category)&&purchase.articleTypes.includes(Number(type));
+   return !values.inactive&&values.relationCreditorEnabled!==false&&purchase.categories.includes(category)&&purchase.articleTypes.some(id=>String(id)===String(type));
   };
   for(const row of rows){
    const number=row[5],values=companies.get(number);
    if(eligible(number,values))result.push(values?.name?[row[0],row[1],row[2],values.name,row[4],number]:row);
   }
   const known=new Set(rows.map(row=>row[5]));
-  const markup=WorkThirdPartyCatalog.types.find(row=>row[0]===Number(type))?.[3];
+  const markup=articleTypes(records).find(row=>String(row[0])===String(type))?.[3];
   for(const [number,values] of companies){
-   if(!known.has(number)&&values.name&&eligible(number,values))result.push(['relation:'+number,Number(type),null,values.name,markup,number]);
+   if(!known.has(number)&&values.name&&eligible(number,values))result.push(['relation:'+number,type,null,values.name,markup,number]);
   }
   return result.sort((a,b)=>a[3].localeCompare(b[3],'nl'));
  }
- return {categories,settings,options};
+ return {categories,settings,options,articleTypes};
 })();
