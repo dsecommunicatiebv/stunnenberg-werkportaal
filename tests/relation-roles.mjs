@@ -9,7 +9,8 @@ test('relation search prioritizes exact role numbers in the internal directory',
       ...Array.from({length: 35}, (_, i) => ({number: i + 100, name: 'Nummer 204780 ' + i})),
       {number: 850, name},
       {number: 204780, name: 'Andere relatie'},
-      {number: 851, name: 'Geblokkeerde relatie', blocked: true}
+      {number: 851, name: 'Geblokkeerde relatie', blocked: true},
+      {number: 8, name: 'Kort nummer'}
     ],
     contacts: [],
     addresses: [],
@@ -35,6 +36,8 @@ test('relation search prioritizes exact role numbers in the internal directory',
   assert.deepEqual((await search('010123')).map(row => row.number), [850]);
   assert.deepEqual((await search('850')).map(row => row.number), [850]);
   assert.deepEqual(await search('940400'), []);
+  assert.deepEqual((await search('8')).map(row => row.number), [8]);
+  assert.deepEqual(await search('8', false), []);
   assert.deepEqual(await search('306711', false), []);
   const details = await (await get('customer?number=850')).json();
   assert.equal(details.customer.name, name);

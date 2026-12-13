@@ -122,7 +122,8 @@ const Directory=(()=>{
  }
  document.addEventListener('pointerdown',dismissOutsideCustomerList);
  document.addEventListener('focusin',dismissOutsideCustomerList);
- async function search(f){const input=f.querySelector('[data-directory-search]'),q=input.value.trim(),box=f.querySelector('[data-directory-results]');if(typeof CustomerRecords!=='undefined'&&!CustomerRecords.allowLeave(f)){input.value=state.get(f)?.customer.name||input.value;return;}state.delete(f);renderRelationRoles(f,null);unmatched.delete(f);showCreateChoice(f);set(f,'customerNumber','');resetContact(f);if(typeof OrderAddresses!=='undefined')OrderAddresses.draftCustomer(f,null);f.querySelector('[data-directory-overview]').innerHTML='';if(f.id==='customer-browser-form'&&typeof CustomerRecords!=='undefined'){CustomerRecords.updateCounts(f);const contacts=f.querySelector('[data-directory-panel="contacts"]');if(contacts)contacts.innerHTML='<p class="subtext">Selecteer een klant.</p>';}if(f.id==='customer-browser-form')for(const name of ['company','addresses','billing','colors']){const el=f.querySelector('[data-directory-'+name+']');if(el)el.innerHTML='<p class="subtext">Selecteer een klant.</p>';}const list=f.querySelector('[data-directory-listbox]');if(list){clearCustomerList(f);dismissedCustomerLists.delete(f);}const seq=String(Number(f.dataset.directorySeq||0)+1);f.dataset.directorySeq=seq;if(q.length<2){box.innerHTML='';return;}box.textContent='Zoeken…';try{const canCreate=f.id==='dossier-header-form';
+ const searchableCustomerQuery=(q,includeRoles)=>q.length>=2||(includeRoles&&/^\d$/.test(q));
+ async function search(f){const input=f.querySelector('[data-directory-search]'),q=input.value.trim(),box=f.querySelector('[data-directory-results]');if(typeof CustomerRecords!=='undefined'&&!CustomerRecords.allowLeave(f)){input.value=state.get(f)?.customer.name||input.value;return;}state.delete(f);renderRelationRoles(f,null);unmatched.delete(f);showCreateChoice(f);set(f,'customerNumber','');resetContact(f);if(typeof OrderAddresses!=='undefined')OrderAddresses.draftCustomer(f,null);f.querySelector('[data-directory-overview]').innerHTML='';if(f.id==='customer-browser-form'&&typeof CustomerRecords!=='undefined'){CustomerRecords.updateCounts(f);const contacts=f.querySelector('[data-directory-panel="contacts"]');if(contacts)contacts.innerHTML='<p class="subtext">Selecteer een klant.</p>';}if(f.id==='customer-browser-form')for(const name of ['company','addresses','billing','colors']){const el=f.querySelector('[data-directory-'+name+']');if(el)el.innerHTML='<p class="subtext">Selecteer een klant.</p>';}const list=f.querySelector('[data-directory-listbox]');if(list){clearCustomerList(f);dismissedCustomerLists.delete(f);}const seq=String(Number(f.dataset.directorySeq||0)+1);f.dataset.directorySeq=seq;if(!searchableCustomerQuery(q,!!list)){box.innerHTML='';return;}box.textContent='Zoeken…';try{const canCreate=f.id==='dossier-header-form';
  const customers=await lookup(q,{includeRoles:!!list,includeInactive:canCreate||f.querySelector('[data-directory-include-inactive]')?.checked===true});
  if(f.dataset.directorySeq!==seq||f.isConnected===false)return;
  if(list){showCustomerList(f,input,list,customers,box,q);return;}
@@ -176,7 +177,7 @@ const Directory=(()=>{
        <label class="label" for="directory-customer-search-input">Klant zoeken</label>
        <label class="calc-check directory-inactive-filter"><input type="checkbox" data-directory-include-inactive><span>Ook inactieve klanten zoeken</span></label>
       </div>
-      <span class="subtext" id="directory-customer-help">Typ minimaal 2 tekens en kies een klant uit de zoekresultaten.</span>
+      <span class="subtext" id="directory-customer-help">Typ minimaal 2 tekens voor een naam of zoek op nummer.</span>
      </div>
      <div class="directory-combobox">
       <input id="directory-customer-search-input" class="field" name="client" data-directory-search data-directory-combobox autocomplete="off"
@@ -272,7 +273,7 @@ const Directory=(()=>{
  document.addEventListener('change',e=>{
   if(clientMode||!e.target.matches?.('[data-directory-include-inactive]'))return;
   const form=e.target.closest('#customer-browser-form');
-  if(form&&!state.has(form)&&form.querySelector('[data-directory-search]').value.trim().length>=2)search(form);
+  if(form&&!state.has(form)&&searchableCustomerQuery(form.querySelector('[data-directory-search]').value.trim(),true))search(form);
  });
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-directory-tab]');if(b&&!clientMode)switchTab(b.closest('form'),b.dataset.directoryTab);});
  document.addEventListener('keydown',e=>{const b=e.target.closest?.('[data-directory-tab]');if(!b||clientMode||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const i=browserTabs.findIndex(([id])=>id===b.dataset.directoryTab),j=e.key==='Home'?0:e.key==='End'?browserTabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+browserTabs.length)%browserTabs.length,f=b.closest('form');switchTab(f,browserTabs[j][0]);f.querySelector('[data-directory-tab="'+browserTabs[j][0]+'"]').focus();});

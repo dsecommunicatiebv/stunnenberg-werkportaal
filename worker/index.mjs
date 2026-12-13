@@ -79,22 +79,24 @@ export function createWorker(assets={},options={}){
   if(request.headers.get('origin')&&request.headers.get('origin')!==u.origin)return json({error:'Niet toegestaan.'},403);
   if(u.pathname==='/api/directory/search'){
    const q=(u.searchParams.get('q')||'').trim().toLowerCase();
-   if(q.length<2||q.length>100)return json({customers:[]});
    const includeRoles=u.searchParams.get('roles')==='1';
    const numeric=includeRoles&&/^\d+$/.test(q);
+   if(q.length>100||q.length<2&&!numeric)return json({customers:[]});
    const exact=[],other=[];
    for(const c of directory.customers){
     if(c.blocked)continue;
     const roles=includeRoles?relationRoles(c):null;
     const numbers=numeric?[roles.customerNumber,...roles.debtorNumbers,roles.creditorNumber]:[];
+    const exactNumber=numbers.includes(q);
+    if(q.length===1&&!exactNumber)continue;
     const matchNumber=numbers.some(number=>number.startsWith(q));
     if(!matchNumber&&!`${c.number} ${c.name} ${c.searchName}`.toLowerCase().includes(q))continue;
     const row={number:c.number,name:c.name,city:c.city};
     if(roles)row.roles=roles;
-    (numbers.includes(q)?exact:other).push(row);
+    (exactNumber?exact:other).push(row);
    }
    const legacy=[...exact,...other].slice(0,30);
-   if(!env.WORKSPACE_FUNCTION_URL||exact.length>=30)return json({customers:legacy});
+   if(!env.WORKSPACE_FUNCTION_URL||q.length===1||exact.length>=30)return json({customers:legacy});
    const u2=new URL('/api/prospects/search',request.url);
    u2.search=u.search;
    const response=await prospectRoute(new Request(u2,{headers:request.headers}),env,directory);
