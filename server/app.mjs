@@ -3,6 +3,7 @@ import {resolve,relative,isAbsolute,sep} from 'node:path';
 import {createLogisticsStore} from './logistics-store.mjs';
 import {createSupplierAccess} from './supplier-access.mjs';
 import {createRosterStore} from './roster-store.mjs';
+import {createPersonnelAccessStore} from './personnel-access-store.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
 const json=(error,status)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json'}});
 const page=body=>new Response('<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Stunnenberg werkportaal</title><style>body{font:18px system-ui;margin:3rem auto;max-width:40rem;padding:1rem;background:#f6f6f3}a,button{display:inline-block;padding:1rem;background:#ffcc00;color:black;border:0;border-radius:8px;font:inherit}h1{font-size:2rem}</style><h1>Stunnenberg werkportaal</h1>'+body+'</html>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
@@ -44,6 +45,7 @@ export function projectCreator(directory){
 export function createApp(config,{auth,assets={},data={},worker=createWorker(assets,{...data,projectFolders:projectReader(config.projectsDir),createProjectFolders:projectCreator(config.projectsDir)})}={}){
  const supplierAccess=createSupplierAccess(config,data);
  const rosterStore=config.rosterAccessGatewayKey?createRosterStore(config):null;
+ const personnelAccess=config.personnelAccessGatewayKey?createPersonnelAccessStore(config):null;
  const workerEnv={...config.workerEnv,LOGISTICS_STORE:createLogisticsStore(config)};
  return async request=>{
   let result,cookies=[];
@@ -68,7 +70,10 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
       const headers=new Headers(request.headers);
       for(const key of [...headers.keys()])if(/^(oai-authenticated-|x-ms-client-|x-forwarded-|forwarded$|authorization$)/i.test(key))headers.delete(key);
       headers.set('oai-authenticated-user-id',session.user.id);headers.set('oai-authenticated-user-email',session.user.email.toLowerCase());
-      const requestEnv=rosterStore?{...workerEnv,LOAD_CENTRAL_ROSTERS:()=>rosterStore(session.user,session.accessToken)}:workerEnv;
+      const requestEnv={...workerEnv};
+      if(rosterStore)requestEnv.LOAD_CENTRAL_ROSTERS=()=>rosterStore(session.user,session.accessToken);
+      if(personnelAccess&&url.pathname.startsWith('/api/personnel/'))
+       requestEnv.CALL_PERSONNEL_ACCESS=(...args)=>personnelAccess(session.user,session.accessToken,...args);
       result=await worker.fetch(new Request(request,{headers}),requestEnv);
      }
     }

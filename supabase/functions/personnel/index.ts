@@ -9,7 +9,7 @@ const equal=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.le
 const GATEWAY_HASH='c1f61cec4b0907e896285c30abe414e3bf8561f88e774dcb58da8f466e9d3d9a';
 export function createPersonnelHandler({env,fetcher=fetch,now=()=>new Date(),gatewayHash=GATEWAY_HASH}){
  const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
- async function db(table,{method='GET',query='',data,returning=true}={}){const r=await fetcher(env('SUPABASE_URL')+'/rest/v1/'+table+query,{method,headers:{apikey:env('SUPABASE_SERVICE_ROLE_KEY'),Authorization:'Bearer '+env('SUPABASE_SERVICE_ROLE_KEY'),'Content-Type':'application/json',Prefer:returning?'return=representation':'return=minimal'},...(data!==undefined?{body:JSON.stringify(data)}:{})});if(!r.ok){let detail;try{detail=await r.json();}catch{}console.error('hr_storage',{table,status:r.status,code:detail?.code});throw Error('storage:'+r.status+':'+String(detail?.code||'unknown'));}return !returning||r.status===204?[]:r.json();}
+ async function db(table,{method='GET',query='',data,returning=true,ignoreDuplicate=false}={}){const r=await fetcher(env('SUPABASE_URL')+'/rest/v1/'+table+query,{method,headers:{apikey:env('SUPABASE_SERVICE_ROLE_KEY'),Authorization:'Bearer '+env('SUPABASE_SERVICE_ROLE_KEY'),'Content-Type':'application/json',Prefer:(ignoreDuplicate?'resolution=ignore-duplicates,':'')+(returning?'return=representation':'return=minimal')},...(data!==undefined?{body:JSON.stringify(data)}:{})});if(!r.ok){let detail;try{detail=await r.json();}catch{}console.error('hr_storage',{table,status:r.status,code:detail?.code});throw Error('storage:'+r.status+':'+String(detail?.code||'unknown'));}return !returning||r.status===204?[]:r.json();}
  async function audit(actor,id,action,fields=[]){try{await db('hr_audit',{method:'POST',data:{actor,employee_id:id,action,changed_fields:fields},returning:false});return true;}catch{return false;}}
  async function failure(a){for(let i=0;i<5;i++){const count=a.locked_until&&new Date(a.locked_until)<=now()?1:a.failed_count+1;const rows=await db('hr_accounts',{method:'PATCH',query:'?employee_id=eq.'+encodeURIComponent(a.employee_id)+'&failed_count=eq.'+a.failed_count,data:{failed_count:count,locked_until:count>=5?new Date(+now()+900000).toISOString():null}});if(rows.length)return;const next=await db('hr_accounts',{query:'?employee_id=eq.'+encodeURIComponent(a.employee_id)});if(!next.length)return;a=next[0];}}
  return async request=>{
@@ -18,6 +18,14 @@ export function createPersonnelHandler({env,fetcher=fetch,now=()=>new Date(),gat
   let body;try{body=await request.json();}catch{return reply({error:'Ongeldige invoer.'},400);}const {action,siteUser,session='',payload={}}=body||{};
   if(!siteUser||typeof siteUser!=='string'||siteUser.length>200)return reply({error:'Meld je aan bij het werkportaal.'},401);
   try{
+   if(action==='intake-staff'){
+    const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
+    const profiles=await db('hr_profiles',{query:'?in_service=eq.true&removed=eq.false&select=id,name,start_date,end_date,out_of_service'});
+    const staff=profiles.filter(person=>person.id&&person.name&&(!person.start_date||person.start_date<=date)&&
+     (!person.end_date||date<person.end_date)&&(!person.out_of_service||!!person.end_date))
+     .map(({id,name})=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name,'nl'));
+    return reply({staff});
+   }
    if(action==='rosters'){const rows=await db('hr_profiles',{query:'?id=neq.MARG&select=id,name,department,roster,capacity_percentage,in_service,start_date,out_of_service,end_date,removed'});return reply({people:rows.map(p=>({id:p.id,name:p.name,department:p.department,roster:p.roster,percentage:Number(p.capacity_percentage),inService:p.in_service,start:p.start_date||'',outOfService:p.out_of_service,end:p.end_date||'',removed:p.removed}))});}
    if(action==='login'){
     const username=String(payload.username||'').trim().toLowerCase(),pin=String(payload.pin||'');
@@ -34,6 +42,44 @@ export function createPersonnelHandler({env,fetcher=fetch,now=()=>new Date(),gat
    const tokenHash=await hash(session),sessions=await db('hr_sessions',{query:'?token_hash=eq.'+tokenHash+'&site_user_id=eq.'+encodeURIComponent(siteUser)+'&expires_at=gt.'+encodeURIComponent(now().toISOString())});
    if(!sessions.length)return reply({error:'Log in met je naam en code.'},401);
    const accounts=await db('hr_accounts',{query:'?employee_id=eq.'+sessions[0].employee_id}),a=accounts[0];if(!a?.enabled)return reply({error:'Deze login is niet actief.'},401);
+   if(['announcements','announcement-publish','announcement-read','announcement-pin'].includes(action)){
+    const profiles=await db('hr_profiles',{query:'?id=eq.'+encodeURIComponent(a.employee_id)+'&select=name,surname,department,in_service,out_of_service,removed'});
+    const profile=profiles[0];
+    if(!profile?.in_service||profile.out_of_service||profile.removed)return reply({error:'Het mededelingenbord is alleen voor actieve medewerkers.'},403);
+    const departments=['Kantoor','Studio','Logistiek','Montage'];
+    const audiences=['Iedereen',...departments];
+    const manager=a.role==='manager';
+    const visible=manager?audiences:['Iedereen',profile.department,...(['Studio','Logistiek'].includes(profile.department)?['Studio','Logistiek']:[])];
+    const scope={p_employee:a.employee_id,p_audiences:[...new Set(visible)]};
+    if(action==='announcements'){
+     const offset=Number(payload?.offset||0);
+     if(!Number.isInteger(offset)||offset<0||offset>30000)return reply({error:'Ongeldige pagina.'},400);
+     const feed=await db('rpc/portal_announcements_feed',{method:'POST',data:{...scope,p_offset:offset}});
+     return reply({...feed,canPin:manager});
+    }
+    const id=typeof payload?.id==='string'?payload.id:'';
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return reply({error:'Ongeldig berichtnummer.'},400);
+    if(action==='announcement-read'){
+     const found=await db('rpc/portal_announcement_read',{method:'POST',data:{...scope,p_id:id}});
+     return found?reply({ok:true}):reply({error:'Bericht niet gevonden.'},404);
+    }
+    if(action==='announcement-pin'){
+     if(!manager)return reply({error:'Alleen beheerders kunnen een bericht vastzetten.'},403);
+     if(typeof payload.pinned!=='boolean')return reply({error:'Ongeldige invoer.'},400);
+     const rows=await db('portal_announcements',{method:'PATCH',query:'?id=eq.'+id,data:{pinned:payload.pinned}});
+     return rows.length?reply({ok:true}):reply({error:'Bericht niet gevonden.'},404);
+    }
+    const trim=value=>typeof value==='string'?value.trim():'';
+    const title=trim(payload.title),bodyText=trim(payload.body),audience=trim(payload.audience),order=trim(payload.order);
+    if(!title||title.length>120||!bodyText||bodyText.length>4000||!audiences.includes(audience)||order&&!/^[1-9][0-9]{0,9}$/.test(order))return reply({error:'Controleer titel, bericht, afdeling en eventueel ordernummer.'},400);
+    const record={id,author_id:a.employee_id,author_name:[profile.name,profile.surname].filter(Boolean).join(' '),audience,title,body:bodyText,order_number:order||null,pinned:manager&&payload.pinned===true};
+    const saved=await db('portal_announcements',{method:'POST',data:record,ignoreDuplicate:true});
+    if(!saved.length){
+     const previous=(await db('portal_announcements',{query:'?id=eq.'+id}))[0];
+     if(!previous||['author_id','audience','title','body','order_number'].some(key=>previous[key]!==record[key]))return reply({error:'Dit berichtnummer is al in gebruik. Open het bord opnieuw.'},409);
+    }
+    return reply({ok:true},201);
+   }
    if(action==='logout'){await db('hr_sessions',{method:'DELETE',query:'?token_hash=eq.'+tokenHash,returning:false});return reply({ok:true});}
    if(action==='list'){
     const query=a.role==='manager'?'?order=name':'?id=eq.'+a.employee_id;
@@ -66,4 +112,4 @@ export function createPersonnelHandler({env,fetcher=fetch,now=()=>new Date(),gat
   }catch(error){console.error('hr_operation',{action,error:error?.name,message:error?.message==='storage'?'storage':'runtime'});return reply({error:'Opslaan of ophalen is niet gelukt. Probeer opnieuw.'},503);}
  };
 }
-if(typeof Deno!=='undefined')Deno.serve(createPersonnelHandler({env:name=>Deno.env.get(name)||''}));
+if(typeof Deno!=='undefined'&&import.meta.main)Deno.serve(createPersonnelHandler({env:name=>Deno.env.get(name)||''}));
