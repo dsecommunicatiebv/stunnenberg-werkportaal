@@ -83,6 +83,13 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  assert.match(modal,/quote-logo-stunnenberg.png/);
  assert.match(modal,/quote-footer/);
  assert.match(modal,/Definitief maken/);
+ const noDelivery={...row,lines:row.lines.map(line=>({...line,productionCompletedAt:''})),
+  tasks:row.tasks.map(task=>({...task,doneDate:''}))};
+ const needsDate=await invoice.prepare([noDelivery],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
+ assert.equal(needsDate.errors.length,0);
+ invoice.preview(needsDate);
+ assert.match(modal,/name="delivery-0" required/);
+ invoice.preview(proposal);
  assert.doesNotMatch(modal,/<h[234][^>]*>(Afzender|Conceptfactuur)</);
  assert.match(modal,/aria-label="Factuurvoorvertoning"/);
  assert.match(modal,/<dt>PO-nummer<\/dt><dd>9876543210/);

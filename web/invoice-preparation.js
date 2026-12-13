@@ -249,7 +249,7 @@ const InvoicePreparation=(()=>{
    const quantity=Number(line.invoicePricingMode==='hourly'?line.invoiceLayoutHours:line.qty);
    if(amount===null)errors.add('Regel '+line.id+': de afgesproken verkoopprijs ontbreekt.');
    if(!str(line.subject))errors.add('Regel '+line.id+': de omschrijving ontbreekt.');
-   if(!delivered)errors.add('Regel '+line.id+': controleer de leverdatum.');
+   if(!delivered&&!r.accessBilling)errors.add('Regel '+line.id+': controleer de leverdatum.');
    if(!(quantity>0))errors.add('Regel '+line.id+': controleer aantal of omvang.');
    const bullets=invoiceDetails(line),adjustments=invoiceAdjustments(line);
    let delta=0;
