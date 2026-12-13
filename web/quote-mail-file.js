@@ -177,11 +177,12 @@ const QuoteMailFile=(()=>{
   const routes=new Set(model.lines.map(line=>line.route).filter(route=>Object.hasOwn(archivePaths,route)));
   const route=routes.size===1?routes.values().next().value:null;
   const number=String(model.number).replace(/[^a-zA-Z0-9-]+/g,'-');
-  const reference=/^[1-9]\d{0,5}$/.test(number)?number+'-'+(Number(model.version)||1):number;
+  const annual=/^[BDC]off-\d{2}-\d{4}$/.test(number),version=Number(model.version)||1;
+  const reference=/^[1-9]\d{0,5}$/.test(number)||annual&&version>1?number+'-'+version:number;
   const name='Offerte-'+reference;
   return {
    mailName:name+'.eml',
-   pdfName:route?(route==='Belettering'?'Belof_':'DrijOf_')+reference+'.PDF':name+'.pdf',
+   pdfName:annual?reference+'.PDF':route?(route==='Belettering'?'Belof_':'DrijOf_')+reference+'.PDF':name+'.pdf',
    pickerId:route==='Belettering'?'stunnenberg-belettering':route==='Drukwerk'?'stunnenberg-drukwerk':'stunnenberg-offertes',
    archives:route?[{route,path:archivePaths[route]}]:Object.entries(archivePaths).map(([route,path])=>({route,path}))
   };

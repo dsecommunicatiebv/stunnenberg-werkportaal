@@ -62,3 +62,19 @@ test('historical records can be searched and copied without carrying over old pl
  assert.equal(db.requests[0].qty,500);
  assert.equal(db.plan.length,0);
 });
+
+test('a combined order is searchable by its number, route and year while retaining both work lines',()=>{
+ const db={orders:[
+  {id:'600001-1',orderNumber:'600001',route:'Belettering',subject:'Belettering',central:true},
+  {id:'600001-2',orderNumber:'600001',route:'Drukwerk',subject:'Drukwerk',central:true}
+ ],orderHeaders:[{orderNumber:'600001',documentNumber:'Cord-27-0001',documentYear:2027,documentRoute:'Combi',title:'Combi'}],plan:[]};
+ const ctx=vm.createContext({db,clientMode:false,window:{},document:{addEventListener(){}},
+  CustomerBrands:{known:[],number:()=>1}});
+ for(const file of ['date-fields.js','document-numbers.js','order-search.js'])vm.runInContext(readFileSync('web/'+file,'utf8'),ctx);
+ const orders=vm.runInContext('OrderSearch',ctx);
+ const found=orders.search({query:'Cord-27-0001',route:'Combi',year:2027});
+ assert.equal(found.length,1);
+ assert.equal(found[0].number,'600001');
+ assert.equal(found[0].lines.length,2);
+ assert.equal(orders.search({query:'600001',year:2026}).length,0);
+});

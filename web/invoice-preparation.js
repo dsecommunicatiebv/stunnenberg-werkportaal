@@ -583,13 +583,23 @@ const InvoicePreparation=(()=>{
     <button type="button" class="btn" data-action="close">Sluiten</button></div>
    ${WorkInvoiceMail.form(invoice,attachments)}`);
  }
- async function showWorkInvoiceList(){
-  const invoices=await workInvoiceRequest();
-  showModal('Werkportaalfacturen',invoices.length?`<div class="table-scroll"><table class="al-table">
-   <thead><tr><th>Factuurnummer</th><th>Datum</th><th>Klant</th><th>Totaal</th></tr></thead>
-   <tbody>${invoices.map(invoice=>`<tr><td><button class="textlink" type="button" data-work-invoice-number="${esc(invoice.number)}">${esc(invoice.number)}</button></td>
-    <td>${esc(DateFields.show(invoice.date))}</td><td>${esc(invoice.customer)}</td><td>${formatMoney(Number(invoice.total))}</td></tr>`).join('')}</tbody></table></div>`:
-   '<p>Er zijn nog geen facturen definitief gemaakt in het Werkportaal.</p>');
+ async function showWorkInvoiceList({year='',route='',offset=0}={}){
+  const search=new URLSearchParams({list:'1',year,route,offset});
+  const {records,more}=await workInvoiceRequest('?'+search);
+  showModal('Werkportaalfacturen',`<form id="work-invoice-list-filter" class="box">
+   <div class="form-grid">
+    <label>Factuurjaar <input class="field" name="year" type="number" min="2000" max="2099" value="${esc(year)}"></label>
+    <label>Werksoort <select class="field" name="route"><option value="">Alle werksoorten</option>
+     ${['Belettering','Drukwerk','Combi'].map(value=>`<option value="${value}" ${value===route?'selected':''}>${value}</option>`).join('')}</select></label>
+   </div>
+   <div class="actions"><button type="submit" class="btn">Filteren</button>
+    ${offset>0?`<button type="submit" class="btn" value="${offset-100}">Vorige pagina</button>`:''}
+    ${more?`<button type="submit" class="btn" value="${offset+100}">Volgende pagina</button>`:''}</div>
+  </form>${records.length?`<div class="table-scroll"><table class="al-table">
+  <thead><tr><th>Factuurnummer</th><th>Datum</th><th>Werksoort</th><th>Klant</th><th>Totaal</th></tr></thead>
+  <tbody>${records.map(invoice=>`<tr><td><button class="textlink" type="button" data-work-invoice-number="${esc(invoice.number)}">${esc(invoice.number)}</button></td>
+   <td>${esc(DateFields.show(invoice.invoice_date))}</td><td>${esc(invoice.route||'—')}</td><td>${esc(invoice.customer)}</td><td>${formatMoney(Number(invoice.total))}</td></tr>`).join('')}</tbody></table></div>`:
+  '<p>Geen Werkportaalfacturen gevonden.</p>'}`);
  }
  document.addEventListener('click',async event=>{
   const documentAction=event.target.closest?.('[data-work-invoices],[data-work-invoice-number],[data-work-invoice-print],[data-work-invoice-mail-open]');
@@ -647,6 +657,13 @@ const InvoicePreparation=(()=>{
 
  document.addEventListener('submit',async event=>{
   const form=event.target;
+  if(form.id==='work-invoice-list-filter'&&!clientMode){
+   event.preventDefault();
+   const data=new FormData(form);
+   try{await showWorkInvoiceList({year:str(data.get('year')),route:str(data.get('route')),offset:Number(event.submitter?.value||0)});}
+   catch(error){toast(error.message);}
+   return;
+  }
   if(form.id==='work-invoice-finalize'&&!clientMode){
    event.preventDefault();
    const current=registration;

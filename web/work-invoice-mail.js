@@ -1,6 +1,6 @@
 const WorkInvoiceMail=(()=>{
  let active;
- const invoiceNumber=/^WP-20\d{2}-\d{6}$/;
+ const invoiceNumber=/^(?:WP-20\d{2}-\d{6}|[BDC]fac-\d{2}-\d{4})$/;
  const emailAddress=/^[^\s@,;<>"\\]+@[^\s@,;<>"\\]+\.[^\s@,;<>"\\]+$/u;
 
  function validRecipient(invoice){
@@ -33,8 +33,8 @@ const WorkInvoiceMail=(()=>{
    const page=await doc.getPage(1);
    const {items}=await page.getTextContent();
    const text=items.map(item=>item.str||'').join(' ').replace(/\s*-\s*/g,'-');
-   const printedNumber=text.match(/\bfactuur:\s*(WP-20\d{2}-\d{6})(?![\w-])/i)?.[1];
-   if(printedNumber!==number)throw Error('Kies de pdf waarop factuurnummer '+number+' staat.');
+   const printedNumber=text.match(/\bfactuur:\s*(WP-20\d{2}-\d{6}|[BDC]fac-\d{2}-\d{4})(?![\w-])/i)?.[1];
+   if(printedNumber?.toLowerCase()!==number.toLowerCase())throw Error('Kies de pdf waarop factuurnummer '+number+' staat.');
    return new Uint8Array(await file.arrayBuffer());
   }finally{await destroy();}
  }

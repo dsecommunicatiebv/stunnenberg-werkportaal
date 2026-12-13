@@ -46,3 +46,22 @@ test('issuing validates current data, keeps explicit delivery and returns the nu
  assert.equal((await retry.json()).number,'WP-2026-000001');
  assert.equal(calls,3);
 });
+
+test('yearly invoice numbers retain direct lookup and searchable route and year',async()=>{
+ const number='Cfac-27-0001';
+ const api=createWorkInvoiceApi({supabase:'https://db.test.invalid',publicKey:'public'},{},async(endpoint,request)=>{
+  assert.equal(request.headers.Authorization,'Bearer verified');
+  const args=JSON.parse(request.body);
+  if(endpoint.pathname.endsWith('portal_read_issued_work_invoice')){
+   assert.equal(args.p_number,number);
+   return Response.json({number});
+  }
+  assert.equal(endpoint.pathname,'/rest/v1/rpc/portal_list_work_invoice_documents');
+  assert.deepEqual(args,{p_year:2027,p_route:'Combi',p_offset:100});
+  return Response.json({records:[{number}],more:false});
+ });
+ assert.equal((await (await api(new Request(url+'?number='+number),session)).json()).number,number);
+ assert.deepEqual(await (await api(new Request(url+'?list=1&year=2027&route=Combi&offset=100'),session)).json(),
+  {records:[{number}],more:false});
+ assert.equal((await api(new Request(url+'?list=1&year=27'),session)).status,400);
+});

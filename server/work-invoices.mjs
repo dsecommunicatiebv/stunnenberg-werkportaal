@@ -3,7 +3,7 @@ const str=value=>String(value??'').trim();
 const stop=(message,status=422)=>{throw Object.assign(Error(message),{status});};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const validId=/^[1-9][0-9]{0,15}$/;
-const validNumber=/^WP-20[0-9]{2}-[0-9]{6}$/;
+const validNumber=/^(?:WP-20[0-9]{2}-[0-9]{6}|[BDC]fac-[0-9]{2}-[0-9]{4})$/;
 const rates={O0:{id:1,rate:0,label:'0 NL'},O9:{id:2,rate:9,label:'laag NL'},O21:{id:6,rate:21,label:'hoog NL'}};
 const issuer={name:'DSE Communicatie bv',brand:'Stunnenberg',street:'Einsteinweg 8',postalCode:'6662 PW',
  city:'Elst',country:'Nederland',email:'administratie@stunnenberg.nl',vatNumber:'NL8516.35.283.B01',
@@ -85,6 +85,13 @@ export function createWorkInvoiceApi(config,{lookup,orderEdits,loadCustomer},fet
   try{
    if(request.method==='GET'){
     const number=url.searchParams.get('number');
+    if(!number&&url.searchParams.get('list')==='1'){
+     const year=url.searchParams.get('year'),route=url.searchParams.get('route'),offset=url.searchParams.get('offset');
+     if(year&&!/^20[0-9]{2}$/.test(year)||offset&&!/^\d{1,6}$/.test(offset))stop('Ongeldig factuurfilter.',400);
+     return json(await rpc('portal_list_work_invoice_documents',token,{
+      p_year:year?Number(year):null,p_route:route||null,p_offset:offset?Number(offset):0
+     }));
+    }
     if(number&&!validNumber.test(number))stop('Ongeldig factuurnummer.',400);
     const result=await rpc('portal_read_issued_work_invoice',token,number?{p_number:number}:{});
     return result===null?json({error:'Factuur niet gevonden.'},404):json(result);

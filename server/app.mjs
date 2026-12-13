@@ -91,6 +91,18 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
      if(!session.user)result=url.pathname.startsWith('/api/')?json('Aanmelding vereist.',401):new Response(null,{status:303,headers:{Location:'/login?returnTo='+encodeURIComponent(url.pathname+url.search)}});
      else if(url.pathname==='/api/orders/archive/edits')result=await orderEdits.handle(request,session);
      else if(url.pathname==='/api/work-invoices')result=await workInvoices(request,session);
+     else if(url.pathname==='/api/quote-document-number'&&request.method==='POST'){
+      const input=await request.json().catch(()=>null);
+      if(typeof input?.id!=='string'||input.id.length<1||input.id.length>150)result=json('Offerte ontbreekt.',400);
+      else{
+       const response=await fetch(config.supabase+'/rest/v1/rpc/portal_reserve_quote_document',{
+        method:'POST',headers:{apikey:config.publicKey,Authorization:'Bearer '+session.accessToken,'Content-Type':'application/json'},
+        body:JSON.stringify({p_id:input.id}),signal:AbortSignal.timeout(12000)
+       });
+       const value=await response.json();
+       result=response.ok?Response.json(value):json(value.code==='22023'?value.message:'Het centrale offertenummer kon niet worden toegekend.',response.status);
+      }
+     }
      else if(url.pathname==='/api/purchase/supplier-access')result=await supplierAccess(request,session.user,session.accessToken);
      else if(url.pathname==='/account')result=page('<p>U bent aangemeld.</p><form action="/auth/logout" method="post"><button>Uitloggen</button></form><p><a href="/">Terug naar het portaal</a></p>');
      else{

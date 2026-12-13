@@ -79,7 +79,7 @@ const QuickCalculations=(()=>{
    Object.assign(r,{calculation:{...model,reviewed:true},calculationResult:result,materialCost:result.materialCost,
     status:'ready',missing:'',history:[...(r.history||[]),'Offerte voor particulier aangemaakt · '+now]});
    const number=QuoteNumbers.number(d,{persist:false});
-   if(!number)throw Error('Er kon geen offertenummer worden toegekend.');
+   if(!number&&!QuoteNumbers.annual?.())throw Error('Er kon geen offertenummer worden toegekend.');
    r.quoteNumber=number;
    db.lastCalculatedRequestId=r.id;
    if(save()===false)throw Error('Opslaan is niet gelukt. De korte calculatie is behouden.');
@@ -97,7 +97,7 @@ const QuickCalculations=(()=>{
   checkpoint();
   if(typeof ActionLists!=='undefined')ActionLists.openStage('quote');
   DossierWorkflow.viewQuote(d.id);
-  toast('Offerte '+r.quoteNumber+' staat klaar.');
+  toast(r.quoteNumber?'Offerte '+r.quoteNumber+' staat klaar.':'Offerte staat klaar.');
   return r;
  }
  function openShort(id){const r=db.requests.find(x=>x.id===id);if(!isWorking(r))return;showModal('Zonder koppeling bewaren',`<form id="quick-short-form" data-id="${esc(id)}"><label><span class="label">Korte omschrijving *</span><input class="field" name="shortDescription" required maxlength="300" value="${esc(r.shortDescription||r.subject)}"></label><p>Te vinden bij Telefoon calculaties. Vervalt ${DateFields.timestamp(createdAt(r)+lifetimeDays()*86400000)}; opgeslagen standaarden en klantaanvragen verlopen niet.</p><p class="note" data-quick-error hidden role="alert"></p><div class="actions"><button type="submit" class="btn primary" data-save-action>Korte calculatie bewaren</button><button type="button" class="btn" data-quick-resume="${esc(id)}">Terug</button></div></form>`);}

@@ -213,7 +213,7 @@ function officeOrderDetails(p,header,line,number,isCopy){
   ['Gsm',header?.contactMobile||line?.contactMobile||p.contactMobile]
  ];
  return `<section class="box office-plan-order">
-  <div class="office-plan-order-header"><h3>Order ${esc(number||'—')} · ${esc(orderTitle||'')}</h3>
+  <div class="office-plan-order-header"><h3>Order ${esc((typeof DocumentNumbers==='undefined'?number:DocumentNumbers.order(number))||'—')} · ${esc(orderTitle||'')}</h3>
    <div class="actions">${planLinks(p,false,isCopy)}</div>
   </div>
   <dl class="office-plan-contacts">${contacts.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value||'—')}</dd></div>`).join('')}</dl>
