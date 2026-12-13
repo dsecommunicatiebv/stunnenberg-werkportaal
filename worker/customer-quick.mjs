@@ -5,8 +5,8 @@ const quickRound=v=>Math.round((v+Number.EPSILON)*100)/100;
 export function customerSale(net,customerNumber,values={},prepressRate=95){
  if(!Number.isFinite(net)||net<=0)throw Error('Geen volledige prijs ontvangen.');
  const enabled=values.printDiscountEnabled??(customerNumber===3932),limits=[values.printLimit1??500,values.printLimit2??1000,values.printLimit3??2500].map(Number),discounts=[values.printDiscount1??10,values.printDiscount2??12,values.printDiscount3??14,values.printDiscount4??15].map(Number);
- const markup=enabled?Number(values.printFixedMarkup??45):[[250,50],[500,45],[1000,40],[2500,35],[5000,30],[10000,25]].find(([limit])=>net<=limit)?.[1];
- if(typeof enabled!=='boolean'||!Number.isFinite(markup)||markup<0||markup>100||limits.some(x=>!Number.isFinite(x)||x<=0)||limits[0]>=limits[1]||limits[1]>=limits[2]||discounts.some(x=>!Number.isFinite(x)||x<0||x>100)||!Number.isFinite(prepressRate)||prepressRate<=0)throw Error('Deze prijs moet door Stunnenberg worden berekend.');
+ const markup=enabled?Number(values.printFixedMarkup??45):40;
+ if(typeof enabled!=='boolean'||(!enabled&&net>10000)||!Number.isFinite(markup)||markup<0||markup>100||limits.some(x=>!Number.isFinite(x)||x<=0)||limits[0]>=limits[1]||limits[1]>=limits[2]||discounts.some(x=>!Number.isFinite(x)||x<0||x>100)||!Number.isFinite(prepressRate)||prepressRate<=0)throw Error('Deze prijs moet door Stunnenberg worden berekend.');
  const grossProduction=quickRound(net*(1+markup/100)),index=limits.findIndex(x=>quickRound(grossProduction+quickRound(.25*prepressRate))<=x),discountPercent=enabled?discounts[index<0?3:index]:0,prepressAmount=quickRound(.25*prepressRate),grossSale=quickRound(grossProduction+prepressAmount),discountAmount=quickRound(grossSale*discountPercent/100),total=quickRound(grossSale-discountAmount);
  return {total,grossSale,discountScope:'total',grossProduction,discountPercent,discountAmount,prepressAmount,prepressHours:.25,vatIncluded:false,designIncluded:false};
 }

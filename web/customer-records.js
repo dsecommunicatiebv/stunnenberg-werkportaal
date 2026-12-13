@@ -3,7 +3,7 @@ const CustomerRecords=(()=>{
  const companyIdentity=[['name','Bedrijfsnaam','required'],['searchName','Zoeknaam']];
  const companyContact=[['phone','Bedrijfstelefoon'],['email','Bedrijfs-e-mail','email']];
  const companyMail=[['ccEmail','CC-mail','email'],['ccEmailByDefault','Standaard in CC bij klantmails','check']];
- const companySettings=[['poRequired','PO nodig','check'],['printDiscountEnabled','Staffelkorting drukwerk','check'],['printFixedMarkup','Interne opslag (%)','percent']];
+ const companySettings=[['poRequired','PO nodig','check'],['printDiscountEnabled','Staffelkorting drukwerk','check'],['printFixedMarkup','Opslag met staffelkorting (%)','percent']];
  const companyTiers=[1,2,3].map(tier=>[
   ['printLimit'+tier,'Korting schijf '+tier+' t/m (€)','amount'],
   ['printDiscount'+tier,'Korting schijf '+tier+' (%)','percent']
@@ -82,6 +82,7 @@ const CustomerRecords=(()=>{
    <div class="customer-company-settings">${fields(record,companySettings)}</div>
    <fieldset class="customer-discount-tiers">
     <legend>Kortingsschijven drukwerk</legend>
+    <p class="subtext">Zonder staffelkorting geldt standaard 40% opslag op inkoop.</p>
     ${companyTiers.map(row).join('')}
    </fieldset>
   </div>`;
