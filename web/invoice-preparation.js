@@ -379,7 +379,7 @@ const InvoicePreparation=(()=>{
   const line=row.lines[0];
   const amount=Number.isFinite(line.price)?line.price.toFixed(2).replace('.',','):'';
   const hours=Number.isFinite(line.invoiceLayoutHours)?String(line.invoiceLayoutHours).replace('.',','):'';
-  const rateCents=line.invoiceHourlyRateCents??row.head.accessInvoiceSource.hourlyRateCents;
+  const rateCents=line.invoiceHourlyRateCents;
   const rate=Number.isSafeInteger(rateCents)?(rateCents/100).toFixed(2).replace('.',','):'';
   const hourly=line.invoicePricingMode==='hourly';
   const sourcePrice=row.head.accessInvoiceSource.price;
@@ -391,7 +391,8 @@ const InvoicePreparation=(()=>{
      <textarea class="field" name="subject" required maxlength="500" rows="3">${esc(line.subject)}</textarea></label>
     <label><span class="label">Totaal opmaakuren</span><input class="field" name="hours" inputmode="decimal" value="${esc(hours)}">
      ${Number.isFinite(calculatedHours)?`<small class="subtext">Calculatie MDB 102 · ${esc(calculatedHours.toLocaleString('nl-NL'))} uur</small>`:''}</label>
-    <label><span class="label">Uurtarief excl. btw</span><input class="field" name="hourlyRate" inputmode="decimal" value="${esc(rate)}"></label>
+    <label><span class="label">Uurtarief excl. btw</span><input class="field" name="hourlyRate" inputmode="decimal" value="${esc(rate)}">
+     ${line.invoiceUsesStandardHourlyRate?'<small class="subtext">Standaard opmaaktarief</small>':''}</label>
     ${line.invoiceBillingUnit==='DTP-opdracht'?'':`<label data-fixed-quantity ${hourly?'hidden':''}><span class="label">Aantal</span><input class="field" name="quantity" inputmode="decimal" value="${esc(Number(line.qty)>0?String(line.qty).replace('.',','):'')}"></label>`}
     <label><span class="label">Regelbedrag excl. btw</span><input class="field" name="amount" inputmode="decimal" value="${esc(amount)}" ${hourly?'readonly':''}></label>
    </div>

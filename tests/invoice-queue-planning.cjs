@@ -47,6 +47,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   document:{addEventListener(type,fn){events.set(type,[...(events.get(type)||[]),fn]);}},localStorage:{getItem(){return null;}},
   DateFields:{show:value=>value||''},esc:value=>String(value??''),showModal(_,html){modal=html;},render(){},closeModal(){},toast(){},
   FormData:class{constructor(form){this.values=form.values;}get(name){return this.values[name];}},
+  Calculation:{tariffs:[[1,'Opmaak',97.5,'STUDIO']]},
   CloudStorage:{async saveAccessPlanning(task){Object.assign(item,task);}}
  });
  for(const script of ['vat-catalog','customer-vat','order-addresses','billing-setup','invoice-preparation','action-lists']){
@@ -57,6 +58,19 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  assert.equal(row.accessBilling,true);
  assert.equal(invoice.selectable(row),true);
  assert.equal(row.lines.length,1);
+ assert.equal(row.lines[0].invoiceHourlyRateCents,9500);
+ item.accessInvoiceSource.hourlyRateCents=null;
+ const [defaultRate]=actions.derive(context.db);
+ assert.equal(defaultRate.lines[0].invoiceHourlyRateCents,9750);
+ assert.equal(defaultRate.lines[0].invoiceUsesStandardHourlyRate,true);
+ assert.equal(defaultRate.lines[0].price,2730);
+ const standardButton={dataset:{invoiceEditAccess:defaultRate.key}};
+ for(const listener of events.get('click'))await listener({target:{closest(selector){
+  return selector==='[data-invoice-edit-access]'?standardButton:null;
+ }}});
+ assert.match(modal,/name="hourlyRate"[^>]*value="97,50"/);
+ assert.match(modal,/Standaard opmaaktarief/);
+ item.accessInvoiceSource.hourlyRateCents=9500;
  const address={id:'701',name:'Voorbeeldklant',street:'Straat 1',postalCode:'1234 AB',city:'Plaats',country:'Nederland',invoiceEmail:'factuur@example.test'};
  const proposal=await invoice.prepare([row],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
  assert.equal(proposal.errors.length,0);

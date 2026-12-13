@@ -50,10 +50,14 @@ const ActionLists=(()=>{
       access.orderNumber===id&&Number(access.customerNumber)===Number(task.customerNumber)&&
       String(access.sourceLineId)===String(task.orderregelid)){
     const draft=task.accessInvoiceDraft;
+    const standardRate=typeof Calculation==='undefined'?null:Calculation.tariffs.find(tariff=>tariff[0]===1)?.[2];
+    const standardRateCents=Number.isFinite(standardRate)&&standardRate>0?Math.round(standardRate*100):null;
+    const specificRate=draft?.hourlyRateCents??access.hourlyRateCents;
+    const hourlyRateCents=Number.isSafeInteger(specificRate)&&specificRate>0?specificRate:standardRateCents;
     const calculatedHours=access.calculatedLayoutHours;
     const useCalculation=!draft&&access.billingUnit==='DTP-opdracht'&&Number.isFinite(calculatedHours)&&calculatedHours>0&&
-     Number.isSafeInteger(access.hourlyRateCents)&&access.hourlyRateCents>0;
-    const calculatedPrice=useCalculation?Math.round(Math.round(calculatedHours*100)*access.hourlyRateCents/100)/100:access.price;
+     hourlyRateCents!==null;
+    const calculatedPrice=useCalculation?Math.round(Math.round(calculatedHours*100)*hourlyRateCents/100)/100:access.price;
     const price=Number.isSafeInteger(draft?.amountCents)&&draft.amountCents>0?draft.amountCents/100:calculatedPrice;
     const snapshot={id:access.archiveKey,orderNumber:id,customerNumber:access.customerNumber,client:access.client,
      title:access.title,po:access.po,poRequired:access.poRequired===true,invoiceId:access.invoiceId,accessInvoiceSource:access};
@@ -61,7 +65,8 @@ const ActionLists=(()=>{
      route:access.route,qty:draft?.quantity??access.quantity??(access.billingUnit==='DTP-opdracht'?1:null),price,
      invoiceLayoutHours:draft?.hours??(useCalculation?calculatedHours:null),
      invoicePricingMode:draft?.pricingMode??(useCalculation?'hourly':null),
-     invoiceHourlyRateCents:draft?.hourlyRateCents??(useCalculation?access.hourlyRateCents:null),
+     invoiceHourlyRateCents:hourlyRateCents,
+     invoiceUsesStandardHourlyRate:hourlyRateCents!==null&&hourlyRateCents!==specificRate,
      invoiceBillingUnit:access.billingUnit,
      productionCompletedAt:task.doneDate};
     rows.push({key,id,reference,stage:'invoice',kind:'order',head:snapshot,lines:[line],tasks:required,invoice:{},
