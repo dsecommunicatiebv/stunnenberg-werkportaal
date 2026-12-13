@@ -68,9 +68,16 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .directory-relation-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;column-gap:12px}
 .directory-role-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .directory-tabs [hidden],.directory-purchase-articles [hidden]{display:none}
-.directory-purchase-search{display:block;margin:12px 0}
-.directory-purchase-articles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));align-content:start;gap:9px 16px;max-height:24rem;overflow:auto;min-width:0;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.directory-tab-panel[data-directory-panel="purchase"]{padding-block:8px 10px}
+[data-directory-purchase] .directory-role-editor{padding:3px 8px 5px}
+[data-directory-purchase] .calc-check{align-items:flex-start;gap:6px;min-height:24px;margin:0;line-height:1.35}
+[data-directory-purchase] .calc-check input{margin:2px 0 0}
+.directory-purchase-search{display:block;margin:6px 0}
+.directory-purchase-search .label{margin-bottom:2px}
+.directory-purchase-search .field{padding-block:5px}
+.directory-purchase-articles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));align-content:start;gap:2px 10px;max-height:24rem;overflow:auto;min-width:0;margin:0;padding:4px 8px;border:1px solid var(--line);border-radius:8px}
 .directory-purchase-articles legend{font-weight:700}
+[data-directory-purchase] .actions{margin-top:8px}
 .directory-tab-frame {
  margin-top:12px;
  min-width:0;
