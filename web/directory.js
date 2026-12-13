@@ -78,13 +78,15 @@ const Directory=(()=>{
     <label><span class="label">Klantnummer</span><input class="field" name="customerNumber" readonly></label>
     <div class="directory-customer-search">
      <div class="directory-search-caption">
-      <label class="label" for="directory-customer-search-input">Klant zoeken</label>
+      <div class="directory-search-controls">
+       <label class="label" for="directory-customer-search-input">Klant zoeken</label>
+       <label class="calc-check directory-inactive-filter"><input type="checkbox" data-directory-include-inactive><span>Ook inactieve klanten zoeken</span></label>
+      </div>
       <span class="subtext" id="directory-customer-help">Typ minimaal 2 tekens en kies een klant uit de zoekresultaten.</span>
      </div>
      <input id="directory-customer-search-input" class="field" name="client" data-directory-search autocomplete="off"
       placeholder="Zoek op klantnaam of klantnummer" aria-describedby="directory-customer-help">
     </div>
-    <label class="calc-check directory-inactive-filter"><input type="checkbox" data-directory-include-inactive> Ook inactieve klanten zoeken</label>
     <div class="directory-results" data-directory-results aria-live="polite"></div>
     <button type="button" class="btn" data-directory-add-customer data-add-action>+ Klant toevoegen</button>
    </div>
