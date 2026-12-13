@@ -6,7 +6,7 @@ const PurchaseOrders=(()=>{
  const types=['Snijfolie','Glasfolie','Printfolie','Laminaat','Applicatiefolie','Spuitfolie','Maskeerpapier','Plaatmateriaal','Accessoires','Onderdelen','Anders'];
  const typeNames={snijfolie:'Snijfolie',glasfolie:'Glasfolie',printfolie:'Printfolie',laminaat:'Laminaat',applicatie:'Applicatiefolie',spuitfolie:'Spuitfolie',maskeerpapier:'Maskeerpapier',accessoire:'Accessoires'};
  const strings=['description','type','mainGroup','group','format','article','brand','color','code','supplier','supplierAccount','supplierEmail','advice','orderNumber','customer','work'];
- const fmt=new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Amsterdam'});
+ const fmt=value=>DateFields.timestamp(value,{time:true});
  const str=v=>String(v??'').trim();
  const key=v=>str(v).toLocaleLowerCase('nl-NL');
  const alphabetical=new Intl.Collator('nl',{sensitivity:'base'}).compare;
@@ -28,7 +28,7 @@ const PurchaseOrders=(()=>{
   timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
  });
  const dispatchDay=new Intl.DateTimeFormat('nl-NL',{
-  timeZone:'UTC',weekday:'long',day:'numeric',month:'long'
+  timeZone:'UTC',weekday:'long'
  });
  function nextDispatch(now=new Date()){
   const parts=Object.fromEntries(dispatchClock.formatToParts(now).map(({type,value})=>[type,value]));
@@ -38,7 +38,7 @@ const PurchaseOrders=(()=>{
   if(weekday===0||weekday===6||minutes>=cutoff){
    do{day.setUTCDate(day.getUTCDate()+1);}while([0,6].includes(day.getUTCDay()));
   }
-  return dispatchDay.format(day)+' om '+(day.getUTCDay()===5?'14.30':'15.30')+' uur';
+  return dispatchDay.format(day)+' '+DateFields.show(day.toISOString().slice(0,10))+' om '+(day.getUTCDay()===5?'14.30':'15.30')+' uur';
  }
  function fresh(){
   return {type:'Anders',quantity:'1',unit:'stuk',priceType:'each',deliveryDate:DateFields.show(nextWorkday())};
@@ -285,7 +285,7 @@ const PurchaseOrders=(()=>{
    <p class="purchase-note">Gewenst schema (Nederlandse tijd) · maandag t/m donderdag 15.30 uur · vrijdag 14.30 uur. <strong>Eerstvolgend volgens schema: ${esc(nextDispatch())}</strong></p>
    <p class="purchase-note">Concept · automatische verzending vereist centrale bestellijsten en een gekoppelde bedrijfsmailbox.</p>
    ${groups.map(g=>`<div class="purchase-supplier"><strong>${esc(g.name)}</strong>
-    <span>${g.open.length} open</span><span>Laatste verzending ${g.lastSent?esc(fmt.format(new Date(g.lastSent))):'nog niet geregistreerd'}</span>
+    <span>${g.open.length} open</span><span>Laatste verzending ${g.lastSent?esc(fmt(new Date(g.lastSent))):'nog niet geregistreerd'}</span>
     ${g.open.length?`<button type="button" class="btn small" data-purchase-mail="${esc(g.id)}">Bestelmail voorbereiden</button>`:''}</div>`).join('')||
    '<p class="empty">Nog geen bestellingen per leverancier.</p>'}
    <div class="actions"><button type="button" class="btn primary" data-purchase-batch
@@ -297,7 +297,7 @@ const PurchaseOrders=(()=>{
    <th>Aantal</th><th>Gewenste levering</th><th>Inkoop excl. btw</th><th>Status</th>${showAction?'<th></th>':''}</tr></thead><tbody>
   ${rows.map(r=>`<tr><td><strong>${esc(r.orderNumber)}</strong><br>${esc(r.customer)}</td>
    <td>${esc(r.article||'—')}<br>${esc(r.description)}</td><td>${esc(r.supplier)}</td><td>${esc(r.quantity)} ${esc(r.unit)}</td>
-   <td>${esc(DateFields.show(r.deliveryDate))}</td><td>${display(r.total)}</td><td>${pending(r)?'Open':'Verzonden'}${r.sentAt?'<br>'+esc(fmt.format(new Date(r.sentAt))):''}</td>
+   <td>${esc(DateFields.show(r.deliveryDate))}</td><td>${display(r.total)}</td><td>${pending(r)?'Open':'Verzonden'}${r.sentAt?'<br>'+esc(fmt(new Date(r.sentAt))):''}</td>
    ${showAction?`<td><button type="button" class="btn small" data-purchase-open="${esc(r.id)}" aria-label="${pending(r)?'Bewerk':'Bekijk'} ${esc(r.description)} voor order ${esc(r.orderNumber)}">${pending(r)?'Bewerken':'Bekijken'}</button></td>`:''}</tr>`).join('')}
   </tbody></table></div>`;
  }

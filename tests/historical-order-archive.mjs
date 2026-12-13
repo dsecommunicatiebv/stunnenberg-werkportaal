@@ -51,6 +51,7 @@ test('historical records can be searched and copied without carrying over old pl
   MaterialWishes:{article:value=>value,types:()=>[]},
   Dossiers:{create(values){const d={id:'new',...values};db.dossiers.push(d);return d;},attach(row,id){row.dossierId=id;}}
  });
+ vm.runInContext(readFileSync('web/date-fields.js','utf8'),ctx);
  vm.runInContext(readFileSync('web/order-search.js','utf8'),ctx);
  const orderSearch=vm.runInContext('OrderSearch',ctx);
  assert.equal(orderSearch.search({customer:'parket zevenaar',description:'links venster'})[0]?.number,'726171');

@@ -6,7 +6,7 @@ const PhoneIntake=(()=>{
  const topics=['Drukwerk','Belettering','Interieurfolie','Werk derden','Anders'];
  const purposes=[['offerte','Offerte'],['opdracht','Opdracht'],['terugbellen','Terugbellen'],['afspraak-inmeten','Afspraak maken voor inmeten'],['telefonisch-advies','Telefonisch advies']];
  const now=(at=new Date())=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(at).map(p=>[p.type,p.value]));return {date:parts.year+'-'+parts.month+'-'+parts.day,time:parts.hour+':'+parts.minute};};
- const field=(name,label,placeholder='',type='text',value='')=>`<label><span>${label}</span><input class="field" name="${name}" type="${type}" ${name==='due'?'data-calendar data-calendar-format="slash"':''} placeholder="${placeholder}" value="${esc(value)}"></label>`;
+ const field=(name,label,placeholder='',type='text',value='')=>`<label><span>${label}</span><input class="field" name="${name}" type="${type}" ${name==='due'?'data-date':''} placeholder="${placeholder}" value="${esc(value)}"></label>`;
  const yesNo=(name,label)=>`<label><span>${label}</span><select class="field" name="${name}"><option value="no">Nee</option><option value="yes">Ja</option></select></label>`;
  function customerFields(intake=false){return `${intake?`<fieldset class="pi-purpose pi-customer-kinds"><legend>Type klant</legend>${kinds.map(([value,label])=>
   `<label><input type="radio" name="customerKind" value="${value}" ${value==='existing'?'checked':''}> ${label}</label>`).join('')}</fieldset>`:''}
@@ -15,7 +15,7 @@ const PhoneIntake=(()=>{
   ${letterhead?field('letterheadQuantity','Oplage briefpapier *','','number',letterhead.quantity):''}
   <label><span>Soort aanvraag</span><select class="field" name="topic"><option value="">Nog te bepalen</option>${topics.map(topic=>`<option>${topic}</option>`).join('')}</select></label>
   ${field('responseAt','Verwachte reactie uiterlijk','','datetime-local')}
-  ${field('due','Gewenste leverdatum','dd/mm/jjjj')}
+  ${field('due','Gewenste leverdatum','dd-mm-jjjj')}
   ${yesNo('measure','Inmeten')}${yesNo('advice','Advies')}
  </div><fieldset class="form-grid" data-pi-site-address hidden><legend>Adres voor de opname</legend>
   ${field('siteStreet','Adres en huisnummer')}${field('sitePostalCode','Postcode')}${field('siteCity','Plaats')}
@@ -138,7 +138,7 @@ const PhoneIntake=(()=>{
   throw Error('Controleer de verwachte responstijd.');
  const customerType=v.customerKind==='private'||v.privateCustomer==='on'||v.privateCustomer==='yes';
  const prepared=(lines.length?lines:[{qty:1,subject:'',due:v.due}]).map((l,i)=>{const qty=Number(String(l.qty).replace(',','.')),due=String(l.due||'').trim(),iso=due?DateFields.iso(due.replaceAll('/','-')):'';const subject=String(l.subject||'').trim()||((lines.length<=1)?v.title:'');
- if(!Number.isFinite(qty)||qty<=0||!subject)throw Error('Vul aantal en omschrijving in bij regel '+(i+1)+'.');if(due&&!iso)throw Error('Controleer de leverdatum bij regel '+(i+1)+' (dd/mm/jjjj).');return {qty,subject,dueISO:iso,due:iso?DateFields.show(iso):'In overleg'};});
+ if(!Number.isFinite(qty)||qty<=0||!subject)throw Error('Vul aantal en omschrijving in bij regel '+(i+1)+'.');if(due&&!iso)throw Error('Controleer de leverdatum bij regel '+(i+1)+' (dd-mm-jjjj).');return {qty,subject,dueISO:iso,due:iso?DateFields.show(iso):'In overleg'};});
  const interior=v.topic==='Interieurfolie';
  const c=customerType||v.customerKind==='unknown'?null:customer?.customer,contact=c?customer?.contacts?.find(p=>p.id===v.contactId):null,invoice=c?customer?.billing?.find(b=>b.default&&!b.blocked):null,stamp=now(new Date(at));
  const street=v.siteStreet||c?.street||'',postalCode=v.sitePostalCode||c?.postalCode||'',city=v.siteCity||c?.city||'';

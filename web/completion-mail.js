@@ -4,7 +4,7 @@ const CompletionMail=(()=>{
  const signature=['montageteam Stunnenberg','DSE Communicatie bv','Einsteinweg 8','6662 PW Elst (gld)','0481 35 00 48','info@stunnenberg.nl','www.stunnenberg.nl'];
 
  function draft(details,partial,now=new Date()){
-  const date=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',day:'numeric',month:'long',year:'numeric'}).format(now);
+  const date=DateFields.timestamp(now);
   const specifications=[
    'Ordernummer: '+details.orderNumber,
    'Orderomschrijving: '+details.title,

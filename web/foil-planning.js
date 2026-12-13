@@ -488,7 +488,7 @@ const FoilPlanning = (() => {
     });
 
     update();
-    if (saved?.approvedAt) feedback('Goedgekeurd op ' + new Date(saved.approvedAt).toLocaleString('nl-NL') + '.');
+    if (saved?.approvedAt) feedback('Goedgekeurd op ' + DateFields.timestamp(saved.approvedAt,{time:true,seconds:true}) + '.');
   }
 
   document.addEventListener('click', event => {

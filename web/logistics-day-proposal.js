@@ -289,7 +289,7 @@ const LogisticsDayProposal=(()=>{
   ].filter(Boolean);
   return '<section class="heading plan-department-heading logistics-priority-heading"><div><h2>Dagvoorstel logistiek</h2>'+
    '<p>Gebaseerd op proefakkoord, calculatie en geplande montage of levering. Bekijk het voorstel voordat Luc ermee werkt.</p></div></section>'+
-   '<section class="panel logistics-proposal"><div class="logistics-actions"><label>Werkdag <input class="field" type="date" data-logistics-proposal-date min="'+esc(OrderPlanning.today())+'" value="'+esc(day)+'"></label>'+
+   '<section class="panel logistics-proposal"><div class="logistics-actions"><label>Werkdag <input class="field" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" data-logistics-proposal-date data-date-min="'+esc(OrderPlanning.today())+'" value="'+esc(DateFields.show(day))+'"></label>'+
    '<button type="button" class="btn" data-logistics-proposal-today>Vandaag</button>'+
    '<span>Luc · '+esc(amount(result.maxMinutes))+' beschikbaar · '+esc(amount(result.remaining))+' over</span></div>'+
    warnings.map(warning=>'<p class="note">'+esc(warning)+'</p>').join('')+
@@ -311,7 +311,7 @@ const LogisticsDayProposal=(()=>{
  });
  document.addEventListener('change',event=>{
   if(typeof Planning!=='undefined'&&Planning.proposalPage()&&event.target.hasAttribute?.('data-logistics-proposal-date')){
-   changeWorkday(event.target.value,'[data-logistics-proposal-date]');
+   if(event.target.validity.valid)changeWorkday(event.target.value,'[data-logistics-proposal-date]');
   }
  });
  return {page,build,forecast,selectDay,workday,designRisk};

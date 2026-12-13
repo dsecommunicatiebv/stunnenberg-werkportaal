@@ -59,7 +59,7 @@ const OrderRepair=(()=>{
       <label><span class="label">Werkroute</span>${source?`<input class="field" name="route" readonly value="${esc(route)}">`:
        `<select class="field" name="route"><option ${route==='Belettering'?'selected':''}>Belettering</option><option ${route==='Drukwerk'?'selected':''}>Drukwerk</option></select>`}</label>
      </div>
-     <label><span class="label">Gewenste hersteldatum</span><input class="field" type="date" name="due"></label>
+     <label><span class="label">Gewenste hersteldatum</span><input class="field" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" name="due"></label>
      <label class="calc-check"><input name="billable" type="checkbox"> Dit herstel wordt gefactureerd</label>
      <label data-repair-price hidden><span class="label">Regelbedrag excl. btw</span><input class="field" name="price" type="number" min="0.01" max="99999999.99" step="0.01"></label>
      <label data-repair-payer hidden><span class="label">Bevestig de factuurontvanger</span>
@@ -100,7 +100,7 @@ const OrderRepair=(()=>{
   if(button.disabled)return;
   const fields=new FormData(form),values={orderNumber:form.dataset.order,copyId:form.dataset.copy,token:form.dataset.token,
    subject:fields.get('subject'),memo:fields.get('memo'),route:fields.get('route'),qty:fields.get('qty'),
-   billable:fields.has('billable'),price:fields.get('price'),due:fields.get('due'),payerChoice:fields.get('payerChoice'),
+   billable:fields.has('billable'),price:fields.get('price'),due:DateFields.iso(fields.get('due')),payerChoice:fields.get('payerChoice'),
    payerKey:form.elements.payerChoice.selectedOptions[0]?.dataset.key||''};
   button.disabled=true;
   error.hidden=true;

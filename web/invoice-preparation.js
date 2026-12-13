@@ -290,6 +290,8 @@ const InvoicePreparation=(()=>{
    .replace(/([,;·])\s*[,;·]+(?=\s|$)/g,'$1').replace(/ {2,}/g,' ').trim();
  }
 
+ const layoutLine=line=>line.layoutWork||/^(?:opmaak(?:uren)?|dtp)\b/i.test(str(line.subject));
+
  function invoiceDocument({address={},issuer={},date,number,customerNumber,orders,lines,subtotal,vat,total,complete=true,credit=false}){
   const money=new Intl.NumberFormat('nl-NL',{minimumFractionDigits:2,maximumFractionDigits:2});
   const amount=cents=>cents==null?'—':money.format(cents/100);
@@ -329,7 +331,7 @@ const InvoicePreparation=(()=>{
       <table class="invoice-document-lines"><thead><tr>
        <th scope="col">oplage</th><th scope="col">omschrijving</th><th scope="col">bedrag in €</th>
       </tr></thead><tbody>${lines.filter(line=>line.order===order.number).map(line=>`<tr>
-       <td>${line.volume==null?'—':esc(Number(line.volume).toLocaleString('nl-NL'))}</td>
+       <td>${layoutLine(line)?'':line.volume==null?'—':esc(Number(line.volume).toLocaleString('nl-NL'))}</td>
        <td>${esc(line.subject)}
         ${line.deliveryDate?`<small>Geleverd ${esc(DateFields.show(line.deliveryDate))}</small>`:''}
         ${line.details?.length?`<ul class="invoice-line-details">${line.details.map(detail=>`<li>${esc(detail)}</li>`).join('')}</ul>`:''}</td>
@@ -375,7 +377,7 @@ const InvoicePreparation=(()=>{
   }));
   const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const lines=proposal.lines.map(({order,line,quantity,amount,details,delivered,deliveryLabel})=>({
-   order,subject:line.subject,volume:line.invoicePricingMode==='hourly'?line.qty:quantity,amount,details,
+   order,subject:line.subject,layoutWork:line.invoicePricingMode==='hourly'||line.invoiceBillingUnit==='DTP-opdracht',volume:line.invoicePricingMode==='hourly'?line.qty:quantity,amount,details,
    deliveryDate:deliveryLabel==='Geleverd'?delivered.slice(0,10):''
   }));
   const commissions=live&&!isCredit?[...group(proposal.rows)].flatMap(([order,rows])=>{
@@ -412,8 +414,8 @@ const InvoicePreparation=(()=>{
     <p>Controleer de factuur en bevestig de leverdatum. Bij definitief maken krijgt de factuur een Werkportaalnummer.</p>
     <div class="form-grid">${proposal.lines.map(({order,line,quantity,delivered,deliveryLabel},index)=>`
      <label><span class="label">Leverdatum · order ${esc(order)} · regel ${esc(line.id)}</span>
-     <input class="field" type="date" name="delivery-${index}" required
-      value="${deliveryLabel==='Geleverd'?esc(delivered.slice(0,10)):''}">
+     <input class="field" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" name="delivery-${index}" required
+      value="${deliveryLabel==='Geleverd'?esc(DateFields.show(delivered.slice(0,10))):''}">
      ${line.invoicePricingMode==='hourly'&&quantity!==null&&Number.isSafeInteger(line.invoiceHourlyRateCents)?
       `<span class="subtext">Opmaak: ${esc(quantity.toLocaleString('nl-NL'))} uur × ${formatMoney(line.invoiceHourlyRateCents)} per uur</span>`:''}</label>`).join('')}</div>
     <p role="alert" data-work-invoice-error hidden></p>
@@ -572,7 +574,7 @@ const InvoicePreparation=(()=>{
   const orders=[...new Map(invoice.lines.map(line=>[line.order,{
    number:line.order,title:line.title,po:line.po,reference:line.customerReference,contact:line.orderContact
   }])).values()];
-  const lines=invoice.lines.map(line=>({...line,volume:line.volume??line.quantity}));
+  const lines=invoice.lines.map(line=>({...line,layoutWork:['uur','opdracht'].includes(line.unit),volume:line.volume??line.quantity}));
   showModal('Factuur '+invoice.number,`${invoiceDocument({...invoice,orders,lines})}
    <div class="actions"><button type="button" class="btn primary" data-work-invoice-print>Afdrukken / opslaan als pdf</button>
     <button type="button" class="btn" data-work-invoices>Werkportaalfacturen</button>
@@ -654,7 +656,7 @@ const InvoicePreparation=(()=>{
      const row=proposal.rows.find(entry=>entry.lines.some(item=>item.id===line.id));
      return {id:String(row.accessPlanId),subject:line.subject,quantity,amount,vatRate:tax.rate,
       po:row.head.po,customerReference:row.head.accessInvoiceSource.customerReference,
-      deliveryDate:str(values.get('delivery-'+index))};
+      deliveryDate:DateFields.iso(values.get('delivery-'+index))};
     });
     const address=Object.fromEntries(['name','contact','street','postalCode','city','country','paymentDays','vatNumber']
      .map(field=>[field,proposal.address[field]]));

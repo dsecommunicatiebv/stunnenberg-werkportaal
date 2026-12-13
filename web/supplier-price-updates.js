@@ -1,11 +1,5 @@
 const SupplierPriceUpdates=(()=>{
- function date(value){
-  const dateOnly=value.length===10;
-  return new Date(dateOnly?value+'T12:00:00Z':value).toLocaleString('nl-NL',{
-   timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit',
-   ...(dateOnly?{}:{hour:'2-digit',minute:'2-digit'})
-  });
- }
+ function date(value){return DateFields.timestamp(value,{time:value.length!==10});}
 
  function resultText(result){
   if(result?.outcome==='compared')return result.changes+' prijswijzigingen gevonden'+(result.review?' · '+result.review+' ter controle':'');

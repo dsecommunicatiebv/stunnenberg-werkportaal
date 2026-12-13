@@ -257,7 +257,7 @@ const OrderConversion=(()=>{
      <input class="field" name="vehicle-${key}" maxlength="${key==='kenteken'?20:150}" value="${esc(record.vehicleData?.[key]??record[key]??(key==='chassisnummer'?record.vehicleData?.chassinummer??record.chassinummer:'')??'')}"></label>`).join('')}
     </div></fieldset>`:''}
     ${adjustments}`
-   :`<label><span class="label">Verwachte leverdatum</span><input class="field" type="date" name="expectedDeliveryDate" value="${esc(DateFields.iso(record.expectedDeliveryDate))}"></label>`;
+   :`<label><span class="label">Verwachte leverdatum</span><input class="field" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" name="expectedDeliveryDate" value="${esc(DateFields.show(record.expectedDeliveryDate))}"></label>`;
   showModal(lineId?'Orderregel '+id+' bewerken':'Verwachte leverdatum bewerken',
    `<form id="existing-order-edit" class="box">
     <div class="form-grid">${fields}</div>

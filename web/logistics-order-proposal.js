@@ -65,8 +65,8 @@ const LogisticsOrderProposal=(()=>{
   const form=panel(),target=form?.querySelector('[data-order-proposal-content]');
   if(!target||active!==session)return;
   const stored=confirmed.find(proposal=>proposal.number===session.number);
-  target.innerHTML='<div class="logistics-proposal-inputs"><label>Plannen vanaf <input class="field" name="from" type="date" min="'+esc(OrderPlanning.today())+
-   '" value="'+esc(session.from)+'" required></label><label>Gewenste uiterste opleverdatum <input class="field" type="date" name="customerDue" value="'+esc(session.customerDue)+'"></label>'+
+  target.innerHTML='<div class="logistics-proposal-inputs"><label>Plannen vanaf <input class="field" name="from" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" data-date-min="'+esc(OrderPlanning.today())+
+   '" value="'+esc(DateFields.show(session.from))+'" required></label><label>Gewenste uiterste opleverdatum <input class="field" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" name="customerDue" value="'+esc(DateFields.show(session.customerDue))+'"></label>'+
    '<button class="btn primary" type="submit" value="generate" '+(session.busy?'disabled':'')+'>Maak voorstel</button>'+
    '<button class="btn" type="button" data-order-proposal-refresh '+(session.busy?'disabled':'')+'>Haal afspraken op</button></div>'+
    '<details '+(session.estimates.control||session.estimates.pack?'open':'')+'><summary>Ontbrekende tijden voor montage aanvullen</summary>'+
@@ -77,7 +77,7 @@ const LogisticsOrderProposal=(()=>{
    (session.draft.length||session.pending.length?'<p>Stappen vóór Proef OK zijn voorlopig. De daglijst geeft ze pas vrij na het proefakkoord.</p>':'')+
    (session.draft.length?'<div class="table-scroll"><table class="logistics-queue"><thead><tr><th>Orderregel</th><th>Handeling</th><th>Werkdag</th><th>Start</th><th>Duur</th><th>Uiterlijk klaar</th></tr></thead><tbody>'+
     session.draft.map((row,index)=>'<tr><td>'+esc(row.line)+'</td><td>'+esc(row.label)+(row.requiresProof?'<span class="subtext">Voorlopig · wacht op Proef OK</span>':'')+
-     '</td><td><input class="field" type="date" data-proposal-block-day="'+index+'" aria-label="Werkdag voor '+esc(row.label)+'" value="'+esc(row.date)+'" required></td>'+
+     '</td><td><input class="field" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" data-proposal-block-day="'+index+'" aria-label="Werkdag voor '+esc(row.label)+'" value="'+esc(DateFields.show(row.date))+'" required></td>'+
      '<td><input class="field" type="time" data-proposal-block-time="'+index+'" aria-label="Starttijd voor '+esc(row.label)+'" value="'+format(row.start)+'" required></td>'+
      '<td>'+(row.end-row.start)+' min</td><td>'+esc(DateFields.show(row.deadline))+'</td></tr>').join('')+'</tbody></table></div>':'')+
    (session.pending.length?'<p><strong>Open punten</strong></p><ul>'+session.pending.map(value=>'<li>'+esc(value)+'</li>').join('')+'</ul>':'')+
@@ -86,11 +86,11 @@ const LogisticsOrderProposal=(()=>{
     '<p>Berry en Arnoud kunnen dit voorstel bevestigen. '+(needsLogin?'<a href="/personeel.html" target="_blank" rel="noopener">Aanmelden bij Personeel</a> en daarna <strong>Haal afspraken op</strong>.':'')+'</p>'):'');
  }
  function capture(session,form){
-  session.from=form.elements.from.value;
-  session.customerDue=form.elements.customerDue.value;
+  session.from=DateFields.iso(form.elements.from.value);
+  session.customerDue=DateFields.iso(form.elements.customerDue.value);
   session.estimates={control:form.elements.control.value,pack:form.elements.pack.value};
   session.draft=session.draft.map((row,index)=>{
-   const date=form.querySelector('[data-proposal-block-day="'+index+'"]')?.value??row.date;
+   const date=DateFields.iso(form.querySelector('[data-proposal-block-day="'+index+'"]')?.value??row.date);
    const start=clock(form.querySelector('[data-proposal-block-time="'+index+'"]')?.value??format(row.start));
    return {...row,date,start,end:start+(row.end-row.start)};
   });

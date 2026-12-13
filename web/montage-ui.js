@@ -114,7 +114,7 @@ function orderInfo(g,job='',mechanic=''){
  const location=OrderOverview.location(p);
  const status=p.mobileStatus==='rest'?'Met restpunten':p.parked?'Geparkeerd':!p.done?'Gepland':
   activities.some(other=>lineId(other)===lineId(p)&&!other.done)?'Montageklus klaar':'Klaar';
- const day=DateFields.input(p.date)||'In overleg';
+ const day=DateFields.show(p.date)||'In overleg';
  const choices=activities.map(task=>[task.id,`Regel #${lines.findIndex(item=>String(item.id)===lineId(task))+1} · ${task.subject||task.action||lineId(task)}${task.done?' (klaar)':''}`]);
  draw(`<section class="card montage-completion">
   ${g.testOrder?'<p class="muted completion-test">Testorder · voorbeeldplanning</p>':''}${header}

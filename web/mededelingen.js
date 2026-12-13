@@ -33,7 +33,6 @@ const WorkAnnouncements=(()=>{
  }
 
  const status=document.querySelector('#announcements-status');
- const timestamp=new Intl.DateTimeFormat('nl-NL',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Amsterdam'});
  let messages=[],canPin=false,more=false,offset=0,busy=false;
 
  function login(){
@@ -63,7 +62,7 @@ const WorkAnnouncements=(()=>{
   board.querySelector('#announcements-feed').innerHTML=`
    <div class="announcements-compose-actions"><h2>Berichten</h2><span>${unread} ongelezen</span><button class="btn small" type="button" data-announcements-reload>Vernieuwen</button></div>
    ${messages.map(message=>`<article class="panel ${message.pinned?'announcements-pinned':''}"><h2>${escape(message.title)}</h2>
-    <div class="announcements-meta"><span>${escape(message.author_name)}</span><span>${escape(timestamp.format(new Date(message.created_at)))}</span>
+    <div class="announcements-meta"><span>${escape(message.author_name)}</span><span>${escape(DateFields.timestamp(message.created_at,{time:true}))}</span>
     <span>${escape(message.audience)}</span>${message.order_number?`<span>Order ${escape(message.order_number)}</span>`:''}
     ${message.pinned?'<span>Vastgezet</span>':''}${message.read?'':'<span>Ongelezen</span>'}</div>
     <p class="announcements-body">${escape(message.body)}</p>

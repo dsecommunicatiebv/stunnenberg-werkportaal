@@ -19,6 +19,7 @@ test('availability uses five eight-hour contract days and preserves montage work
   Date,Intl,document:{addEventListener(){}},
   PlanningCapacity:{day:(department,date)=>exported.days[date]?.[department]}
  });
+ vm.runInContext(readFileSync('web/date-fields.js','utf8'),ctx);
  vm.runInContext(readFileSync('web/availability.js','utf8'),ctx);
  const availability=vm.runInContext('Availability',ctx);
  const days=Object.keys(exported.days);

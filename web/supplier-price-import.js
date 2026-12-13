@@ -265,7 +265,7 @@ const SupplierPriceImport=(()=>{
    <form id="supplier-import-form">
     <div class="form-grid">${fromSharePoint?'<div><span class="label">Excel-prijslijst</span><p data-sharepoint-workbook>Ophalen…</p></div>':
      '<label><span class="label">Excel-prijslijst</span><input class="field" name="file" type="file" accept=".xlsx" required></label>'}
-    <label><span class="label">Datum op de prijslijst</span><input class="field" name="sourceDate" type="date"></label></div>
+    <label><span class="label">Datum op de prijslijst</span><input class="field" name="sourceDate" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj"></label></div>
     <div class="actions"><button class="btn primary" type="submit" ${fromSharePoint?'disabled':''}>Vergelijken</button>
      ${fromSharePoint?`<button class="btn" type="button" data-supplier-import="${key}">Zelf een bestand kiezen</button>`:''}</div>
     <p data-supplier-import-feedback role="status"></p>
@@ -318,10 +318,10 @@ const SupplierPriceImport=(()=>{
    const sourceDate=detected||DateFields.iso(form.elements.sourceDate.value);
    if(!sourceDate)throw Error('Vul de datum in die op de prijslijst staat.');
    if(sourceDate>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',dateStyle:'short'}).format(new Date()))throw Error('De datum van de prijslijst ligt in de toekomst.');
-   form.elements.sourceDate.value=sourceDate;
+   form.elements.sourceDate.value=DateFields.show(sourceDate);
    const plan=compare(rows,current.key,sourceDate);
    const saved=current.fromSharePoint?null:await archiveFile(current.key,file);
-   if(active!==current||!form.isConnected||!current.fromSharePoint&&form.elements.file.files[0]!==file||!detected&&form.elements.sourceDate.value!==sourceDate)return;
+   if(active!==current||!form.isConnected||!current.fromSharePoint&&form.elements.file.files[0]!==file||!detected&&DateFields.iso(form.elements.sourceDate.value)!==sourceDate)return;
    feedback.textContent=(current.fromSharePoint?'Vergelijking met '+file.name+' uit SharePoint.':saved?'Excel bewaard in SharePoint.':'De vergelijking gebruikt jouw gekozen Excel-bestand.')+
     (typeof MaterialCatalog!=='undefined'&&!MaterialCatalog.ready()?' '+MaterialCatalog.status():'');
    showComparison(current,rows,sourceDate,plan,result);

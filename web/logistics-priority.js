@@ -1,9 +1,6 @@
 const LogisticsPriority=(()=>{
  let selectedDay='', ordering=null, loading=false, moving=false, message='', switchEmployee=false, dayStep=0;
  const dayCompletions=new Map();
- const dayCompletionTime=new Intl.DateTimeFormat('nl-NL',{
-  timeZone:'Europe/Amsterdam',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'
- });
  const endpoint='/api/logistics/priority';
  const id=item=>String(item.id);
  const clock=value=>/^([01]\d|2[0-3]):[0-5]\d$/.test(value||'')?Number(value.slice(0,2))*60+Number(value.slice(3)):null;
@@ -90,7 +87,7 @@ const LogisticsPriority=(()=>{
     return '<tr tabindex="-1" data-logistics-row="dag-'+index+'"'+(index===dayStep?' aria-current="step"':'')+'><th scope="row"><span class="logistics-rank">'+(index+1)+'</span></th>'+
     '<td class="logistics-time">'+start+'–'+end+'</td><td>'+client+'</td><td class="logistics-order">'+order+'</td><td><strong>'+task+'</strong>'+
     '<div class="logistics-day-status">'+(completed?'<span class="logistics-phase-done"><strong>Klaar</strong> <time datetime="'+esc(completed.toISOString())+'">'+
-    esc(dayCompletionTime.format(completed))+'</time></span>':reason)+'</div></td></tr>';
+    esc(DateFields.timestamp(completed,{time:true}))+'</time></span>':reason)+'</div></td></tr>';
    }).join('')+'</tbody></table><div data-logistics-day-space aria-hidden="true"></div></div>');
  }
 

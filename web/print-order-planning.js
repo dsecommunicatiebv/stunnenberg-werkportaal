@@ -23,7 +23,7 @@ const PrintOrderPlanning=(()=>{
   const day=DateFields.iso(input.value);
   if(!day&&input.value.trim())return;
   if(!execution.value.trim()||DateFields.iso(execution.value)===execution.dataset.prepressDefaultDay){
-   execution.value=dateFieldValue(day,execution.dataset.calendarFormat);
+   execution.value=DateFields.show(day);
    execution.setCustomValidity('');
   }
   execution.dataset.prepressDefaultDay=day;
@@ -31,13 +31,12 @@ const PrintOrderPlanning=(()=>{
  document.addEventListener('change',e=>{
   if(e.target.matches?.('[data-op="date"],#plan-edit [name="date"]'))syncExecutionDate(e.target);
   if(e.target.matches?.('[data-prepress-default-day]')&&!e.target.value.trim()){
-   e.target.value=dateFieldValue(e.target.dataset.prepressDefaultDay,e.target.dataset.calendarFormat);
+   e.target.value=DateFields.show(e.target.dataset.prepressDefaultDay);
    e.target.setCustomValidity('');
   }
   if(!e.target.matches?.('[data-purchase-destination]'))return;const box=e.target.closest('[data-purchase-delivery]'),p=readDelivery({querySelector:()=>box});box.outerHTML=deliveryFields(p,box.dataset.purchaseMode);hydrate();});
  function defaults(c,line){return {purchaseExternal:!['drukwerk','drij'].includes(String(line.route||'').toLowerCase()),purchaseItem:c.description||line.printCalculation?.product||line.subject||'',purchaseSupplier:String(c.supplier||'').trim().toLowerCase()==='anders'?String(c.supplierOther||'').trim():String(c.supplier||'').trim(),purchaseExpectedDate:c.confirmedDate||c.expectedDate||''};}
  function fromLine(line){if(!line)return null;const external=line.clothCalculation||(line.displayCalculation?.mode==='external'?line.displayCalculation:null),components=line.printCalculation?.components||[];const c=external||components.find(c=>['print','purchase','finish'].includes(c.kind)&&String(c.supplier==='anders'?c.supplierOther:c.supplier||'').trim());if(!c)return null;const result=defaults({...c,description:c.description||line.subject||c.subject},line);return result.purchaseSupplier?result:null;}
- const dateFieldValue=(value,format)=>format==='slash'?DateFields.input(value):DateFields.show(value);
  function dateField(p,key,mode){
   const attr=mode==='op'?'data-op':'name';
   const execution=key==='productionStartDate';
@@ -45,7 +44,7 @@ const PrintOrderPlanning=(()=>{
   const value=execution?executionDate(p):p.purchaseExpectedDate||'';
   const hint=execution?'title="Startdatum productie of datum waarop je de bestanden uploadt"':'';
   const defaultDay=execution&&is(p)?`data-prepress-default-day="${DateFields.iso(p.date)}"`:'';
-  return `<label class="${execution?'op-prepress-execution':'op-prepress-expected'}"><span class="label">${label}</span><input class="field" ${attr}="${key}" ${hint} ${defaultDay} data-date ${mode==='op'?'data-calendar-format="slash"':''} inputmode="numeric" placeholder="${mode==='op'?'dd/mm/yyyy':'dd-mm-jjjj'}" value="${esc(dateFieldValue(value,mode==='op'?'slash':'dash'))}"></label>`;
+  return `<label class="${execution?'op-prepress-execution':'op-prepress-expected'}"><span class="label">${label}</span><input class="field" ${attr}="${key}" ${hint} ${defaultDay} data-date inputmode="numeric" placeholder="dd-mm-jjjj" value="${esc(DateFields.show(value))}"></label>`;
  }
  function fields(p,mode='op'){
   if(!is(p))return '';

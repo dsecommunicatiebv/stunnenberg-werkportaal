@@ -45,12 +45,12 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  const context=vm.createContext({
   db:{orders:[],orderHeaders:[],requests:[],dossiers:[],plan:[item]},view:'Overzicht',clientMode:false,
   document:{addEventListener(type,fn){events.set(type,[...(events.get(type)||[]),fn]);}},localStorage:{getItem(){return null;}},
-  DateFields:{show:value=>value||''},esc:value=>String(value??''),showModal(_,html){modal=html;},render(){},closeModal(){},toast(){},
+  esc:value=>String(value??''),showModal(_,html){modal=html;},render(){},closeModal(){},toast(){},
   FormData:class{constructor(form){this.values=form.values;}get(name){return this.values[name];}},
   Calculation:{tariffs:[[1,'Opmaak',97.5,'STUDIO']]},
   CloudStorage:{async saveAccessPlanning(task){Object.assign(item,task);}}
  });
- for(const script of ['vat-catalog','customer-vat','order-addresses','billing-setup','invoice-preparation','action-lists']){
+ for(const script of ['date-fields','vat-catalog','customer-vat','order-addresses','billing-setup','invoice-preparation','action-lists']){
   vm.runInContext(fs.readFileSync('web/'+script+'.js','utf8'),context,{filename:script+'.js'});
  }
  const actions=vm.runInContext('ActionLists',context),invoice=vm.runInContext('InvoicePreparation',context);
@@ -87,7 +87,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  const needsDate=await invoice.prepare([noDelivery],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
  assert.equal(needsDate.errors.length,0);
  invoice.preview(needsDate);
- assert.match(modal,/name="delivery-0" required/);
+ assert.match(modal,/data-date inputmode="numeric" placeholder="dd-mm-jjjj" name="delivery-0" required/);
  invoice.preview(proposal);
  assert.doesNotMatch(modal,/<h[234][^>]*>(Afzender|Conceptfactuur)</);
  assert.match(modal,/aria-label="Factuurvoorvertoning"/);
@@ -95,7 +95,13 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  assert.match(modal,/PO-nummer: 9876543210<\/div>\s*<div>uw referentie: \(Referentie van de klant\)/);
  assert.match(modal,/ordercontact: Voorbeeldcontact/);
  assert.match(modal,/<th scope="col">oplage<\/th>/);
- assert.match(modal,/<td>1<\/td>\s*<td>DTP Q4/);
+ assert.match(modal,/<td><\/td>\s*<td>DTP Q4/);
+ invoice.preview({...proposal,lines:proposal.lines.map(entry=>({...entry,quantity:250,
+  delivered:'2026-12-04',deliveryLabel:'Geleverd',line:{...entry.line,subject:'Drukwerk',invoicePricingMode:'fixed',invoiceBillingUnit:''}}))});
+ assert.match(modal,/<td>250<\/td>\s*<td>Drukwerk/);
+ assert.match(modal,/Geleverd 04-12-2026/);
+ assert.match(modal,/name="delivery-0" required\s+value="04-12-2026"/);
+ invoice.preview(proposal);
  assert.match(modal,/factuurbedrag vóór/);
  assert.match(modal,/totaal incl. BTW €<\/dt><dd><strong>3.218,60/);
  assert.doesNotMatch(modal,/Gereedgemeld|unknown VATnr/);
