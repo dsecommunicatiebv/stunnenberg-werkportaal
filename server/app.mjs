@@ -8,6 +8,7 @@ import {createOrderArchive} from './order-archive.mjs';
 import {createPlanningAccess} from './planning-access.mjs';
 import {createAccessInvoiceLookup} from './access-invoice-source.mjs';
 import {createAccessOrderEdits} from './access-order-edits.mjs';
+import {withCentralInvoiceBilling} from './customer-directory.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
 const json=(error,status)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json'}});
 const page=body=>new Response('<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Stunnenberg werkportaal</title><style>body{font:18px system-ui;margin:3rem auto;max-width:40rem;padding:1rem;background:#f6f6f3}a,button{display:inline-block;padding:1rem;background:#ffcc00;color:black;border:0;border-radius:8px;font:inherit}h1{font-size:2rem}</style><h1>Stunnenberg werkportaal</h1>'+body+'</html>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
@@ -92,6 +93,10 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
       if(personnelAccess&&url.pathname.startsWith('/api/personnel/'))
        requestEnv.CALL_PERSONNEL_ACCESS=(...args)=>personnelAccess(session.user,session.accessToken,...args);
       result=await planningAccess(request,session)??await worker.fetch(new Request(request,{headers}),requestEnv);
+      if(request.method==='GET'&&url.pathname==='/api/directory/customer'&&url.searchParams.get('invoice')==='1'&&
+        session.user.email.toLowerCase()==='arnoud@stunnenberg.nl'){
+        result=await withCentralInvoiceBilling(config,result,session.accessToken);
+      }
      }
     }
    }

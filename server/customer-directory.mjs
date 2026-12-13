@@ -35,3 +35,35 @@ export function mergeCustomerDirectories(existing, published) {
   }
   return result;
 }
+
+export async function withCentralInvoiceBilling(config,response,accessToken,fetcher=fetch){
+  if(!response.ok||!accessToken)return response;
+  try{
+    const data=await response.clone().json(),number=Number(data.customer?.number);
+    if(!Number.isSafeInteger(number)||number<=0)return response;
+    const remote=await fetcher(new URL('/rest/v1/rpc/portal_read_customer_billing_for_invoice',config.supabase),{
+      method:'POST',headers:{'Content-Type':'application/json',apikey:config.publicKey,Authorization:'Bearer '+accessToken},
+      body:JSON.stringify({p_customer_number:number}),signal:AbortSignal.timeout(10000)
+    });
+    if(!remote.ok)throw Object.assign(Error('Centrale factuurgegevens ophalen mislukt.'),{status:remote.status});
+    const overrides=await remote.json();
+    if(!Array.isArray(overrides))throw Error('Ongeldige factuurgegevens.');
+    const billing=new Map((data.billing||[]).map(record=>[String(record.id),record]));
+    for(const override of overrides){
+      const id=String(override.id??'');
+      if(!id&&!billing.size&&!override.deleted){
+        data.customer.invoiceAddress={...data.customer.invoiceAddress,...override.values};
+      }else if(override.deleted){
+        billing.delete(id);
+        if(!id)delete data.customer.invoiceAddress;
+      }else if(billing.has(id)||override.created){
+        billing.set(id,{...billing.get(id),...override.values,id,customerNumber:number});
+      }
+    }
+    data.billing=[...billing.values()];
+    return Response.json(data);
+  }catch(error){
+    console.warn('Centrale factuurgegevens niet beschikbaar',error.status||error.name);
+    return response;
+  }
+}

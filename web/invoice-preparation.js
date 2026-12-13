@@ -136,7 +136,7 @@ const InvoicePreparation=(()=>{
   for(let i=0;i<grouped.length;i+=6){
    await Promise.all(grouped.slice(i,i+6).map(async([number,entries])=>{
     if(!entries.some(([node])=>node.isConnected))return;
-    const data=await Directory.customer(number).catch(()=>null);
+    const data=await Directory.customer(number,{invoice:true}).catch(()=>null);
     for(const [node,row] of entries){
      if(!node.isConnected||clientMode)continue;
      const warnings=rowWarnings(row,data);
@@ -297,8 +297,9 @@ const InvoicePreparation=(()=>{
   }):[];
   showModal('Factuur voorbereiden',`<div class="invoice-preview">
    ${proposal.errors.length?`<section class="box" aria-label="Ontbrekende factuurgegevens"><h3>Nog te controleren</h3><ul>${proposal.errors.map(error=>'<li>'+esc(error)+'</li>').join('')}</ul></section>`:'<p>De factuurgegevens van de selectie zijn gecontroleerd.</p>'}
-   <section class="box invoice-document" aria-label="Conceptfactuur">
-    <h3>${isCredit?'Conceptcreditfactuur':'Conceptfactuur'}</h3>
+   <article class="document quote-letter invoice-document" aria-label="Conceptfactuur"><div class="quote-letter-content">
+    <table class="quote-letterhead" role="presentation"><tr><td></td><td><img class="quote-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg"></td></tr></table>
+    <h2 class="quote-number">${isCredit?'Conceptcreditfactuur':'Conceptfactuur'}</h2>
     <div class="invoice-document-parties">
      <section><h4>Afzender</h4><address><strong>Stunnenberg · DSE Communicatie bv</strong><br>Einsteinweg 8<br>6662 PW Elst<br>Nederland</address></section>
      <section><h4>Factuur aan</h4><address>${address.length?address.map(part=>esc(part)).join('<br>'):'Factuuradres ontbreekt'}</address>
@@ -313,7 +314,7 @@ const InvoicePreparation=(()=>{
      return `<dl class="invoice-document-order"><dt>Order</dt><dd>${esc(number)}${head?.title?' · '+esc(head.title):''}</dd>
       <dt>PO-nummer</dt><dd>${esc(head?.po||'—')}</dd><dt>Klantreferentie</dt><dd>${esc(reference||'—')}</dd></dl>`;
     }).join('')}
-    <div class="table-scroll"><table class="al-table invoice-document-lines"><thead><tr>
+    <div class="table-scroll"><table class="quote-items invoice-document-lines"><thead><tr>
      <th scope="col">Regelomschrijving</th><th scope="col">${hasHourly?'Aantal / uren':'Aantal'}</th><th scope="col">Bedrag excl. btw</th>
     </tr></thead><tbody>
      ${proposal.lines.map(({order,line,quantity,amount,details,delivered,deliveryLabel})=>`<tr>
@@ -327,8 +328,9 @@ const InvoicePreparation=(()=>{
     ${proposal.vat.map(v=>`<dt>${esc(CustomerVAT.displayLabel(v.rate,v.label))}</dt><dd>${formatMoney(v.value)}</dd>`).join('')}
     ${proposal.total===null?'<dt>Btw</dt><dd>Nog te controleren</dd>':''}
     <dt>Totaal incl. btw</dt><dd><strong>${proposal.total===null?'Nog te bepalen':formatMoney(proposal.total)}</strong></dd></dl>
-    <footer><small>DSE Communicatie bv · Btw NL8516.35.283.B01 · KvK 55275990</small></footer>
-   </section>
+   </div>
+   ${typeof QuoteLetter==='undefined'?'<footer><small>DSE Communicatie bv · Btw NL8516.35.283.B01 · KvK 55275990</small></footer>':QuoteLetter.documentFooter()}
+   </article>
    <details class="box"><summary>Voorbeeld factuurmail</summary>
     <dl><dt>Aan</dt><dd>${esc(recipient||'Factuurmailadres ontbreekt')}</dd>${cc?`<dt>CC</dt><dd>${esc(cc)}</dd>`:''}<dt>Bcc</dt><dd>${bcc}</dd>
     <dt>Onderwerp</dt><dd>Uw factuur van Stunnenberg · [factuurnummer]</dd>
@@ -349,7 +351,7 @@ const InvoicePreparation=(()=>{
     <label class="calc-check"><input type="checkbox" name="booked"> Al doorgeboekt naar Yuki</label>
     <label><span class="label">Yuki-boekingsreferentie</span><input class="field" name="yukiReference" maxlength="100"></label>
     <p class="op-save-error" role="alert" data-invoice-registration-error hidden></p>
-    <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Factuur registreren</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
+    <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Factuur definitief registreren</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
    </form>`:accessPreview?`<button class="btn" type="button" data-action="close">Sluiten</button>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
     <div class="form-grid"><label><span class="label">Factuurnummer voor deze preview</span><input class="field" type="text" maxlength="40" data-commission-invoice></label>
     <label><span class="label">Provisiepercentage</span><input class="field" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" data-commission-percent></label>
@@ -523,8 +525,8 @@ const InvoicePreparation=(()=>{
   button.textContent='Factuurgegevens controleren…';
   try{
    const proposal=await prepare(planned,async head=>{
-    if(!await CustomerVAT.ensure(head,{fresh:true}))return null;
-    return Directory.customer(Number(head.customerNumber));
+    if(!await CustomerVAT.ensure(head,{fresh:true,invoice:true}))return null;
+    return Directory.customer(Number(head.customerNumber),{invoice:true});
    },head=>CustomerVAT.resolve(head));
    if(stamp!==JSON.stringify(current()))throw Error('De orderregels of selectie zijn gewijzigd. Bereid de factuur opnieuw voor.');
    if(button.isConnected){registration={proposal,current,stamp};preview(proposal);}

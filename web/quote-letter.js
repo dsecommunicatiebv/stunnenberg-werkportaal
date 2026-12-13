@@ -560,5 +560,5 @@ const QuoteLetter=(()=>{
  function printRequest(r){return printModel(model(r));}
  function printDossier(id){const d=typeof Dossiers==='undefined'?null:Dossiers.get(id);if(!d||clientMode)return;return printModel({...dossierModel(d),showDraftPrices:true});}
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-quote-print-dossier]');if(b)printDossier(b.dataset.quotePrintDossier);});
- return {referenceNumber,detailButton,vehicleButton,specificationEditor,specificationChanges,refreshSpecification,ensureRecipient,hasPdfPrice,model,dossierModel,materials,render,request,dossier,page,printRequest,printDossier,productionText};
+ return {documentFooter:footer,referenceNumber,detailButton,vehicleButton,specificationEditor,specificationChanges,refreshSpecification,ensureRecipient,hasPdfPrice,model,dossierModel,materials,render,request,dossier,page,printRequest,printDossier,productionText};
 })();

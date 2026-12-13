@@ -47,6 +47,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   document:{addEventListener(type,fn){events.set(type,[...(events.get(type)||[]),fn]);}},localStorage:{getItem(){return null;}},
   DateFields:{show:value=>value||''},esc:value=>String(value??''),showModal(_,html){modal=html;},render(){},closeModal(){},toast(){},
   FormData:class{constructor(form){this.values=form.values;}get(name){return this.values[name];}},
+  QuoteLetter:{documentFooter(){return '<footer class="quote-footer">Stunnenberg</footer>'; }},
   Calculation:{tariffs:[[1,'Opmaak',97.5,'STUDIO']]},
   CloudStorage:{async saveAccessPlanning(task){Object.assign(item,task);}}
  });
@@ -78,6 +79,9 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  assert.equal(proposal.total,321860);
  assert.equal(proposal.lines[0].quantity,28);
  invoice.preview(proposal);
+ assert.match(modal,/document quote-letter invoice-document/);
+ assert.match(modal,/quote-logo-stunnenberg.png/);
+ assert.match(modal,/quote-footer/);
  assert.match(modal,/aria-label="Conceptfactuur"/);
  assert.match(modal,/<dt>PO-nummer<\/dt><dd>9876543210/);
  assert.match(modal,/Klantreferentie<\/dt><dd>Referentie van de klant/);
