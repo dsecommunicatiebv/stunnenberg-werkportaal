@@ -117,7 +117,7 @@ function page(){ensure();const menu=hasLogisticsViews()?logisticsMenu():'';
  if(priorityPage())return menu+LogisticsPriority.page(date);
  if(hasLogisticsViews()&&logisticsView==='proposal')return menu+restrictedProposal();
  if(hasLogisticsViews()&&logisticsView==='detail')return menu+LogisticsPriority.detailPage();
- if(typeof PlanningCapacity!=='undefined'){PlanningCapacity.ensure(days());for(const name of Object.keys(staff)){const names=PlanningCapacity.names(name,days());if(names)staff[name]=names;}}const allDays=days(),rs=rows(allDays),selection=dept==='Montage'?selectedPerson(periodRows(allDays)):'';return menu+`<section class="heading plan-department-heading"><div><span class="eyebrow">Interne afdelingsplanning</span>
+ if(typeof PlanningCapacity!=='undefined'){PlanningCapacity.ensure(days());for(const name of Object.keys(staff)){const names=PlanningCapacity.names(name,days());if(names)staff[name]=names;}}const allDays=days(),rs=rows(allDays),selection=dept==='Montage'?selectedPerson(periodRows(allDays)):'';return menu+`${accessPlanningError?`<p role="alert" class="note">${esc(accessPlanningError)} <button type="button" class="textlink" data-access-planning-reload>Opnieuw ophalen</button></p>`:''}<section class="heading plan-department-heading"><div><span class="eyebrow">Interne afdelingsplanning</span>
 <h2>${dept==='Studio'?'Ontwerp & DTP.':dept==='Logistiek'?'Prepress & productie.':'Montage. Mensen. Overzicht.'}</h2>
 <p>${dept==='Studio'?'Van ontwerp tot proefakkoord. Eén overzicht voor je Studio.':dept==='Logistiek'?'Prepress, machinewerk en afwerking als afzonderlijke activiteiten.':'Werkplaats en locatie, met de juiste monteurs op de juiste klus.'}</p>
 <span class="badge">${typeof PlanningCapacity!=='undefined'?'Roosters ingelezen':'Fictieve planning · geen Access-koppeling'}</span>
@@ -307,7 +307,15 @@ async function order(id,pdf=false){
 function timeForm(id,timerHours){const p=find(id);showModal('Gewerkte tijd vastleggen',`<form id="plan-time" data-id="${p.id}" data-timer="${timerHours===undefined?'no':'yes'}"><div class="box"><h3>${esc(p.subject)}</h3><p>${p.order} · ${p.action}</p></div><label class="label" for="time-hours">Gewerkte uren (decimaal)</label><input class="field" id="time-hours" name="hours" type="number" step="0.01" min="0.01" max="1000" required value="${timerHours===undefined?'':Math.max(.01,timerHours).toFixed(2)}"><label class="label" style="margin-top:15px" for="time-name">Geregistreerd door</label><input class="field" id="time-name" name="name" required value="Demo medewerker"><label class="label" style="margin-top:15px" for="time-note">Toelichting</label><textarea class="field" id="time-note" name="note"></textarea><div class="actions"><button class="btn primary" type="submit" data-add-action>Registratie toevoegen</button><button class="btn" type="button" data-popen="${p.id}">Terug zonder registratie</button></div></form>`,'Controleer de gemeten tijd voordat je opslaat.');}
 function move(delta){const p=find(editId);if(p.priorityRank){toast('Deze klus heeft een vaste dagprioriteit. Wijzig die via Orders inplannen.');return;}const peers=db.plan.filter(x=>x.dept===p.dept&&x.date===p.date&&x.people.join('|')===p.people.join('|')).sort((a,b)=>a.sort-b.sort),idx=peers.indexOf(p),q=peers[idx+Number(delta)];if(!q)return;if(q.priorityRank){toast('Deze plek is vastgezet met een dagprioriteit.');return;}[p.sort,q.sort]=[q.sort,p.sort];save();render();open(p.id);toast('Volgorde bijgewerkt.');}
 function showSaved(tasks){const first=tasks.filter(r=>r.enabled!==false&&r.date).slice().sort((a,b)=>a.date.localeCompare(b.date)||(a.start||'').localeCompare(b.start||'')||Number(a.sequence||0)-Number(b.sequence||0))[0];if(!first)return;logisticsRequest++;logisticsView='own';dept=first.dept;date=first.date;mode='dag';person='allen';activity=machine='alles';term='';onlyOpen=onlyHard=onlyPark=false;view='Afdelingsplanning';render();window.scrollTo?.({top:0,behavior:'smooth'});}
+let accessPlanningLoad=null,accessPlanningError='';
+function refreshAccessPlanning(){
+ if(clientMode||typeof CloudStorage==='undefined'||!CloudStorage.refreshAccessPlanning||accessPlanningLoad)return;
+ accessPlanningError='';
+ accessPlanningLoad=CloudStorage.refreshAccessPlanning().catch(error=>{accessPlanningError=error.message;})
+  .finally(()=>{accessPlanningLoad=null;if(view==='Afdelingsplanning')render();});
+}
 function setDept(n){
+ refreshAccessPlanning();
  logisticsRequest++;logisticsView=n==='Logistiek'?'own':'priority';proposalAccess=null;
  dept=n;person='allen';activity='alles';machine='alles';term='';onlyOpen=onlyHard=onlyPark=false;mode=n==='Montage'?'8 werkdagen':'dag';
  render();
@@ -388,7 +396,7 @@ document.addEventListener('dblclick',event=>{
  event.preventDefault();
  PlanCompletion.open(row.dataset.popen);
 });
-document.addEventListener('click',e=>{if(e.target.closest?.('[data-foil-open]'))return;const b=e.target.closest('[data-pcomplete],[data-pprint],[data-pdept],[data-pmode],[data-popen],[data-porder],[data-ppdf],[data-pcopy],[data-pmove],[data-ptimer],[data-ptime],[data-pshift],[data-pday],[data-preset]');if(!b)return;if(b.dataset.pdept){setDept(b.dataset.pdept);document.querySelector('[data-pdept][aria-pressed="true"]')?.focus?.();}if(b.dataset.pmode){mode=b.dataset.pmode;render();}if(b.dataset.popen)openPlanningRow(e,b);if(b.dataset.pcomplete)finishPlanningItem(b.dataset.pcomplete);if(b.dataset.porder)order(b.dataset.porder);if(b.dataset.pprint&&typeof OrderOverview!=='undefined')OrderOverview.print(b.dataset.pprint);if(b.dataset.ppdf)order(b.dataset.ppdf,true);if(b.dataset.pcopy)open(b.dataset.pcopy,true);if(b.dataset.pmove)move(b.dataset.pmove);if(b.dataset.ptime)timeForm(b.dataset.ptime);if(b.dataset.ptimer){const form=b.closest?.('[data-office-plan]');if(form)return officeTimer(b,form);ensure();if(db.planTimer){timeForm(b.dataset.ptimer,(Date.now()-db.planTimer.start)/3600000);}else{db.planTimer={id:Number(b.dataset.ptimer),start:Date.now()};save();open(b.dataset.ptimer);toast('Timer gestart in de demo.');}}if(b.dataset.pshift){let d=day(date);if(['8 werkdagen','10 werkdagen'].includes(mode)){d=day(days()[0]);let i=0;while(i<(mode==='10 werkdagen'?10:8)){d.setDate(d.getDate()+Number(b.dataset.pshift));if(d.getDay()!==0&&d.getDay()!==6)i++;}}else d.setDate(d.getDate()+Number(b.dataset.pshift)*(mode==='week'?7:1));date=iso(d);render();}if(b.dataset.pday){date=b.dataset.pday;mode='dag';render();}if(b.dataset.preset)setDept(dept);});
+document.addEventListener('click',e=>{if(e.target.closest?.('[data-access-planning-reload]')){refreshAccessPlanning();return;}if(e.target.closest?.('[data-foil-open]'))return;const b=e.target.closest('[data-pcomplete],[data-pprint],[data-pdept],[data-pmode],[data-popen],[data-porder],[data-ppdf],[data-pcopy],[data-pmove],[data-ptimer],[data-ptime],[data-pshift],[data-pday],[data-preset]');if(!b)return;if(b.dataset.pdept){setDept(b.dataset.pdept);document.querySelector('[data-pdept][aria-pressed="true"]')?.focus?.();}if(b.dataset.pmode){mode=b.dataset.pmode;render();}if(b.dataset.popen)openPlanningRow(e,b);if(b.dataset.pcomplete)finishPlanningItem(b.dataset.pcomplete);if(b.dataset.porder)order(b.dataset.porder);if(b.dataset.pprint&&typeof OrderOverview!=='undefined')OrderOverview.print(b.dataset.pprint);if(b.dataset.ppdf)order(b.dataset.ppdf,true);if(b.dataset.pcopy)open(b.dataset.pcopy,true);if(b.dataset.pmove)move(b.dataset.pmove);if(b.dataset.ptime)timeForm(b.dataset.ptime);if(b.dataset.ptimer){const form=b.closest?.('[data-office-plan]');if(form)return officeTimer(b,form);ensure();if(db.planTimer){timeForm(b.dataset.ptimer,(Date.now()-db.planTimer.start)/3600000);}else{db.planTimer={id:Number(b.dataset.ptimer),start:Date.now()};save();open(b.dataset.ptimer);toast('Timer gestart in de demo.');}}if(b.dataset.pshift){let d=day(date);if(['8 werkdagen','10 werkdagen'].includes(mode)){d=day(days()[0]);let i=0;while(i<(mode==='10 werkdagen'?10:8)){d.setDate(d.getDate()+Number(b.dataset.pshift));if(d.getDay()!==0&&d.getDay()!==6)i++;}}else d.setDate(d.getDate()+Number(b.dataset.pshift)*(mode==='week'?7:1));date=iso(d);render();}if(b.dataset.pday){date=b.dataset.pday;mode='dag';render();}if(b.dataset.preset)setDept(dept);});
 document.addEventListener('change',e=>{const t=e.target;if(t.hasAttribute?.('data-office-spoed'))return officeRush(t);if(t.id==='plan-date'&&DateFields.iso(t.value)){date=DateFields.iso(t.value);render();}if(t.id==='plan-person'){person=t.value;render();}if(t.id==='plan-activity'){activity=t.value;render();}if(t.id==='plan-machine'){machine=t.value;render();}if(t.id==='plan-sort'){sort=t.value;render();}if(t.dataset.pfilter){if(t.dataset.pfilter==='open')onlyOpen=t.checked;if(t.dataset.pfilter==='hard')onlyHard=t.checked;if(t.dataset.pfilter==='park')onlyPark=t.checked;render();}});
 document.addEventListener('input',e=>{if(e.target.id==='plan-search'){term=e.target.value;const rs=rows();$('#plan-metrics').innerHTML=metrics(rs);$('#plan-live').innerHTML=body(rs,days());}});
 const savingOfficePlans=new WeakSet();
@@ -436,7 +444,7 @@ async function savePlanEdit(form,data,p,submitter){
   return fail('Vul voor gewerkte uren een positief getal in, bijvoorbeeld 0,25.');
  }
 
- const backup=office?{plan:structuredClone(db.plan),timer:db.planTimer,date}:null;
+ const backup=office||p.accessArchiveKey?{plan:structuredClone(db.plan),timer:db.planTimer,date}:null;
  let target=p;
  if(isCopy){
   target=structuredClone(p);
@@ -480,8 +488,18 @@ async function savePlanEdit(form,data,p,submitter){
  if(target.central&&typeof CloudStorage!=='undefined'&&typeof CloudStorage.sync==='function'){
   savingOfficePlans.add(form);
   for(const button of form.querySelectorAll?.('[type="submit"]')||[])button.disabled=true;
-  try{await CloudStorage.sync();}
-  catch{centralConfirmed=false;message='In deze browser opgeslagen. Centrale opslag is nog niet bevestigd.';}
+  try{
+   if(target.accessArchiveKey&&CloudStorage.saveAccessPlanning)await CloudStorage.saveAccessPlanning(target);
+   else await CloudStorage.sync();
+  }
+  catch(error){
+   centralConfirmed=false;
+   if(target.accessArchiveKey&&backup){
+    db.plan=backup.plan;db.planTimer=backup.timer;date=backup.date;
+    return fail(error.message||'Centraal opslaan mislukt.');
+   }
+   message='In deze browser opgeslagen. Centrale opslag is nog niet bevestigd.';
+  }
   finally{savingOfficePlans.delete(form);}
  }
  render();
@@ -494,7 +512,7 @@ async function savePlanEdit(form,data,p,submitter){
  toast(office||target.central?message:isCopy?'Planitem gekopieerd.':'Planitem bijgewerkt. Er is niets naar Access of klanten verstuurd.');
 }
 
-document.addEventListener('submit',e=>{
+document.addEventListener('submit',async e=>{
  const f=e.target;
  if(!['plan-edit','plan-time'].includes(f.id))return;
  e.preventDefault();ensure();
@@ -504,10 +522,15 @@ document.addEventListener('submit',e=>{
  if(f.id==='plan-edit'){void savePlanEdit(f,data,p,e.submitter);return;}
  const hours=Number(data.get('hours'));
  if(!Number.isFinite(hours)||hours<=0)return;
+ const previous=p.accessArchiveKey?structuredClone(p):null;
  p.logs.push({hours,name:data.get('name'),note:data.get('note'),date:p.date});
  p.worked=Number((p.worked+hours).toFixed(2));
  if(f.dataset.timer==='yes')db.planTimer=null;
- save();render();open(p.id);toast('Gewerkte uren toegevoegd aan het demo-planitem.');
+ if(previous&&typeof CloudStorage!=='undefined'&&CloudStorage.saveAccessPlanning){
+  try{await CloudStorage.saveAccessPlanning(p);}
+  catch(error){Object.assign(p,previous);toast(error.message||'Gewerkte uren opslaan mislukt.');return;}
+ }
+ save();render();open(p.id);toast('Gewerkte uren toegevoegd.');
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-popen]:not(button)'))open(e.target.dataset.popen);});
 function demoVehicleData(task){

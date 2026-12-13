@@ -38,6 +38,39 @@ const CloudStorage=(()=>{
   const local=(db.plan||[]).filter(row=>!rows.has(String(row.id))&&!row.central);
   return [...local,...[...rows.values()].filter(row=>!row.deleted).map(row=>row.data)];
  }
+ async function refreshAccessPlanning(){
+  await idle();
+  const records=[];
+  for(let offset=0;;offset+=50){
+   const page=await api('read',{kind:'plan',offset});
+   records.push(...page.records.filter(row=>row.data?.accessArchiveKey));
+   if(!page.more)break;
+  }
+  await idle();
+  const local=new Map((db.plan||[]).map(row=>[String(row.id),row]));
+  for(const entry of records){
+   const key=recordKey('plan',entry.id),previous=baseline.get(key),row=local.get(entry.id);
+   if(previous&&row&&await signature({data:row,deleted:false})!==previous.hash)continue;
+   if(entry.deleted)local.delete(entry.id);
+   else local.set(entry.id,structuredClone(entry.data));
+   baseline.set(key,{...entry,kind:'plan',hash:await signature(entry)});
+  }
+  db.plan=[...local.values()];
+  cache();
+  if(mode==='connected')persistMeta();
+ }
+ async function saveAccessPlanning(task){
+  await idle();
+  if(mode==='connected')return sync();
+  const id=String(task.id),key=recordKey('plan',id);
+  const old=baseline.get(key);
+  const response=await api('write',{kind:'plan',id,data:task,deleted:false,revision:old?.revision||0});
+  const canonical={kind:'plan',id,data:response.data||task,revision:response.revision,deleted:false};
+  baseline.set(key,{...canonical,hash:await signature(canonical)});
+  const index=db.plan.findIndex(row=>String(row.id)===id);
+  if(index!==-1)db.plan[index]=structuredClone(canonical.data);
+  cache();
+ }
  function storedMeta(){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
  function persistMeta(){const entries={};for(const [id,r] of baseline)entries[id]={revision:r.revision,hash:r.hash};localStorage.setItem(key,JSON.stringify({connected:true,entries,lastSave}));}
  function repaint(){if(typeof view!=='undefined'&&view==='Centrale opslag'&&typeof render==='function')render();}
@@ -236,5 +269,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,archiveRequest,newQuoteLink,issueQuoteLink,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,currentPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,archiveRequest,newQuoteLink,issueQuoteLink,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();
