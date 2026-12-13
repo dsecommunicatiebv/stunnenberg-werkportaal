@@ -11,8 +11,9 @@ try {
   const directory = await publishedCustomerDirectory(config);
   files.data.directory = mergeCustomerDirectories(files.data.directory, directory);
   console.info('Loaded published customer directory:', directory.customers.length);
-} catch {
-  console.warn('Published customer directory unavailable; using local customer directory.');
+} catch (error) {
+  console.warn('Published customer directory unavailable; using local customer directory.',
+    Number.isInteger(error?.status) ? 'HTTP ' + error.status : '');
 }
 
 
