@@ -36,10 +36,10 @@ test('invoice tile opens when a completed planning item has no order header',asy
 test('linked Access line can prepare a draft at its agreed fixed price',async()=>{
  const item={id:123,orderNumber:'721234',order:'721234-1213',orderregelid:1213,sourceLineId:'access:102:drij:4567:orderregel:1213',
   accessArchiveKey:'access:102:drij:4567',client:'Voorbeeldklant',customerNumber:5555,dept:'Studio',route:'Drukwerk',
-  subject:'DTP Q4',done:true,doneDate:'2026-12-13T21:40:00Z'};
+  subject:'DTP Q4',hours:5,done:true,doneDate:'2026-12-13T21:40:00Z'};
  item.accessInvoiceSource={planId:123,archiveKey:item.accessArchiveKey,sourceLineId:1213,orderNumber:'721234',
   customerNumber:5555,client:'Voorbeeldklant',route:'Drukwerk',title:'Opmaak jaaruitgaven',subject:'DTP Q4',
-  price:1920,quantity:1,billingUnit:'DTP-opdracht',hourlyRateCents:6500,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
+  price:1920,quantity:1,billingUnit:'DTP-opdracht',hourlyRateCents:9500,calculatedLayoutHours:28,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
  let modal='';
  const events=new Map();
  const context=vm.createContext({
@@ -60,9 +60,9 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  const address={id:'701',name:'Voorbeeldklant',street:'Straat 1',postalCode:'1234 AB',city:'Plaats',country:'Nederland',invoiceEmail:'factuur@example.test'};
  const proposal=await invoice.prepare([row],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
  assert.equal(proposal.errors.length,0);
- assert.equal(proposal.subtotal,192000);
- assert.equal(proposal.total,232320);
- assert.equal(proposal.lines[0].quantity,1);
+ assert.equal(proposal.subtotal,266000);
+ assert.equal(proposal.total,321860);
+ assert.equal(proposal.lines[0].quantity,28);
  invoice.preview(proposal);
  assert.match(modal,/Concept op basis van MDB 102/);
  assert.match(modal,/9876543210/);
@@ -72,23 +72,24 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   return selector==='[data-invoice-edit-access]'?edit:null;
  }}});
  assert.match(modal,/Factuurregel opslaan/);
- assert.match(modal,/Opmaakuren/);
- assert.match(modal,/name="hourlyRate"[^>]*value="65,00"/);
+ assert.match(modal,/Totaal opmaakuren/);
+ assert.match(modal,/name="hours"[^>]*value="28"/);
+ assert.match(modal,/name="hourlyRate"[^>]*value="95,00"/);
  assert.doesNotMatch(modal,/name="quantity"/);
  const button={disabled:false},error={hidden:true};
  const form={id:'access-invoice-line-edit',dataset:{key:row.key},
-  values:{subject:'DTP Q4 aangepast',hours:'3,5',hourlyRate:'65,00',amount:'1920,00'},
+  values:{subject:'DTP Q4 aangepast',hours:'3,5',hourlyRate:'95,00',amount:'1920,00'},
   querySelector(selector){return selector==='[type=submit]'?button:error;}};
  for(const listener of events.get('submit'))await listener({target:form,preventDefault(){}});
  assert.equal(error.hidden,true);
  assert.equal(item.accessInvoiceDraft.hours,3.5);
- assert.equal(item.accessInvoiceDraft.amountCents,22750);
+ assert.equal(item.accessInvoiceDraft.amountCents,33250);
  const [edited]=actions.derive(context.db);
  const updated=await invoice.prepare([edited],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
- assert.equal(updated.subtotal,22750);
+ assert.equal(updated.subtotal,33250);
  assert.equal(updated.lines[0].quantity,3.5);
  invoice.preview(updated);
  assert.match(modal,/3,5 uur/);
- assert.match(modal,/65,00 per uur/);
+ assert.match(modal,/95,00 per uur/);
  assert.doesNotMatch(modal,/1 opdracht/);
 });

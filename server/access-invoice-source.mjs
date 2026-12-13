@@ -13,7 +13,7 @@ function purchaseOrder(header){
  return unique.length===1?unique[0]:'';
 }
 
-export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={}){
+export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={},layoutHours={}){
  const id=text(task.orderregelid);
  const key=text(task.accessArchiveKey);
  const group=groups.get(key);
@@ -42,11 +42,14 @@ export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={}){
  const override=task.accessInvoiceHourlyRateCents;
  const hourlyRateCents=Number.isSafeInteger(override)&&override>0&&override<=100000?
   override:layoutRates[task.sourceLineId]??null;
+ const hoursHundredths=layoutHours[task.sourceLineId];
+ const calculatedLayoutHours=Number.isSafeInteger(hoursHundredths)&&hoursHundredths>0&&hoursHundredths<=100000?
+  hoursHundredths/100:null;
  return {state:'linked',source:{
   planId:task.id,archiveKey:key,sourceOrderId:group.orderId,sourceLineId:line.sourceOrderregelId,
   orderNumber:group.number,customerNumber:group.customerNumber,client:group.client,title:group.description,
   subject,route:group.route,price:Number.isFinite(line.price)&&line.price>0?line.price:null,quantity,
-  billingUnit:fixedService?'DTP-opdracht':'',hourlyRateCents,
+  billingUnit:fixedService?'DTP-opdracht':'',hourlyRateCents,calculatedLayoutHours,
   sourceOplage:line.qty,po:purchaseOrder(header),poRequired:waitingForPO===true,
   invoiceId:invoiceId||'',vatCode:vatCode||'',vatPercentage:vatPercentage??null,
   previousInvoices:[...new Set(group.lines.map(entry=>entry.order?.invoice).filter(hasInvoice).map(String))]
@@ -67,10 +70,11 @@ export function createAccessInvoiceLookup(orderArchive){
     if(!Array.isArray(orders.groups)||!billing.records||orders.source!=='MDB 102'||billing.source!=='MDB 102'){
      throw Error('Ongeldige Access-gegevens.');
     }
-    return {groups:new Map(orders.groups.map(group=>[group.key,group])),billing:billing.records,layoutRates:billing.layoutRates};
+    return {groups:new Map(orders.groups.map(group=>[group.key,group])),billing:billing.records,
+     layoutRates:billing.layoutRates,layoutHours:billing.layoutHours};
    }).catch(error=>{lookup=null;throw error;});
   }
-  const {groups,billing,layoutRates}=await lookup;
-  return resolveAccessInvoiceSource(task,groups,billing,layoutRates);
+  const {groups,billing,layoutRates,layoutHours}=await lookup;
+  return resolveAccessInvoiceSource(task,groups,billing,layoutRates,layoutHours);
  };
 }

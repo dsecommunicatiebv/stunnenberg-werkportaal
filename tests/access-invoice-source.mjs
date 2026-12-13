@@ -4,7 +4,7 @@ import {resolveAccessInvoiceSource} from '../server/access-invoice-source.mjs';
 import {createPlanningAccess} from '../server/planning-access.mjs';
 
 const key='access:102:drij:100';
-const task={id:123,done:true,orderNumber:'726001',orderregelid:4,customerNumber:25,
+const task={id:123,done:true,hours:5,orderNumber:'726001',orderregelid:4,customerNumber:25,
  accessArchiveKey:key,sourceLineId:key+':orderregel:4'};
 const group={key,orderId:100,number:'726001',customerNumber:25,route:'Drukwerk',client:'Voorbeeldbedrijf',
  description:'Magazines',sources:[{status:'deelfactuur',invoice:901,reference:'PO nr 987654 (Q3 en Q4)'}],
@@ -15,12 +15,14 @@ const group={key,orderId:100,number:'726001',customerNumber:25,route:'Drukwerk',
 const billing={[key]:['','O21',21,false]};
 const groups=new Map([[key,group]]);
 const rates={[task.sourceLineId]:6500};
+const hours={[task.sourceLineId]:2800};
 
 test('completed work links by source identity, exact line price and stated PO',()=>{
- const found=resolveAccessInvoiceSource(task,groups,billing,rates);
+ const found=resolveAccessInvoiceSource(task,groups,billing,rates,hours);
  assert.equal(found.state,'linked');
  assert.equal(found.source.price,1920);
  assert.equal(found.source.hourlyRateCents,6500);
+ assert.equal(found.source.calculatedLayoutHours,28);
  assert.equal(resolveAccessInvoiceSource({...task,accessInvoiceHourlyRateCents:9500},groups,billing,rates).source.hourlyRateCents,9500);
  assert.equal(found.source.quantity,1);
  assert.equal(found.source.po,'987654');

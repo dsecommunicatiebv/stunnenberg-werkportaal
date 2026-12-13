@@ -50,13 +50,19 @@ const ActionLists=(()=>{
       access.orderNumber===id&&Number(access.customerNumber)===Number(task.customerNumber)&&
       String(access.sourceLineId)===String(task.orderregelid)){
     const draft=task.accessInvoiceDraft;
-    const price=Number.isSafeInteger(draft?.amountCents)&&draft.amountCents>0?draft.amountCents/100:access.price;
+    const calculatedHours=access.calculatedLayoutHours;
+    const useCalculation=!draft&&access.billingUnit==='DTP-opdracht'&&Number.isFinite(calculatedHours)&&calculatedHours>0&&
+     Number.isSafeInteger(access.hourlyRateCents)&&access.hourlyRateCents>0;
+    const calculatedPrice=useCalculation?Math.round(Math.round(calculatedHours*100)*access.hourlyRateCents/100)/100:access.price;
+    const price=Number.isSafeInteger(draft?.amountCents)&&draft.amountCents>0?draft.amountCents/100:calculatedPrice;
     const snapshot={id:access.archiveKey,orderNumber:id,customerNumber:access.customerNumber,client:access.client,
      title:access.title,po:access.po,poRequired:access.poRequired===true,invoiceId:access.invoiceId,accessInvoiceSource:access};
     const line={id:reference,subject:draft?.subject||access.subject,customerNumber:access.customerNumber,client:access.client,
      route:access.route,qty:draft?.quantity??access.quantity??(access.billingUnit==='DTP-opdracht'?1:null),price,
-     invoiceLayoutHours:draft?.hours,invoicePricingMode:draft?.pricingMode,
-     invoiceHourlyRateCents:draft?.hourlyRateCents,invoiceBillingUnit:access.billingUnit,
+     invoiceLayoutHours:draft?.hours??(useCalculation?calculatedHours:null),
+     invoicePricingMode:draft?.pricingMode??(useCalculation?'hourly':null),
+     invoiceHourlyRateCents:draft?.hourlyRateCents??(useCalculation?access.hourlyRateCents:null),
+     invoiceBillingUnit:access.billingUnit,
      productionCompletedAt:task.doneDate};
     rows.push({key,id,reference,stage:'invoice',kind:'order',head:snapshot,lines:[line],tasks:required,invoice:{},
      title:access.title,client:access.client,route:access.route,due:'',total:price,invoiceLine:true,accessBilling:true,accessPlanId:task.id});
