@@ -46,8 +46,22 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .directory-inactive-filter input{margin:0}
 .directory-customer-help{margin:6px 0 0}
 .directory-customer-page .directory-results:empty{margin:0}
-.directory-customer-page .directory-tabs{margin:12px 0 0}
-.directory-customer-page .directory-tab-panel{padding:12px 0 0}
+.directory-tab-frame {
+ margin-top:12px;
+ min-width:0;
+ border:1px solid #e8d58a;
+ border-radius:8px;
+}
+.directory-tab-frame .directory-tabs {
+ margin:0;
+ padding-inline:clamp(12px,2vw,20px);
+ background:#fff8df;
+ border-bottom:1px solid #e8d58a;
+ border-radius:7px 7px 0 0;
+}
+.directory-tab-frame .directory-tab-panel {
+ padding:14px clamp(12px,2vw,20px) 16px;
+}
 .directory-customer-page .directory-tab-panel h3:first-child{margin:0 0 10px}
 .customer-company-fields,.customer-discount-tiers{display:grid;gap:10px}
 .customer-company-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
