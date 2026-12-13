@@ -47,7 +47,8 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
  const supplierAccess=createSupplierAccess(config,data);
  const rosterStore=config.rosterAccessGatewayKey?createRosterStore(config):null;
  const personnelAccess=config.personnelAccessGatewayKey?createPersonnelAccessStore(config):null;
- const workerEnv={...config.workerEnv,LOGISTICS_STORE:createLogisticsStore(config),READ_ORDER_ARCHIVE:createOrderArchive(config.workerEnv)};
+ const orderArchive=createOrderArchive(config);
+ const workerEnv={...config.workerEnv,LOGISTICS_STORE:createLogisticsStore(config)};
  return async request=>{
   let result,cookies=[];
   try{
@@ -72,6 +73,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
       for(const key of [...headers.keys()])if(/^(oai-authenticated-|x-ms-client-|x-forwarded-|forwarded$|authorization$)/i.test(key))headers.delete(key);
       headers.set('oai-authenticated-user-id',session.user.id);headers.set('oai-authenticated-user-email',session.user.email.toLowerCase());
       const requestEnv={...workerEnv};
+      if(url.pathname==='/api/orders/archive')requestEnv.READ_ORDER_ARCHIVE=(kind,archiveRequest)=>orderArchive(kind,archiveRequest,session.accessToken);
       if(rosterStore)requestEnv.LOAD_CENTRAL_ROSTERS=()=>rosterStore(session.user,session.accessToken);
       if(personnelAccess&&url.pathname.startsWith('/api/personnel/'))
        requestEnv.CALL_PERSONNEL_ACCESS=(...args)=>personnelAccess(session.user,session.accessToken,...args);

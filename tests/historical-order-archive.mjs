@@ -13,15 +13,17 @@ test('historical archive keeps the existing owner gate and validates compressed 
  const zipped=gzipSync(JSON.stringify(document));
  const digest=createHash('sha256').update(zipped).digest('hex');
  const calls=[];
- const loader=createOrderArchive({WORKSPACE_FUNCTION_URL:'https://test.invalid/workspace',PERSONNEL_PUBLISHABLE_KEY:'test',PERSONNEL_GATEWAY_KEY:'test'},
-  async(_,init)=>{
-   const {payload}=JSON.parse(init.body);
-   calls.push(payload);
-   return Response.json(payload.part===0?{content:zipped.toString('base64')}:{digest,part_count:1,compressed_bytes:zipped.length});
+ const loader=createOrderArchive({supabase:'https://test.invalid',publicKey:'test'},
+  async(endpoint,init)=>{
+   assert.equal(endpoint.pathname,'/rest/v1/rpc/portal_read_order_archive');
+   assert.equal(init.headers.Authorization,'Bearer session-test-token');
+   const parameters=JSON.parse(init.body);
+   calls.push(parameters);
+   return Response.json(parameters.p_part===0?{content:zipped.toString('base64')}:{digest,part_count:1,compressed_bytes:zipped.length});
   });
  const worker=createWorker();
  const url='https://test.invalid/api/orders/archive';
- const env={READ_ORDER_ARCHIVE:loader};
+ const env={READ_ORDER_ARCHIVE:(kind,request)=>loader(kind,request,'session-test-token')};
  const anonymous=await worker.fetch(new Request(url),env);
  assert.equal(anonymous.status,403);
  assert.equal(calls.length,0);
@@ -32,7 +34,9 @@ test('historical archive keeps the existing owner gate and validates compressed 
  assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(await compressed.arrayBuffer()))),document);
  const plain=await worker.fetch(new Request(url,{headers}),env);
  assert.deepEqual(await plain.json(),document);
- assert.equal(calls.length,2);
+ assert.deepEqual(calls,[{p_kind:'orders'},{p_kind:'orders',p_digest:digest,p_part:0}]);
+ const noSession=await loader('orders',new Request(url));
+ assert.equal(noSession.status,401);
 });
 
 test('historical records can be searched and copied without carrying over old planning',()=>{
