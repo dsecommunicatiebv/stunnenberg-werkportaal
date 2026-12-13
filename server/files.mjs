@@ -1,5 +1,6 @@
 import {readFile,readdir,realpath,stat} from 'node:fs/promises';
 import {resolve,relative,join,extname} from 'node:path';
+import {gunzipSync} from 'node:zlib';
 const within=(root,path)=>{const r=relative(root,path);return !r.startsWith('..')&&!r.startsWith('/');};
 export async function loadFiles(root,privateDir){
  const web=await realpath(join(root,'web')),privateRoot=await realpath(privateDir);
@@ -10,13 +11,23 @@ export async function loadFiles(root,privateDir){
   data[key]=JSON.parse(await readFile(path,'utf8'));if(!Array.isArray(data[key][field]))throw Error('Invalid private data structure: '+file);
  }
  const previewFile='access-preview.json';
+ const previewParts=Number(process.env.ACCESS_PREVIEW_GZIP_PARTS||0);
+ if(!Number.isInteger(previewParts)||previewParts<0||previewParts>40)throw Error('Invalid Access preview configuration.');
  const previewPath=await realpath(join(privateRoot,previewFile)).catch(error=>{
   if(error.code==='ENOENT')return null;
   throw error;
  });
+ let previewContent;
  if(previewPath){
   if(!within(privateRoot,previewPath)||!(await stat(previewPath)).isFile())throw Error('Invalid private data file.');
-  const preview=JSON.parse(await readFile(previewPath,'utf8'));
+  previewContent=await readFile(previewPath,'utf8');
+ }else if(previewParts){
+  const compressedParts=Array.from({length:previewParts},(_,index)=>process.env['ACCESS_PREVIEW_GZIP_'+(index+1)]);
+  if(compressedParts.some(part=>!part))throw Error('Missing Access preview configuration.');
+  previewContent=gunzipSync(Buffer.from(compressedParts.join(''),'base64'),{maxOutputLength:8*1024*1024}).toString('utf8');
+ }
+ if(previewContent!==undefined){
+  const preview=JSON.parse(previewContent);
   if(!['customers','contacts','addresses','suppliers'].every(key=>Array.isArray(preview?.[key])))throw Error('Invalid private data structure: '+previewFile);
   data.accessPreview=preview;
  }
