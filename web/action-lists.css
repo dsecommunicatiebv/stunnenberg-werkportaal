@@ -286,17 +286,30 @@
 .invoice-queue-line:has(input:checked) {background:#edf6eb}
 .invoice-queue-line input {width:1.15rem;height:1.15rem;accent-color:#276530}
 .invoice-line-amount {font-variant-numeric:tabular-nums;text-align:right}
-.invoice-preview {display:grid;gap:.7rem}
+.invoice-preview {display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem}
 .invoice-preview dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:.3rem .9rem;margin:.65rem 0}
-.invoice-preview dd {margin:0}
+.invoice-preview dd {margin:0;overflow-wrap:anywhere}
+.invoice-document {min-width:0}
+.invoice-document-parties {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.invoice-document-parties h4 {margin:0 0 .35rem}
+.invoice-document-parties address {font-style:normal;overflow-wrap:anywhere}
+.invoice-document-parties p {overflow-wrap:anywhere}
+.invoice-document-order {padding:.6rem 0;border-top:1px solid var(--line,#d5d9d6)}
+.invoice-document-lines {width:100%;min-width:0;table-layout:fixed}
+.invoice-document-lines th:first-child {width:54%}
+.invoice-document-lines th,.invoice-document-lines td {white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.invoice-document-lines :is(th,td):last-child {text-align:right;font-variant-numeric:tabular-nums}
+.invoice-document-lines td small {display:block}
 .invoice-preview .invoice-totals {width:max-content;max-width:100%;margin:.85rem 0 .85rem auto}
 .invoice-totals dd {text-align:right;font-variant-numeric:tabular-nums}
 .invoice-preview summary {cursor:pointer;font-weight:600}
 .invoice-mail-body {white-space:pre-line}
 @media(max-width:640px){
+ .invoice-document-lines th,.invoice-document-lines td {padding:.4rem .3rem}
  .invoice-queue-line {grid-template-columns:auto minmax(0,1fr) auto;gap:.45rem}
  .invoice-queue-line .al-row-actions {grid-column:2/-1}
 }
+@media(max-width:480px){.invoice-document-parties {grid-template-columns:minmax(0,1fr)}}
 
 .al-test-orders {border-bottom:1px solid #e4e5dd}
 .al-test-orders h3, .al-real-orders-title {margin:0; padding:10px 18px; font-size:.875rem}

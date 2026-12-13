@@ -242,7 +242,9 @@ const InvoicePreparation=(()=>{
   const lines=rows.flatMap(r=>r.lines.map(line=>{
    const {tax}=details.get(r.id);
    const amount=lineAmount(line);
-   const delivered=str(line.deliveredAt||line.fulfilledAt||r.head.deliveredAt||r.head.fulfilledAt||line.productionCompletedAt||r.head.productionCompletedAt||r.tasks?.map(task=>task.doneDate).filter(Boolean).sort().at(-1));
+   const deliveryDate=str(line.deliveredAt||line.fulfilledAt||r.head.deliveredAt||r.head.fulfilledAt);
+   const completionDate=str(line.productionCompletedAt||r.head.productionCompletedAt||r.tasks?.map(task=>task.doneDate).filter(Boolean).sort().at(-1));
+   const delivered=deliveryDate||completionDate;
    const quantity=Number(line.invoicePricingMode==='hourly'?line.invoiceLayoutHours:line.qty);
    if(amount===null)errors.add('Regel '+line.id+': de afgesproken verkoopprijs ontbreekt.');
    if(!str(line.subject))errors.add('Regel '+line.id+': de omschrijving ontbreekt.');
@@ -257,7 +259,8 @@ const InvoicePreparation=(()=>{
     bullets.push(amount===null?entry.description+': '+operation+' '+formatMoney(entry.cents):
      entry.description+': '+formatMoney(amount)+' '+operation+' '+formatMoney(entry.cents));
    }
-   return {order:r.id,line,delivered,details:bullets,amount:amount===null?null:amount+delta,quantity:quantity>0?quantity:null,tax:tax&&CustomerVAT.isComplete(tax)?tax:null};
+   return {order:r.id,line,delivered,deliveryLabel:deliveryDate?'Geleverd':'Gereedgemeld',details:bullets,
+    amount:amount===null?null:amount+delta,quantity:quantity>0?quantity:null,tax:tax&&CustomerVAT.isComplete(tax)?tax:null};
   }));
 
   const complete=lines.every(l=>l.amount!==null);
@@ -283,6 +286,10 @@ const InvoicePreparation=(()=>{
   const accessPreview=proposal.rows?.some(row=>row.accessBilling);
   const live=typeof BillingSetup!=='undefined'&&!!proposal.rows&&!accessPreview;
   const isCredit=proposal.rows?.[0].commission;
+  const invoiceOrders=[...group(proposal.rows||[])];
+  const hasHourly=proposal.lines.some(({line})=>line.invoicePricingMode==='hourly');
+  const conceptDate=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date());
+  const address=[a.name,a.contact,a.street,[a.postalCode,a.city].filter(Boolean).join(' '),a.country].filter(Boolean);
   const commissions=live&&!isCredit?[...group(proposal.rows)].flatMap(([order,rows])=>{
    const target=BillingSetup.latest(rows[0].head).commission;
    const base=proposal.lines.filter(line=>line.order===order).reduce((sum,line)=>sum+(line.amount??0),0);
@@ -290,21 +297,38 @@ const InvoicePreparation=(()=>{
   }):[];
   showModal('Factuur voorbereiden',`<div class="invoice-preview">
    ${proposal.errors.length?`<section class="box" aria-label="Ontbrekende factuurgegevens"><h3>Nog te controleren</h3><ul>${proposal.errors.map(error=>'<li>'+esc(error)+'</li>').join('')}</ul></section>`:'<p>De factuurgegevens van de selectie zijn gecontroleerd.</p>'}
-   <section class="box invoice-document">
-    <h3>${isCredit?'Voorbeeld creditfactuur':'Voorbeeldfactuur'}</h3>
-    <dl><dt>Factuurnummer</dt><dd>${accessPreview?'Concept':live?'Invullen bij registratie':invoiceLabel}</dd>
-    <dt>Aan</dt><dd>${esc([a.name,a.street,[a.postalCode,a.city].filter(Boolean).join(' '),a.country].filter(Boolean).join(', ')||'Factuuradres ontbreekt')}</dd>
-    ${a.paymentDays!==''&&a.paymentDays!=null?`<dt>Betaaltermijn</dt><dd>${esc(a.paymentDays)} dagen</dd>`:''}</dl>
-    <div class="table-scroll"><table class="al-table"><thead><tr><th>Volgnr.</th><th>${proposal.lines.some(({line})=>line.invoicePricingMode==='hourly')?'Aantal / uren':'Aantal'}</th><th>Regelomschrijving</th><th>Regelbedrag excl. btw</th></tr></thead><tbody>
-     ${proposal.lines.map(({line,quantity,amount,details},index)=>`<tr><td>${index+1}</td><td>${quantity===null?'—':esc(quantity.toLocaleString('nl-NL'))+(line.invoicePricingMode==='hourly'?' uur':line.invoiceBillingUnit==='DTP-opdracht'?' opdracht':'')}</td>
-      <td>${esc(line.subject)}${details.length?`<ul class="invoice-line-details">${details.map(detail=>`<li>${esc(detail)}</li>`).join('')}</ul>`:''}</td>
+   <section class="box invoice-document" aria-label="Conceptfactuur">
+    <h3>${isCredit?'Conceptcreditfactuur':'Conceptfactuur'}</h3>
+    <div class="invoice-document-parties">
+     <section><h4>Afzender</h4><address><strong>Stunnenberg · DSE Communicatie bv</strong><br>Einsteinweg 8<br>6662 PW Elst<br>Nederland</address></section>
+     <section><h4>Factuur aan</h4><address>${address.length?address.map(part=>esc(part)).join('<br>'):'Factuuradres ontbreekt'}</address>
+      <p>${esc(recipient||'Factuurmailadres ontbreekt')}</p></section>
+    </div>
+    <dl><dt>Conceptdatum</dt><dd>${esc(conceptDate)}</dd>
+    <dt>Factuurnummer</dt><dd>${live?'Invullen bij registratie':'Nog toe te kennen'}</dd>
+    <dt>Betaaltermijn</dt><dd>${a.paymentDays!==''&&a.paymentDays!=null?esc(a.paymentDays)+' dagen':'Nog invullen'}</dd></dl>
+    ${invoiceOrders.map(([number,[row]])=>{
+     const head=row.head;
+     const reference=head?.accessInvoiceSource?.customerReference??head?.customerReference??head?.referentieklant??head?.reference;
+     return `<dl class="invoice-document-order"><dt>Order</dt><dd>${esc(number)}${head?.title?' · '+esc(head.title):''}</dd>
+      <dt>PO-nummer</dt><dd>${esc(head?.po||'—')}</dd><dt>Klantreferentie</dt><dd>${esc(reference||'—')}</dd></dl>`;
+    }).join('')}
+    <div class="table-scroll"><table class="al-table invoice-document-lines"><thead><tr>
+     <th scope="col">Regelomschrijving</th><th scope="col">${hasHourly?'Aantal / uren':'Aantal'}</th><th scope="col">Bedrag excl. btw</th>
+    </tr></thead><tbody>
+     ${proposal.lines.map(({order,line,quantity,amount,details,delivered,deliveryLabel})=>`<tr>
+      <td><strong>${esc(line.subject)}</strong><small>Order ${esc(order)} · regel ${esc(line.id)}</small>
+       ${delivered?`<small>${deliveryLabel} ${esc(DateFields.show(delivered.slice(0,10)))}</small>`:''}
+       ${details.length?`<ul class="invoice-line-details">${details.map(detail=>`<li>${esc(detail)}</li>`).join('')}</ul>`:''}</td>
+      <td>${quantity===null?'—':esc(quantity.toLocaleString('nl-NL'))+(line.invoicePricingMode==='hourly'?' uur':line.invoiceBillingUnit==='DTP-opdracht'?' opdracht':'')}</td>
       <td>${amount===null?'—':formatMoney(amount)}</td></tr>`).join('')}
     </tbody></table></div>
     <dl class="invoice-totals"><dt>${proposal.complete?'Totaal excl. btw':'Bekend subtotaal excl. btw'}</dt><dd>${formatMoney(proposal.subtotal)}</dd>
-    ${proposal.total===null?'':proposal.vat.map(v=>`<dt>${esc(CustomerVAT.displayLabel(v.rate,v.label))}</dt><dd>${formatMoney(v.value)}</dd>`).join('')+`<dt>Totaal incl. btw</dt><dd><strong>${formatMoney(proposal.total)}</strong></dd>`}</dl>
-    <footer><small>Stunnenberg<br>is een activiteit van<br><strong>DSE Communicatie bv</strong><br>Einsteinweg 8 · 6662 PW Elst · Btw NL8516.35.283.B01 · KvK 55275990</small></footer>
+    ${proposal.vat.map(v=>`<dt>${esc(CustomerVAT.displayLabel(v.rate,v.label))}</dt><dd>${formatMoney(v.value)}</dd>`).join('')}
+    ${proposal.total===null?'<dt>Btw</dt><dd>Nog te controleren</dd>':''}
+    <dt>Totaal incl. btw</dt><dd><strong>${proposal.total===null?'Nog te bepalen':formatMoney(proposal.total)}</strong></dd></dl>
+    <footer><small>DSE Communicatie bv · Btw NL8516.35.283.B01 · KvK 55275990</small></footer>
    </section>
-   <p><strong>Factuurmailadres</strong> ${esc(recipient||'—')}</p>
    <details class="box"><summary>Voorbeeld factuurmail</summary>
     <dl><dt>Aan</dt><dd>${esc(recipient||'Factuurmailadres ontbreekt')}</dd>${cc?`<dt>CC</dt><dd>${esc(cc)}</dd>`:''}<dt>Bcc</dt><dd>${bcc}</dd>
     <dt>Onderwerp</dt><dd>Uw factuur van Stunnenberg · [factuurnummer]</dd>
@@ -326,10 +350,7 @@ const InvoicePreparation=(()=>{
     <label><span class="label">Yuki-boekingsreferentie</span><input class="field" name="yukiReference" maxlength="100"></label>
     <p class="op-save-error" role="alert" data-invoice-registration-error hidden></p>
     <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Factuur registreren</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
-   </form>`:accessPreview?`<p class="subtext">Concept op basis van MDB 102</p>
-   ${[...group(proposal.rows)].map(([number,[row]])=>`<p>Order ${esc(number)}${row.head.po?' · PO '+esc(row.head.po):''}
-    ${row.head.accessInvoiceSource.customerReference?' · klantreferentie '+esc(row.head.accessInvoiceSource.customerReference):''}</p>`).join('')}
-   <button class="btn" type="button" data-action="close">Sluiten</button>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
+   </form>`:accessPreview?`<button class="btn" type="button" data-action="close">Sluiten</button>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
     <div class="form-grid"><label><span class="label">Factuurnummer voor deze preview</span><input class="field" type="text" maxlength="40" data-commission-invoice></label>
     <label><span class="label">Provisiepercentage</span><input class="field" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" data-commission-percent></label>
     <label><span class="label">Order voor provisieregel</span><select class="field" data-commission-order>${unique(proposal.lines.map(l=>l.order)).map(order=>'<option>'+esc(order)+'</option>').join('')}</select></label></div>

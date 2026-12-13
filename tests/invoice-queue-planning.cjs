@@ -39,7 +39,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   subject:'DTP Q4',hours:5,done:true,doneDate:'2026-12-13T21:40:00Z'};
  item.accessInvoiceSource={planId:123,archiveKey:item.accessArchiveKey,sourceLineId:1213,orderNumber:'721234',
   customerNumber:5555,client:'Voorbeeldklant',route:'Drukwerk',title:'Opmaak jaaruitgaven',subject:'DTP Q4',
-  price:1920,quantity:1,billingUnit:'DTP-opdracht',hourlyRateCents:9500,calculatedLayoutHours:28,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
+  price:1920,quantity:1,customerReference:'Referentie van de klant',billingUnit:'DTP-opdracht',hourlyRateCents:9500,calculatedLayoutHours:28,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
  let modal='';
  const events=new Map();
  const context=vm.createContext({
@@ -78,7 +78,12 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  assert.equal(proposal.total,321860);
  assert.equal(proposal.lines[0].quantity,28);
  invoice.preview(proposal);
- assert.match(modal,/Concept op basis van MDB 102/);
+ assert.match(modal,/aria-label="Conceptfactuur"/);
+ assert.match(modal,/<dt>PO-nummer<\/dt><dd>9876543210/);
+ assert.match(modal,/Klantreferentie<\/dt><dd>Referentie van de klant/);
+ assert.match(modal,/Betaaltermijn<\/dt><dd>Nog invullen/);
+ assert.match(modal,/Totaal incl. btw/);
+ assert.match(modal,/Gereedgemeld/);
  assert.match(modal,/9876543210/);
  assert.doesNotMatch(modal,/portal-invoice-register|712345|712346/);
  const edit={dataset:{invoiceEditAccess:row.key}};
