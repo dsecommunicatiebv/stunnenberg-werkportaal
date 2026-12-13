@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import vm from 'node:vm';
+import {gunzipSync,gzipSync} from 'node:zlib';
+import {createOrderArchive} from '../server/order-archive.mjs';
+import {createWorker} from '../worker/index.mjs';
+
+test('historical archive keeps the existing owner gate and validates compressed data',async()=>{
+ const group={key:'access:102:drij:42'};
+ const document={source:'MDB 102',groups:[group],report:{}};
+ const zipped=gzipSync(JSON.stringify(document));
+ const digest=createHash('sha256').update(zipped).digest('hex');
+ const calls=[];
+ const loader=createOrderArchive({WORKSPACE_FUNCTION_URL:'https://test.invalid/workspace',PERSONNEL_PUBLISHABLE_KEY:'test',PERSONNEL_GATEWAY_KEY:'test'},
+  async(_,init)=>{
+   const {payload}=JSON.parse(init.body);
+   calls.push(payload);
+   return Response.json(payload.part===0?{content:zipped.toString('base64')}:{digest,part_count:1,compressed_bytes:zipped.length});
+  });
+ const worker=createWorker();
+ const url='https://test.invalid/api/orders/archive';
+ const env={READ_ORDER_ARCHIVE:loader};
+ const anonymous=await worker.fetch(new Request(url),env);
+ assert.equal(anonymous.status,403);
+ assert.equal(calls.length,0);
+ const headers={'oai-authenticated-user-id':'test-owner','oai-authenticated-user-email':'arnoud@stunnenberg.nl'};
+ const compressed=await worker.fetch(new Request(url,{headers:{...headers,'accept-encoding':'gzip'}}),env);
+ assert.equal(compressed.status,200);
+ assert.equal(compressed.headers.get('content-encoding'),'gzip');
+ assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(await compressed.arrayBuffer()))),document);
+ const plain=await worker.fetch(new Request(url,{headers}),env);
+ assert.deepEqual(await plain.json(),document);
+ assert.equal(calls.length,2);
+});
+
+test('historical records can be searched and copied without carrying over old planning',()=>{
+ const line={id:'123',order:{subject:'Bedrukte enveloppen',description:'Met links venster',qty:500,price:78},activities:[]};
+ const group={key:'access:102:drij:42',number:'726171',route:'Drukwerk',client:'Parket Winkel Zevenaar',
+  customerNumber:3179,description:'Enveloppen',referenceTotal:78,lines:[line],sources:[{quoteNumber:226177},line.order]};
+ const db={requests:[],dossiers:[],orders:[],plan:[]};
+ const ctx=vm.createContext({
+  db,clientMode:false,window:{},document:{addEventListener(){}},
+  AccessOrders:{groups:()=>[group]},
+  CustomerBrands:{number:r=>r.customerNumber||0},
+  MaterialWishes:{article:value=>value,types:()=>[]},
+  Dossiers:{create(values){const d={id:'new',...values};db.dossiers.push(d);return d;},attach(row,id){row.dossierId=id;}}
+ });
+ vm.runInContext(readFileSync('web/order-search.js','utf8'),ctx);
+ const orderSearch=vm.runInContext('OrderSearch',ctx);
+ assert.equal(orderSearch.search({customer:'parket zevenaar',description:'links venster'})[0]?.number,'726171');
+ assert.equal(orderSearch.search({query:'226177'})[0]?.number,'726171');
+ const draft=orderSearch.copy(group.key,{customerNumber:3179,client:group.client,title:group.description});
+ assert.equal(draft.copySource.orderNumber,'726171');
+ assert.equal(db.requests[0].copiedReferencePrice,78);
+ assert.equal(db.requests[0].qty,500);
+ assert.equal(db.plan.length,0);
+});

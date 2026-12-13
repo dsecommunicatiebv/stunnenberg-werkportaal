@@ -16,6 +16,23 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
  const approval={decision:{sourceId:d.sourceId,customerNumber:d.customerNumber,net:d.net,markup:d.markup,discount:d.discount},by:'Arnoud',actor:siteUser,at:new Date().toISOString()};
  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(request.headers.get('x-personnel-gateway')),{name:'HMAC',hash:'SHA-256'},false,['sign']);approval.proof=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(JSON.stringify(stable(approval))))),b=>b.toString(16).padStart(2,'0')).join('');return out({approval});
  }
+
+ if(action==='access-order-archive'){
+  const {kind,digest,part}=payload;
+  if(!['orders','planning'].includes(kind))return out({error:'Onbekend archief.'},400);
+  const scope='?kind=eq.'+kind+'&published_at=not.is.null';
+  if(digest===undefined&&part===undefined){
+   const rows=await db('portal_order_archive_snapshots',{query:scope+'&select=digest,part_count,compressed_bytes&order=published_at.desc&limit=1'});
+   return rows[0]?out(rows[0]):out({error:'Archief ontbreekt.'},404);
+  }
+  if(typeof digest!=='string'||! /^[0-9a-f]{64}$/.test(digest)||!Number.isInteger(part)||part<0||part>=64){
+   return out({error:'Ongeldig archiefdeel.'},400);
+  }
+  const snapshots=await db('portal_order_archive_snapshots',{query:scope+'&digest=eq.'+digest+'&select=digest'});
+  if(!snapshots.length)return out({error:'Archief ontbreekt.'},404);
+  const rows=await db('portal_order_archive_parts',{query:'?digest=eq.'+digest+'&part=eq.'+part+'&select=content'});
+  return rows[0]?out(rows[0]):out({error:'Archiefdeel ontbreekt.'},404);
+ }
  if(action==='status'){const counts={};for(const [kind,table] of Object.entries(TABLES)){const records=await db(table,{query:'?select=id&deleted=eq.false&limit=1'});counts[kind]=records.length>0;}return out({available:true,hasData:Object.values(counts).some(Boolean),collections:counts});}
  if(action==='create-order'){
  const sourceKey=String(payload.sourceKey||''),expected=payload.expected,values=payload.values||{};
