@@ -9,7 +9,7 @@ const BillingSetup=(()=>{
   return saved||customerPayer(header,line);
  }
  function customerPayer(header,line){
-  return {customerNumber:Number(header?.customerNumber)||0,name:header?.client||line?.client||'',default:true,
+  return {customerNumber:Number(header?.customerNumber||line?.customerNumber)||0,name:header?.client||line?.client||'',default:true,
    invoiceId:text((typeof OrderAddresses!=='undefined'?OrderAddresses.invoice(header)?.id:'')||header?.invoiceId||header?.invoiceAddress?.id)};
  }
  const payerNeedsReview=(header,line)=>!!line?.repair?.billable&&!Object.hasOwn(latest(header).payers||{},line.id);

@@ -10,7 +10,7 @@ const OrderAddresses=(()=>{
  const eventValue=(header,action,field)=>(header?.workflowHistory||[]).findLast(event=>event.action===action)?.[field];
  const saved=header=>eventValue(header,'orderDestinationChanged','destination')||header.calculationDestination;
  const contact=header=>eventValue(header,'orderContactChanged','contact')||{id:header.contactId,name:header.contactName,phone:header.contactPhone,mobile:header.contactMobile,email:header.contactEmail};
- const invoice=header=>eventValue(header,'orderInvoiceAddressChanged','address')||header.invoiceAddress;
+ const invoice=header=>eventValue(header,'orderInvoiceAddressChanged','address')||header?.invoiceAddress;
  const addressOption=(a,selected)=>`<option value="${esc(a.id)}" ${selected?'selected':''}>${esc(addressText(a))}</option>`;
  const invoiceEmail=address=>text(address?.invoiceEmail)||text(address?.mailAddress);
  const billingKey=address=>text(address.id)||'customer-address';

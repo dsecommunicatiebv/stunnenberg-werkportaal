@@ -730,7 +730,9 @@ const ActionLists=(()=>{
  openStage(b.dataset.alStage,b.dataset.alDepartment);
  if(b.dataset.alDepartment)return;
  const target=selected?'#al-worklist-title':`.al-overview [data-al-stage="${previous}"]`;
- document.querySelector?.(target)?.focus?.();
+ const destination=document.querySelector?.(target);
+ destination?.focus?.({preventScroll:!!selected});
+ if(selected)destination?.scrollIntoView?.({block:'nearest'});
  return;
 }if(b.dataset.alGroup)return runGroup(b.dataset.alGroup,b.dataset.alMode);const r=find(b.dataset.alKey);if(!r)return;last=r.key;try{const action=b.dataset.alAction;if(action==='archiveRequest')return archiveRequestForm(r);if(action==='request')return r.head.id&&typeof Dossiers!=='undefined'&&Dossiers.get(r.id)?Dossiers.open(r.id):openDetail(r.lines[0].id);if(action==='calculation'&&r.head.quickIntake)return Dossiers.open(r.id);if(action==='calculation'){
  const line=r.lines.find(line=>['new','calc','question'].includes(line.status)||line.status==='ready'&&!quoteLineReady(line))||r.lines[0];
