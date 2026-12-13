@@ -1,6 +1,47 @@
 // Per-tab customer maintenance in this browser; source exports are not changed.
 const CustomerRecords=(()=>{
  const companyIdentity=[['name','Bedrijfsnaam','required']];
+ const roleDefinitions=[['Debtor','Debiteur','Debiteurnummer'],['Creditor','Crediteur','Crediteurnummer']];
+ const roleKey=(kind,field)=>'relation'+kind+field;
+ function roleValues(roles={},values={}){
+  const imported={Debtor:roles.debtorNumbers?.[0]||'',Creditor:roles.creditorNumber||''};
+  return roleDefinitions.map(([kind,label,numberLabel])=>{
+   const number=values[roleKey(kind,'Number')]??imported[kind];
+   return {kind,label,numberLabel,number,enabled:values[roleKey(kind,'Enabled')]??!!number};
+  });
+ }
+ function relationRoles(roles,values){
+  const [debtor,creditor]=roleValues(roles,values);
+  return {...roles,
+   debtorNumbers:debtor.enabled?[...new Set([debtor.number,...(roles?.debtorNumbers||[]).slice(1)].filter(Boolean))]:[],
+   creditorNumber:creditor.enabled?creditor.number:''
+  };
+ }
+ function relationRoleFields(roles,values,{registration=false}={}){
+  const attribute=registration?'name':'data-record-field';
+  return `<fieldset class="directory-role-editor"><legend>Relatierollen</legend><div class="directory-role-fields">
+   ${roleValues(roles,values).map(({kind,label,numberLabel,number,enabled})=>`<div data-relation-role>
+    <label class="calc-check"><input type="checkbox" ${attribute}="${roleKey(kind,'Enabled')}" data-relation-role-toggle ${enabled?'checked':''}> ${label}</label>
+    <label data-relation-role-number ${enabled?'':'hidden'}><span class="label">${numberLabel}</span>
+     <input class="field" ${attribute}="${roleKey(kind,'Number')}" value="${esc(number)}" inputmode="numeric" maxlength="30">
+    </label>
+   </div>`).join('')}
+  </div></fieldset>`;
+ }
+ function readRelationRoleFields(container,{registration=false}={}){
+  const attribute=registration?'name':'data-record-field',values={};
+  for(const [kind,,numberLabel] of roleDefinitions){
+   const enabled=container.querySelector(`[${attribute}="${roleKey(kind,'Enabled')}"]`)?.checked===true;
+   const number=container.querySelector(`[${attribute}="${roleKey(kind,'Number')}"]`)?.value.trim()||'';
+   if((enabled||number)&&(!/^\d{1,30}$/.test(number)||!/[1-9]/.test(number)))throw Error('Vul een geldig '+numberLabel.toLowerCase()+' in.');
+   values[roleKey(kind,'Enabled')]=enabled;
+   values[roleKey(kind,'Number')]=number;
+  }
+  return values;
+ }
+ function syncRoleNumber(toggle){
+  if(toggle.matches?.('[data-relation-role-toggle]'))toggle.closest('[data-relation-role]').querySelector('[data-relation-role-number]').hidden=!toggle.checked;
+ }
  const companyContact=[['phone','Bedrijfstelefoon'],['email','Bedrijfs-e-mail','email']];
  const companyMail=[['ccEmail','CC-mail','email'],['ccEmailByDefault','Standaard in CC bij klantmails','check']];
  const companySettings=[['poRequired','PO nodig','check'],['printDiscountEnabled','Staffelkorting drukwerk','check'],['printFixedMarkup','Opslag met staffelkorting (%)','percent']];
@@ -63,10 +104,11 @@ const CustomerRecords=(()=>{
  const isCompany=kind=>kind==='company'||kind==='companyAddress';
  const source=(data,kind,id)=>isCompany(kind)?data.customer:kind==='billing'&&!(data.billing||[]).length?{id:'',customerNumber:data.customer.number,name:data.customer.name,paymentDays:data.customer.paymentDays,...data.customer.invoiceAddress}:((data[kind]||[]).find(x=>String(x.id)===String(id))||(data[kind]||[]).find(x=>x.default)||(data[kind]||[])[0]);
  function fields(record,entries){return entries.map(([name,label,type])=>type==='check'?`<label class="calc-check"><input type="checkbox" data-record-field="${name}" ${record[name]?'checked':''}> ${label}</label>`:`<label><span class="label">${label}${type==='required'?' *':''}</span><input class="field" data-record-field="${name}" value="${esc(record[name]??'')}" ${type==='email'?'type="email"':type==='number'?'inputmode="numeric"':''} maxlength="500"></label>`).join('');}
- function companyFields(record){
+ function companyFields(record,roles){
   const row=entries=>`<div class="customer-company-row">${fields(record,entries)}</div>`;
   return `<div class="customer-company-fields">
    ${fields(record,companyIdentity)}
+   ${relationRoleFields(roles,record)}
    <div class="customer-company-row customer-company-contact">
     ${fields(record,companyContact)}
     <div class="customer-company-cc">
@@ -152,12 +194,13 @@ const CustomerRecords=(()=>{
  const canRemove=removable&&!created&&(recordId||hasAddress(record)||kind==='billing'&&(record.invoiceEmail||record.mailAddress));
  const body=addressPanel?addressEditorFields(record,picker,kind):kind==='contacts'?contactFields(record,picker)
   :kind==='billing'?billingFields(record,picker,data.customer,recordId?record:null)
-  :picker+(kind==='company'?companyFields(record):`<div class="form-grid">${fields(record,schemas[kind])}</div>`);
+  :picker+(kind==='company'?companyFields(record,data.roles):`<div class="form-grid">${fields(record,schemas[kind])}</div>`);
  return `<section data-record-editor="${esc(key)}" data-dirty="no" ${kind==='billing'?`data-billing-id="${esc(recordId)}"`:''}><h3>${labels[kind]}</h3>${body}${kind==='billing'&&typeof BillingFinance!=='undefined'?BillingFinance.editor(data.customer,recordId?record:null,{showSave:false}):''}<div class="note" data-record-error hidden role="alert"></div><div class="actions ${addressPanel?'customer-address-actions':''}"><button type="button" class="btn primary" data-record-save="${esc(key)}" data-save-action>Opslaan</button>${kind==='colors'?addButton(kind):''}${addressPanel?'<button type="button" class="btn" data-record-copy-to-billing>Overnemen naar Factuurgegevens</button>':''}${removable?`<button type="button" class="btn" data-record-remove ${canRemove?'':'disabled'}>× Verwijderen</button>`:''}${kind==='company'?`<button type="button" class="btn" data-customer-activity>${record.inactive?'Klant opnieuw activeren':'Klant inactief zetten'}</button><span data-customer-activity-status>${record.inactive?'Klant is inactief':''}</span>`:''}<span data-record-status role="status">Opgeslagen gegevens</span></div></section>`;
  }
  function render(form,raw){const data=apply(raw);forms.set(form,data);updateCounts(form,data);form.querySelector('[data-directory-overview]').innerHTML=`<p class="subtext"><strong>${esc(data.customer.name)} · ${data.customer.number}</strong></p>`;for(const kind of ['company','colors'])form.querySelector('[data-directory-'+kind+']').innerHTML=editor(data,kind);form.querySelector('[data-directory-addresses]').innerHTML=editor(data,data.addresses.length?'addresses':'companyAddress');form.querySelector('[data-directory-panel="contacts"]').innerHTML=editor(data,'contacts');form.querySelector('[data-directory-billing]').innerHTML=editor(data,'billing');}
- function allowLeave(form){const dirty=[...(form?.querySelectorAll?.('[data-record-editor][data-dirty="yes"]')||[])];if(!dirty.length)return true;if(typeof window==='undefined'||!window.confirm?.('Er zijn niet-opgeslagen wijzigingen. Wil je deze laten vervallen en verdergaan?'))return false;for(const panel of dirty){for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.checked=input.defaultChecked;else input.value=input.defaultValue;}panel.dataset.dirty='no';const status=panel.querySelector('[data-record-status]');if(status)status.textContent='Wijzigingen vervallen';}return true;}
+ function allowLeave(form){const dirty=[...(form?.querySelectorAll?.('[data-record-editor][data-dirty="yes"]')||[])];if(!dirty.length)return true;if(typeof window==='undefined'||!window.confirm?.('Er zijn niet-opgeslagen wijzigingen. Wil je deze laten vervallen en verdergaan?'))return false;for(const panel of dirty){for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.checked=input.defaultChecked;else input.value=input.defaultValue;syncRoleNumber(input);}panel.dataset.dirty='no';const status=panel.querySelector('[data-record-status]');if(status)status.textContent='Wijzigingen vervallen';}return true;}
  function savePanel(panel,key){if(typeof clientMode!=='undefined'&&clientMode||panel.isConnected===false)return;const context=panels.get(key);if(!context)return;const {n,kind,id,created,data}=context,values={},error=panel.querySelector('[data-record-error]');try{for(const [name,label,type] of schemas[kind]){const el=panel.querySelector('[data-record-field="'+name+'"]');let value=type==='check'?el.checked:String(el.value||'').trim();if(type==='required'&&!value)throw Error('Vul '+label+' in.');if(type==='email'&&value&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw Error('Controleer '+label+'.');if(type==='number'){if(!/^\d+$/.test(value)||Number(value)>365)throw Error('Vul een betalingstermijn van 0 t/m 365 dagen in.');value=Number(value);}if(['percent','amount'].includes(type)){value=Number(value.replace(',','.'));if(!Number.isFinite(value)||value<0||type==='percent'&&value>100)throw Error('Controleer '+label+'.');}values[name]=value;}
+ if(kind==='company')Object.assign(values,readRelationRoleFields(panel));
  if(kind==='billing'&&!values.invoiceEmail)values.mailAddress='';
  if(kind==='company'&&(values.ccEmail||values.ccEmailByDefault)&&!validCc(values.ccEmail))throw Error('Vul één geldig CC-mailadres in.');
  if(kind==='companyAddress')values.primaryAddressHidden=false;
@@ -168,7 +211,7 @@ const CustomerRecords=(()=>{
   db.billingFinance??={};
   db.billingFinance['customer:'+n+':invoice:'+(id||'default')]={...finance,customerNumber:n,invoiceId:id,updatedAt:new Date().toISOString()};
  }
- let ok=false;try{ok=save()!==false;}catch{}if(!ok){if(before===null)delete db.customerRecords;else db.customerRecords=before;if(beforeFinance===null)delete db.billingFinance;else db.billingFinance=beforeFinance;throw Error('Opslaan is niet gelukt. Je invoer blijft hier staan.');}panel.dataset.dirty='no';for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.defaultChecked=input.checked;else input.defaultValue=input.value;}error.hidden=true;panel.querySelector('[data-record-status]').textContent='Opgeslagen';const refreshed=apply(data),form=panel.closest('#customer-browser-form');if(form){forms.set(form,refreshed);updateCounts(form,refreshed);}panels.set(key,{...context,data:refreshed,created:false});if(kind==='addresses'){
+ let ok=false;try{ok=save()!==false;}catch{}if(!ok){if(before===null)delete db.customerRecords;else db.customerRecords=before;if(beforeFinance===null)delete db.billingFinance;else db.billingFinance=beforeFinance;throw Error('Opslaan is niet gelukt. Je invoer blijft hier staan.');}panel.dataset.dirty='no';for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.defaultChecked=input.checked;else input.defaultValue=input.value;}error.hidden=true;panel.querySelector('[data-record-status]').textContent='Opgeslagen';const refreshed=apply(data),form=panel.closest('#customer-browser-form');if(form){forms.set(form,refreshed);updateCounts(form,refreshed);if(kind==='company'&&typeof Directory!=='undefined')Directory.refreshRelationRoles(form,refreshed);}panels.set(key,{...context,data:refreshed,created:false});if(kind==='addresses'){
   const picker=panel.querySelector('[data-record-select="addresses"]');
   const selected=picker?.selectedOptions?.[0];
   if(selected)selected.textContent=[values.name,values.street,values.city].filter(Boolean).join(' · ');
@@ -192,7 +235,7 @@ const CustomerRecords=(()=>{
   panel.querySelector('[data-record-status]').textContent=dirty?'Niet opgeslagen':'Opgeslagen gegevens';
  }
  document.addEventListener('input',e=>updateDirty(e.target));
- document.addEventListener('change',e=>{if(typeof clientMode!=='undefined'&&clientMode)return;const kind=e.target.dataset?.recordSelect;if(!kind){updateDirty(e.target);return;}const form=e.target.closest('#customer-browser-form');if(!allowLeave(form)){e.target.value=e.target.dataset.currentId;return;}const panel=e.target.closest('[data-record-editor]'),data=forms.get(form);if(data)panel.outerHTML=kind==='addresses'&&e.target.value===companyAddressId?editor(data,'companyAddress'):editor(data,kind,e.target.value);});
+ document.addEventListener('change',e=>{if(typeof clientMode!=='undefined'&&clientMode)return;const kind=e.target.dataset?.recordSelect;if(!kind){syncRoleNumber(e.target);updateDirty(e.target);return;}const form=e.target.closest('#customer-browser-form');if(!allowLeave(form)){e.target.value=e.target.dataset.currentId;return;}const panel=e.target.closest('[data-record-editor]'),data=forms.get(form);if(data)panel.outerHTML=kind==='addresses'&&e.target.value===companyAddressId?editor(data,'companyAddress'):editor(data,kind,e.target.value);});
  function copyToBilling(panel,form){
   const context=panels.get(panel.dataset.recordEditor);
   const billing=form.querySelector('[data-directory-billing] [data-record-editor]');
@@ -283,6 +326,31 @@ const CustomerRecords=(()=>{
   removeRecord(b.closest('[data-record-editor]'),b.closest('#customer-browser-form'));
  }else if(b.dataset.recordSave)savePanel(b.closest('[data-record-editor]'),b.dataset.recordSave);else if(b.dataset.recordAdd){const form=b.closest('#customer-browser-form');if(!allowLeave(form))return;const kind=b.dataset.recordAdd,data=forms.get(form),container=kind==='contacts'?form.querySelector('[data-directory-panel="contacts"]'):form.querySelector('[data-directory-'+kind+']');if(data&&container)container.innerHTML=editor(data,kind,'local:'+crypto.randomUUID(),true);}});
  if(typeof window!=='undefined')window.addEventListener?.('beforeunload',e=>{if(document.querySelector?.('[data-record-editor][data-dirty="yes"]')){e.preventDefault();e.returnValue='';}});
- function search(customers,q,{includeInactive=false}={}){const result=new Map(customers.map(c=>[Number(c.number),{...c,...database().customerRecords?.[scope(c.number,'company')]?.values}]));for(const entry of Object.values(database().customerRecords||{}))if(entry.kind==='company'&&[entry.customerNumber,entry.values.name,entry.values.searchName].join(' ').toLocaleLowerCase('nl-NL').includes(q.toLocaleLowerCase('nl-NL')))result.set(entry.customerNumber,{...result.get(entry.customerNumber),number:entry.customerNumber,...entry.values});return [...result.values()].filter(c=>includeInactive||!c.inactive);}
- return {search,apply,render,editor,allowLeave,poRequired,mailCc,updateCounts,inactive};
+ function search(customers,q,{includeInactive=false,includeRoles=false}={}){
+  const records=database().customerRecords||{};
+  const query=q.toLocaleLowerCase('nl-NL'),numeric=includeRoles&&/^\d+$/.test(query);
+  const numberMatches=number=>query.length===1?String(number)===query:String(number).startsWith(query);
+  const matchesRole=roles=>[...(roles?.debtorNumbers||[]),roles?.creditorNumber||''].some(numberMatches);
+  const matchesDirectory=c=>query.length===1?String(c.number)===query:
+   [c.number,c.name,c.searchName].join(' ').toLocaleLowerCase('nl-NL').includes(query);
+  const result=new Map();
+  for(const customer of customers){
+   const values=records[scope(customer.number,'company')]?.values||{};
+   const row={...customer,...values};
+   if(includeRoles)row.roles=relationRoles(customer.roles,values);
+   if(numeric&&matchesRole(customer.roles)&&!matchesRole(row.roles)&&!matchesDirectory(row))continue;
+   result.set(Number(customer.number),row);
+  }
+  for(const entry of Object.values(records)){
+   if(entry.kind!=='company'||entry.deleted)continue;
+   const number=entry.customerNumber,values=entry.values;
+   const row={number,...values};
+   if(includeRoles)row.roles=relationRoles(undefined,values);
+   if(!result.has(number)&&(matchesDirectory(row)||numeric&&matchesRole(row.roles)))result.set(number,row);
+  }
+  const visible=[...result.values()].filter(c=>includeInactive||!c.inactive);
+  const exact=c=>[String(c.number),...(c.roles?.debtorNumbers||[]),c.roles?.creditorNumber].includes(query);
+  return numeric?visible.sort((a,b)=>Number(exact(b))-Number(exact(a))):visible;
+ }
+ return {search,apply,render,editor,allowLeave,poRequired,mailCc,updateCounts,inactive,relationRoles,relationRoleFields,readRelationRoleFields};
 })();

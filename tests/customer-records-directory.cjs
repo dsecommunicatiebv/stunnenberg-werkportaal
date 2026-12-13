@@ -1,14 +1,63 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 (async()=>{const events={},db={requests:[],customerRecords:{'1:company:default':{customerNumber:1,kind:'company',id:'',values:{name:'Nieuwe klantnaam',searchName:'Oude zoeknaam'}}}},boxes=Object.fromEntries(['results','overview','company','contacts','addresses','billing','colors','roles'].map(k=>[k,{innerHTML:'',textContent:''}])),field={client:{value:''},customerNumber:{value:''},contactId:{value:'',innerHTML:''},contactName:{value:''},contactPhone:{value:''},contactMobile:{value:''},contactEmail:{value:''}};const form={id:'customer-browser-form',dataset:{},querySelectorAll:()=>[],querySelector:s=>{if(s==='[name=contactId]'&&boxes.contacts.innerHTML.includes('data-record-editor'))return null;const match=s.match(/name=([^\]]+)/);if(match)return field[match[1]];if(s==='[data-directory-panel="contacts"]')return boxes.contacts;for(const key of Object.keys(boxes))if(s==='[data-directory-'+key+']')return boxes[key];return null;}};
-const ctx=vm.createContext({Date,Intl,structuredClone,db,clientMode:false,esc:s=>String(s??''),document:{addEventListener:(n,f)=>(events[n]??=[]).push(f)},window:{addEventListener(){}},fetch:async url=>{const n=Number(url.split('number=')[1]);return {ok:true,json:async()=>({customer:{number:n,name:'Klant '+n},roles:n===1?{customerNumber:'1',debtorNumbers:['402','03051'],creditorNumber:'204780'}:undefined,contacts:[{id:'c1',customerNumber:n,name:'Contact '+n,default:true}],addresses:[],colors:[],billing:[]})};}});for(const file of ['customer-records.js','directory.js'])vm.runInContext(fs.readFileSync('web/'+file,'utf8'),ctx);const D=vm.runInContext('Directory',ctx);await D.prefill(form,1);assert.ok(boxes.company.innerHTML.includes('Nieuwe klantnaam'));
+const ctx=vm.createContext({Date,Intl,structuredClone,db,clientMode:false,save:()=>true,toast(){},esc:s=>String(s??''),document:{addEventListener:(n,f)=>(events[n]??=[]).push(f)},window:{addEventListener(){}},fetch:async url=>{const n=Number(url.split('number=')[1]);return {ok:true,json:async()=>({customer:{number:n,name:'Klant '+n},roles:n===1?{customerNumber:'1',debtorNumbers:['402','03051'],creditorNumber:'204780'}:undefined,contacts:[{id:'c1',customerNumber:n,name:'Contact '+n,default:true}],addresses:[],colors:[],billing:[]})};}});for(const file of ['customer-records.js','directory.js'])vm.runInContext(fs.readFileSync('web/'+file,'utf8'),ctx);const D=vm.runInContext('Directory',ctx);await D.prefill(form,1);assert.ok(boxes.company.innerHTML.includes('Nieuwe klantnaam'));
 assert.doesNotMatch(boxes.company.innerHTML,/data-record-field="searchName"|Zoeknaam/);
 const C=vm.runInContext('CustomerRecords',ctx);
 assert.equal(C.search([],'Oude zoeknaam')[0].number,1);
 assert.equal(C.search([],'Nieuwe klantnaam')[0].number,1);
 assert.equal(boxes.roles.hidden,false);
-assert.match(boxes.roles.innerHTML,/<dt>Klant<\/dt><dd>1<\/dd>/);
+assert.match(boxes.roles.innerHTML,/<dt>Relatienummer<\/dt><dd>1<\/dd>/);
 assert.match(boxes.roles.innerHTML,/<dt>Debiteur<\/dt><dd>402, 03051<\/dd>/);
 assert.match(boxes.roles.innerHTML,/<dt>Crediteur<\/dt><dd>204780<\/dd>/);
+const registration=C.relationRoleFields(undefined,undefined,{registration:true});
+assert.match(registration,/name="relationDebtorEnabled"/);
+assert.match(registration,/name="relationCreditorNumber"/);
+const registrationInputs={
+  relationDebtorEnabled:{checked:true},relationDebtorNumber:{value:'00045'},
+  relationCreditorEnabled:{checked:false},relationCreditorNumber:{value:''}
+};
+const registrationForm={querySelector:s=>registrationInputs[s.match(/name="([^"]+)"/)[1]]};
+assert.equal(C.readRelationRoleFields(registrationForm,{registration:true}).relationDebtorNumber,'00045');
+registrationInputs.relationCreditorEnabled.checked=true;
+assert.throws(()=>C.readRelationRoleFields(registrationForm,{registration:true}),/crediteurnummer/);
+
+const editorHtml=boxes.company.innerHTML;
+assert.match(editorHtml,/data-record-field="relationDebtorEnabled" data-relation-role-toggle checked/);
+assert.match(editorHtml,/data-record-field="relationCreditorNumber" value="204780"/);
+const fields=Object.fromEntries([...editorHtml.matchAll(/<input[^>]*data-record-field="([^"]+)"[^>]*>/g)]
+  .map(([html,name])=>[name,{value:html.match(/value="([^"]*)"/)?.[1]||'',checked:html.includes(' checked')}]));
+const error={},status={},key='1:company:default';
+const panel={
+ dataset:{recordEditor:key},closest:()=>form,querySelectorAll:()=>Object.values(fields),
+ querySelector:s=>s==='[data-record-error]'?error:s==='[data-record-status]'?status:fields[s.match(/data-record-field="([^"]+)"/)?.[1]]
+};
+const roleNumberLabel={hidden:false};
+const toggle={...fields.relationCreditorEnabled,checked:false,matches:s=>s==='[data-relation-role-toggle]',
+ closest:()=>({querySelector:()=>roleNumberLabel})};
+events.change[0]({target:toggle});
+assert.equal(roleNumberLabel.hidden,true);
+
+const saveButton={dataset:{recordSave:key},closest:()=>panel};
+const saveCompany=()=>events.click[0]({target:{closest:()=>saveButton},preventDefault(){}});
+fields.relationDebtorNumber.value='00045';
+fields.relationCreditorEnabled.checked=false;
+saveCompany();
+assert.equal(error.hidden,true);
+assert.equal(status.textContent,'Opgeslagen');
+const stored=db.customerRecords[key].values;
+assert.equal(stored.relationCreditorNumber,'204780');
+assert.equal(stored.relationCreditorEnabled,false);
+assert.match(boxes.roles.innerHTML,/<dt>Debiteur<\/dt><dd>00045, 03051<\/dd>/);
+assert.doesNotMatch(boxes.roles.innerHTML,/Crediteur/);
+const oldHit={number:1,name:'Nieuwe klantnaam',roles:{debtorNumbers:['402','03051'],creditorNumber:'204780'}};
+assert.equal(C.search([oldHit],'204780',{includeRoles:true}).length,0);
+assert.equal(C.search([oldHit],'402',{includeRoles:true}).length,0);
+assert.equal(C.search([],'00045',{includeRoles:true})[0].number,1);
+
+fields.relationCreditorEnabled.checked=true;
+saveCompany();
+assert.match(boxes.roles.innerHTML,/<dt>Crediteur<\/dt><dd>204780<\/dd>/);
+assert.equal(C.search([],'204780',{includeRoles:true})[0].number,1);
 assert.ok(boxes.contacts.innerHTML.includes('data-record-editor'));await D.prefill(form,2);assert.ok(boxes.company.innerHTML.includes('Klant 2'));assert.ok(boxes.contacts.innerHTML.includes('Contact 2'));assert.equal(field.customerNumber.value,2);assert.doesNotMatch(boxes.roles.innerHTML,/Debiteur|Crediteur/);
 form.id='dossier-header-form';boxes.contacts.innerHTML='';await D.prefill(form,1);assert.equal(field.contactId.value,'c1');assert.equal(field.contactName.value,'Contact 1');assert.equal(D.enrich({},form).client,'Nieuwe klantnaam');
 console.log('PASS: actual Directory selections with editable contact panels, repeated customer selection, updated company lookup and ordinary dossier contact prefill.');})().catch(e=>{console.error(e);process.exitCode=1});

@@ -47,7 +47,7 @@ const Directory=(()=>{
  }
  function roleEntries(customer,roles){
   return [
-   ['Klant',[roles?.customerNumber||String(customer.number)]],
+   ['Relatienummer',[roles?.customerNumber||String(customer.number)]],
    ['Debiteur',roles?.debtorNumbers||[]],
    ['Crediteur',roles?.creditorNumber?[roles.creditorNumber]:[]]
   ];
@@ -55,7 +55,8 @@ const Directory=(()=>{
  function renderRelationRoles(f,data){
   const summary=f.querySelector('[data-directory-roles]');
   if(!summary)return;
-  summary.innerHTML=data?roleEntries(data.customer,data.roles).filter(([,numbers])=>numbers.length)
+  const roles=data&&typeof CustomerRecords!=='undefined'?CustomerRecords.relationRoles(data.roles,data.customer):data?.roles;
+  summary.innerHTML=data?roleEntries(data.customer,roles).filter(([,numbers])=>numbers.length)
    .map(([label,numbers])=>`<div><dt>${label}</dt><dd>${numbers.map(esc).join(', ')}</dd></div>`).join(''):'';
   summary.hidden=!data;
  }
@@ -163,14 +164,14 @@ const Directory=(()=>{
  function kv(items){return '<div class="kv">'+items.map(([label,value])=>`<div><span>${label}</span><strong>${esc(value===undefined||value===null||value===''?'Niet aangeleverd':value)}</strong></div>`).join('')+'</div>';}
  function financeHtml(c,b=null){const primary=b||c;if(typeof BillingFinance!=='undefined')return BillingFinance.editor(c,b)+(typeof CustomerVAT!=='undefined'?CustomerVAT.field(c,b):'');return `<section class="invoice-finance"><h3>Registratie- en bankgegevens</h3>${kv([['KvK-nummer',primary.chamberNumber],['Btw-nummer',primary.vatNumber],['IBAN',primary.iban],['Bankrekening',primary.bankAccount]])}${typeof CustomerVAT!=='undefined'?CustomerVAT.field(c,b):''}</section>`;}
  function billingHtml(data,selectedId=''){const records=data.billing||[];if(records.length){const b=records.find(r=>r.id===selectedId)||records.find(r=>r.default)||records[0];return `<h3>Factuurgegevens</h3><label><span class="label">Factuuradres kiezen (${records.length})</span><select class="field" name="invoiceViewId" data-directory-invoice-view>${records.map(r=>`<option value="${esc(r.id)}" ${r.id===b.id?'selected':''}>${esc(r.name||r.id)}${r.city?' · '+esc(r.city):''}${r.default?' · Standaard':''}${r.blocked?' · Geblokkeerd':''}</option>`).join('')}</select></label>${financeHtml(data.customer,b)}${kv([['Factuuradres-ID',b.id],['Factuurnaam',b.name],['Contactpersoon',b.contact],['Factuuradres',b.street],['Postcode',b.postalCode],['Plaats',b.city],['Land',b.country],['E-mail factuur',String(b.invoiceEmail||'').trim()||b.mailAddress],['E-mail administratie',b.administrationEmail],['CC factuur',b.invoiceCc],['Telefoon factuur',b.invoicePhone],['Telefoon administratie',b.administrationPhone],['Betalingstermijn',b.paymentDays!==undefined&&b.paymentDays!==''?b.paymentDays+' dagen':''],['Betalingswijze (bronwaarde)',b.paymentMethod],['Debiteurnummer',b.debtorNumber],['Standaardfactuuradres',b.default?'Ja':'Nee'],['Geblokkeerd',b.blocked?'Ja':'Nee']])}<p class="subtext">Bron: aparte factuurgegevens. Registratie- en bankgegevens kun je hierboven aanpassen. Er wordt niets naar Access teruggeschreven.</p>`;}const c=data.customer,a=c.invoiceAddress||{},emails=data.contacts.filter(p=>p.invoiceContact&&p.email).map(p=>p.email);return `<h3>Factuurgegevens</h3><p class="note">Geen apart factuurrecord gekoppeld. Hieronder staan de beschikbare factuurvelden uit het klantrecord.</p>${financeHtml(c)}${kv([['Factuurnaam',c.name],['Factuuradres',a.street],['Postcode',a.postalCode],['Plaats',a.city],['Land',a.country],['Factuurmail via gemarkeerde contactpersonen',emails.join(', ')],['Betalingstermijn',c.paymentDays!==undefined&&c.paymentDays!==''?c.paymentDays+' dagen':'']])}`;}
- function renderBrowser(data,f){if(typeof CustomerRecords!=='undefined'){CustomerRecords.render(f,data);return;}const c=data.customer;f.querySelector('[data-directory-overview]').innerHTML=`<p class="subtext"><strong>${esc(c.name)} · ${c.number}</strong> — ${data.contacts.length} contactpersonen · ${data.addresses.length} adressen · ${data.colors.length} klantkleuren</p>`;f.querySelector('[data-directory-company]').innerHTML='<h3>Bedrijfsgegevens</h3>'+kv([['Klantnummer',c.number],['Bedrijfsnaam',c.name],['Bedrijfstelefoon',c.phone],['Mobiel',c.mobile],['Bedrijfs-e-mail',c.email]]);f.querySelector('[data-directory-addresses]').innerHTML='<h3>Adresgegevens</h3><p class="subtext">Locatie- en verzendadressen van deze klant. Kies bij een aanvraagregel bewust het juiste uitvoeringsadres.</p>'+ (data.addresses.map(a=>`<section class="box"><strong>${esc(a.name||c.name)}${a.default?' · Standaardadres':''}</strong>${kv([['Adresnummer',a.id],['Adres',a.street],['Postcode',a.postalCode],['Plaats',a.city],['Land',a.country],['Contactpersoon',a.contact],['Telefoon',a.phone],['Mobiel',a.mobile],['E-mail',a.email]])}</section>`).join('')||'<p>Geen extra adressen in deze export.</p>');f.querySelector('[data-directory-billing]').innerHTML=billingHtml(data);f.querySelector('[data-directory-colors]').innerHTML='<h3>Klantkleuren</h3><p class="subtext">Inkt/PMS, snijfolie en verf/RAL; meerdere soorten per kleurvermelding zijn mogelijk.</p>'+colorsHtml(data.colors);}
+ function renderBrowser(data,f){if(typeof CustomerRecords!=='undefined'){CustomerRecords.render(f,data);return;}const c=data.customer;f.querySelector('[data-directory-overview]').innerHTML=`<p class="subtext"><strong>${esc(c.name)} · ${c.number}</strong> — ${data.contacts.length} contactpersonen · ${data.addresses.length} adressen · ${data.colors.length} klantkleuren</p>`;f.querySelector('[data-directory-company]').innerHTML='<h3>Bedrijfsgegevens</h3>'+kv([['Relatienummer',c.number],['Bedrijfsnaam',c.name],['Bedrijfstelefoon',c.phone],['Mobiel',c.mobile],['Bedrijfs-e-mail',c.email]]);f.querySelector('[data-directory-addresses]').innerHTML='<h3>Adresgegevens</h3><p class="subtext">Locatie- en verzendadressen van deze klant. Kies bij een aanvraagregel bewust het juiste uitvoeringsadres.</p>'+ (data.addresses.map(a=>`<section class="box"><strong>${esc(a.name||c.name)}${a.default?' · Standaardadres':''}</strong>${kv([['Adresnummer',a.id],['Adres',a.street],['Postcode',a.postalCode],['Plaats',a.city],['Land',a.country],['Contactpersoon',a.contact],['Telefoon',a.phone],['Mobiel',a.mobile],['E-mail',a.email]])}</section>`).join('')||'<p>Geen extra adressen in deze export.</p>');f.querySelector('[data-directory-billing]').innerHTML=billingHtml(data);f.querySelector('[data-directory-colors]').innerHTML='<h3>Klantkleuren</h3><p class="subtext">Inkt/PMS, snijfolie en verf/RAL; meerdere soorten per kleurvermelding zijn mogelijk.</p>'+colorsHtml(data.colors);}
  function switchTab(f,key,{preserveChanges=false}={}){if(!preserveChanges&&typeof CustomerRecords!=='undefined'&&!CustomerRecords.allowLeave(f.querySelector('[data-directory-panel]:not([hidden])')||f))return;if(!browserTabs.some(([id])=>id===key))return;f.querySelectorAll('[data-directory-tab]').forEach(b=>{const selected=b.dataset.directoryTab===key;b.setAttribute('aria-selected',String(selected));b.tabIndex=selected?0:-1;b.classList.toggle('active',selected);});f.querySelectorAll('[data-directory-panel]').forEach(p=>p.hidden=p.dataset.directoryPanel!==key);}
  function page({embedded=false}={}){
   if(clientMode)return '<div class="empty">Alleen beschikbaar in de interne omgeving.</div>';
   const heading=`<section class="heading"><div><span class="eyebrow">Klantenbestand</span><h1>Klantgegevens</h1><p>De vertrouwde klantindeling, met gegevens per onderwerp.</p></div></section>`;
   const customer=embedded?'<div data-directory-results aria-live="polite"></div><div data-directory-overview></div>':`
    <div class="directory-customer-row">
-    <label><span class="label">Klantnummer</span><input class="field" name="customerNumber" readonly></label>
+    <label><span class="label">Relatienummer</span><input class="field" name="customerNumber" readonly></label>
     <div class="directory-customer-search">
      <div class="directory-search-caption">
       <div class="directory-search-controls">
@@ -182,12 +183,12 @@ const Directory=(()=>{
      <div class="directory-combobox">
       <input id="directory-customer-search-input" class="field" name="client" data-directory-search data-directory-combobox autocomplete="off"
        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="directory-customer-options"
-       placeholder="Zoek op naam, klant-, debiteur- of crediteurnummer" aria-describedby="directory-customer-help">
+       placeholder="Zoek op naam, relatie-, debiteur- of crediteurnummer" aria-describedby="directory-customer-help">
       <ul id="directory-customer-options" class="directory-customer-options" data-directory-listbox role="listbox" aria-label="Gevonden klanten" hidden></ul>
      </div>
     </div>
     <div class="directory-results" data-directory-results aria-live="polite"></div>
-    <button type="button" class="btn" data-directory-add-customer data-add-action>+ Klant toevoegen</button>
+    <button type="button" class="btn" data-directory-add-customer data-add-action>+ Relatie toevoegen</button>
    </div>
    <dl class="directory-relation-roles" data-directory-roles aria-label="Rollen en nummers" hidden></dl>
    <div data-directory-overview hidden></div>`;
@@ -199,9 +200,9 @@ const Directory=(()=>{
   const sourceId='direct-customer:'+crypto.randomUUID();
   registration={form,sourceId,resume,existing};
   const field=(name,label,{type='text',value='',required=false}={})=>`<label><span class="label">${label}</span><input class="field" name="${name}" type="${type}" value="${esc(value)}" maxlength="500" ${required?'required':''}></label>`;
-  showModal('Klant toevoegen',`<form id="directory-add-customer-form">
+  showModal('Relatie toevoegen',`<form id="directory-add-customer-form">
    <div class="form-grid">
-    ${field('name','Klantnaam',{value:name,required:true})}
+    ${field('name','Naam relatie',{value:name,required:true})}
     ${field('phone','Telefoon',{type:'tel'})}
     ${field('email','E-mail',{type:'email'})}
     ${field('street','Adres en huisnummer')}
@@ -209,9 +210,10 @@ const Directory=(()=>{
     ${field('city','Plaats')}
     ${field('country','Land',{value:'Nederland'})}
    </div>
+   ${typeof CustomerRecords!=='undefined'?CustomerRecords.relationRoleFields(undefined,undefined,{registration:true}):''}
    <p class="note" data-directory-registration-error hidden role="alert"></p>
-   <div class="actions"><button type="submit" class="btn primary" data-save-action>Klant opslaan</button><button type="button" class="btn" ${resume?'data-directory-registration-back':'data-action="close"'}>Annuleren</button></div>
-  </form>`, 'Het Werkportaal kent het klantnummer toe.');
+   <div class="actions"><button type="submit" class="btn primary" data-save-action>Relatie opslaan</button><button type="button" class="btn" ${resume?'data-directory-registration-back':'data-action="close"'}>Annuleren</button></div>
+  </form>`, 'Het Werkportaal kent het relatienummer toe.');
   if(resume&&typeof drawerBack!=='undefined')drawerBack=backFromRegistration;
  }
  function backFromRegistration(){
@@ -252,7 +254,8 @@ const Directory=(()=>{
   error.hidden=true;
   try{
    const values=Object.fromEntries([...new FormData(editor)].map(([name,value])=>[name,value.trim()]));
-   if(!values.name)throw Error('Vul de klantnaam in.');
+   if(!values.name)throw Error('Vul de naam van de relatie in.');
+   if(typeof CustomerRecords!=='undefined')Object.assign(values,CustomerRecords.readRelationRoleFields(editor,{registration:true}));
    const response=await fetch('/api/prospects/register',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceId,values})});
    const data=await response.json();
    if(!response.ok||!data.customer?.number)throw Error(data?.error||'De klant kon niet worden opgeslagen.');
@@ -264,7 +267,7 @@ const Directory=(()=>{
     else closeModal();
     if(form.isConnected)await pick(form,data.customer.number,{existing});
    }
-   toast('Klant '+data.customer.number+' opgeslagen.');
+   toast('Relatie '+data.customer.number+' opgeslagen.');
   }catch(err){
    error.textContent=err.message;
    error.hidden=false;
@@ -291,5 +294,5 @@ const Directory=(()=>{
   }
   container.innerHTML=billingHtml(data,picker?.value||'');
  }
- return {remember:data=>cache.set(Number(data.customer.number),Promise.resolve(structuredClone(data))),refreshVat,prefill:pick,page,financeHtml,billingHtml,switchTab,customerFields,contactFields,invoiceField,enrich,requireHeader,summary,controls,fulfilment,colorsHtml,storeExecution,labelHtml,addressText,customer,lookup,addressChoices:choices};
+ return {refreshRelationRoles:renderRelationRoles,remember:data=>cache.set(Number(data.customer.number),Promise.resolve(structuredClone(data))),refreshVat,prefill:pick,page,financeHtml,billingHtml,switchTab,customerFields,contactFields,invoiceField,enrich,requireHeader,summary,controls,fulfilment,colorsHtml,storeExecution,labelHtml,addressText,customer,lookup,addressChoices:choices};
 })();
