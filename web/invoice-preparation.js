@@ -33,10 +33,10 @@ const InvoicePreparation=(()=>{
  const payer=(row,line=row.lines[0])=>line.commissionPayer||(typeof BillingSetup==='undefined'?null:BillingSetup.payer(row.head,line));
  function payerGroup(row){
   const target=payer(row);
-  return (row.commission?'provisie:':'factuur:')+(target?BillingSetup.payerKey(target):Number(row.head?.customerNumber));
+  return (row.commission?'provisie:':row.accessBilling?'access-factuur:':'factuur:')+(target?BillingSetup.payerKey(target):Number(row.head?.customerNumber));
  }
  function selectable(row){
-  return !row.planningOnly&&row.head?.central===true&&row.lines.some(billable)&&(payer(row)&&!payer(row).default||!ActionLists.poState(row).missing);
+  return !row.planningOnly&&(row.head?.central===true||row.accessBilling===true)&&row.lines.some(billable)&&(payer(row)&&!payer(row).default||!ActionLists.poState(row).missing);
  }
 
  function selectionMessage(rows){
@@ -104,7 +104,7 @@ const InvoicePreparation=(()=>{
    OrderAddresses.poDetails(head,row.lines,customer).missing:ActionLists.poState(row).missing;
  }
  function rowWarnings(row,data){
-  if(row.planningOnly||!row.head?.central)return ['Ordergegevens aanvullen'];
+  if(row.planningOnly||!row.head?.central&&!row.accessBilling)return ['Ordergegevens aanvullen'];
   const head=billingHeader(row),warnings=[];
   if(typeof BillingSetup!=='undefined'&&row.lines.some(line=>BillingSetup.payerNeedsReview(row.head,line)))warnings.push('Factuurontvanger bevestigen');
   if(poMissing(row,head,data?.customer))warnings.push('Verplicht PO-nummer ontbreekt');
@@ -123,7 +123,7 @@ const InvoicePreparation=(()=>{
   const byKey=new Map(rows.map(row=>[row.key,row]));
   const values=Array.from(document.querySelectorAll?.('[data-invoice-check]')||[]).flatMap(node=>{
    const row=byKey.get(node.dataset.invoiceCheck);
-   return row?.head?.central&&!row.planningOnly?[[node,row]]:[];
+   return (row?.head?.central||row?.accessBilling)&&!row.planningOnly?[[node,row]]:[];
   });
   const customers=new Map();
   for(const [node,row] of values){
@@ -214,7 +214,12 @@ const InvoicePreparation=(()=>{
    const orderRows=rows.filter(row=>row.id===id);
    if(poMissing({...orderRows[0],lines:orderRows.flatMap(row=>row.lines)},head,data?.customer))errors.add('Order '+id+': GeenPO nummer bekend!!!');
    const address=billing(head,data);
-   const tax=address?resolveTax({...head,invoiceId:str(address.id),invoiceAddress:address}):null;
+   let tax=address?resolveTax({...head,invoiceId:str(address.id),invoiceAddress:address}):null;
+   const source=head.accessInvoiceSource;
+   if(address&&source&&(!tax||!CustomerVAT.isComplete(tax))&&str(address.id)===str(source.invoiceId)){
+    const rule=typeof VATCatalog==='undefined'?null:VATCatalog.find(source.vatCode);
+    if(rule&&rule.rate===source.vatPercentage)tax={rate:rule.rate,rule,source:'Vastgelegd op de order in MDB 102'};
+   }
    if(data&&!address)errors.add('Order '+id+': kies een geldig factuuradres.');
    if(address){
     if(!completeAddress(address))errors.add('Order '+id+': vul de factuurnaam en het volledige adres in.');
@@ -270,7 +275,8 @@ const InvoicePreparation=(()=>{
   const customerNumber=proposal.payer?.customerNumber??proposal.rows?.[0]?.head?.customerNumber;
   const cc=typeof CustomerRecords==='undefined'?'':CustomerRecords.mailCc(customerNumber,recipient);
   const body='Beste '+(str(a.contact)||str(a.name)||'klant')+',\n\nIn de bijlage vindt u onze factuur voor de uitgevoerde werkzaamheden. Ook ontvangt u onze leveringsvoorwaarden en tips & tricks. Heeft u vragen over de factuur? Neem dan gerust contact op met onze administratie.\n\nMet vriendelijke groet,\nStunnenberg';
-  const live=typeof BillingSetup!=='undefined'&&!!proposal.rows;
+  const accessPreview=proposal.rows?.some(row=>row.accessBilling);
+  const live=typeof BillingSetup!=='undefined'&&!!proposal.rows&&!accessPreview;
   const isCredit=proposal.rows?.[0].commission;
   const commissions=live&&!isCredit?[...group(proposal.rows)].flatMap(([order,rows])=>{
    const target=BillingSetup.latest(rows[0].head).commission;
@@ -281,7 +287,7 @@ const InvoicePreparation=(()=>{
    ${proposal.errors.length?`<section class="box" aria-label="Ontbrekende factuurgegevens"><h3>Nog te controleren</h3><ul>${proposal.errors.map(error=>'<li>'+esc(error)+'</li>').join('')}</ul></section>`:'<p>De factuurgegevens van de selectie zijn gecontroleerd.</p>'}
    <section class="box invoice-document">
     <h3>${isCredit?'Voorbeeld creditfactuur':'Voorbeeldfactuur'}</h3>
-    <dl><dt>Factuurnummer</dt><dd>${live?'Invullen bij registratie':invoiceLabel}</dd>
+    <dl><dt>Factuurnummer</dt><dd>${accessPreview?'Concept':live?'Invullen bij registratie':invoiceLabel}</dd>
     <dt>Aan</dt><dd>${esc([a.name,a.street,[a.postalCode,a.city].filter(Boolean).join(' '),a.country].filter(Boolean).join(', ')||'Factuuradres ontbreekt')}</dd>
     ${a.paymentDays!==''&&a.paymentDays!=null?`<dt>Betaaltermijn</dt><dd>${esc(a.paymentDays)} dagen</dd>`:''}</dl>
     <div class="table-scroll"><table class="al-table"><thead><tr><th>Volgnr.</th><th>Aantal</th><th>Regelomschrijving</th><th>Regelbedrag excl. btw</th></tr></thead><tbody>
@@ -299,7 +305,7 @@ const InvoicePreparation=(()=>{
     <dt>Onderwerp</dt><dd>Uw factuur van Stunnenberg · [factuurnummer]</dd>
     <dt>Bijlagen</dt><dd>Factuur-pdf${attachments.map(d=>` · <a href="${d.path}" target="_blank" rel="noopener">${d.name}</a>`).join('')}</dd></dl>
     <p class="invoice-mail-body">${esc(body)}</p>
-    ${!isCredit&&proposal.total>0&&typeof InvoicePaymentMail!=='undefined'?InvoicePaymentMail.form({
+    ${!accessPreview&&!isCredit&&proposal.total>0&&typeof InvoicePaymentMail!=='undefined'?InvoicePaymentMail.form({
      recipient,cc,contact:str(a.contact)||str(a.name)
     }):''}
    </details>
@@ -315,7 +321,8 @@ const InvoicePreparation=(()=>{
     <label><span class="label">Yuki-boekingsreferentie</span><input class="field" name="yukiReference" maxlength="100"></label>
     <p class="op-save-error" role="alert" data-invoice-registration-error hidden></p>
     <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Factuur registreren</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
-   </form>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
+   </form>`:accessPreview?`<p class="subtext">Concept op basis van MDB 102 · order ${esc(proposal.rows[0].id)} · PO ${esc(proposal.rows[0].head.po)}.</p>
+   <button class="btn" type="button" data-action="close">Sluiten</button>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
     <div class="form-grid"><label><span class="label">Factuurnummer voor deze preview</span><input class="field" type="text" maxlength="40" data-commission-invoice></label>
     <label><span class="label">Provisiepercentage</span><input class="field" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" data-commission-percent></label>
     <label><span class="label">Order voor provisieregel</span><select class="field" data-commission-order>${unique(proposal.lines.map(l=>l.order)).map(order=>'<option>'+esc(order)+'</option>').join('')}</select></label></div>
@@ -406,7 +413,7 @@ const InvoicePreparation=(()=>{
   if(form.id!=='portal-invoice-register'||clientMode)return;
   event.preventDefault();
   const {proposal,current,stamp}=registration||{};
-  if(!proposal||proposal.errors.length||preparing)return;
+  if(!proposal||proposal.errors.length||proposal.rows.some(row=>row.accessBilling)||preparing)return;
   const button=form.querySelector('[type=submit]'),error=form.querySelector('[data-invoice-registration-error]');
   const fields=new FormData(form),address=proposal.address;
   const payload={number:str(fields.get('number')),recipient:{customerNumber:Number(proposal.payer.customerNumber),

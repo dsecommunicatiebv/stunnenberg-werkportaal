@@ -43,6 +43,18 @@ const ActionLists=(()=>{
    if(cancelled(head)||invoiceNumber(head,[])||head?.status==='invoiced')continue;
    const linkedIds=new Set(tasks.flatMap(p=>[p.order,p.sourceLineId,p.orderregelid].filter(Boolean).map(String)));
    if((ordersByNumber.get(id)||[]).some(line=>[line.id,line.sourceOrderregelId].filter(Boolean).some(value=>linkedIds.has(String(value)))))continue;
+   const access=task.accessInvoiceSource;
+   if(!head&&access&&String(access.planId)===String(task.id)&&access.archiveKey===task.accessArchiveKey&&
+      access.orderNumber===id&&Number(access.customerNumber)===Number(task.customerNumber)&&
+      String(access.sourceLineId)===String(task.orderregelid)&&Number.isFinite(access.price)&&access.price>0){
+    const snapshot={id:access.archiveKey,orderNumber:id,customerNumber:access.customerNumber,client:access.client,
+     title:access.title,po:access.po,invoiceId:access.invoiceId,accessInvoiceSource:access};
+    const line={id:reference,subject:access.subject,customerNumber:access.customerNumber,client:access.client,
+     route:access.route,qty:1,price:access.price,productionCompletedAt:task.doneDate};
+    rows.push({key,id,reference,stage:'invoice',kind:'order',head:snapshot,lines:[line],tasks:required,invoice:{},
+     title:access.title,client:access.client,route:access.route,due:'',total:access.price,invoiceLine:true,accessBilling:true});
+    continue;
+   }
    const line={id:reference,subject:task.subject,customerNumber:task.customerNumber,client:task.client,route:task.route,
     productionCompletedAt:required.map(p=>p.doneDate||p.planCompletion?.at).filter(Boolean).sort().at(-1)};
    rows.push({key,id,reference,stage:'invoice',kind:'order',head,lines:[line],tasks:required,invoice:{},
@@ -160,6 +172,7 @@ const ActionLists=(()=>{
 }if(r.stage==='fiat'&&r.head?.billingWorkflow?.registeredInvoices?.length)return b('Geregistreerde facturen','registeredInvoices');if(r.stage==='fiat')return b('Factuur / Yuki verwerken','invoice',poState(r).missing?'disabled title="Factureren geblokkeerd: PO ontbreekt"':'')+(confirmed(r.invoice)?b('Yuki fiat','fiat'):'')+b('Orderdetails','details');return b('Gegevens bekijken','invoice');}
  function invoiceQueueActions(r){
   if(r.planningOnly)return actions(r);
+  if(r.accessBilling)return `<button class="btn small" type="button" data-al-action="planningDetails" data-al-key="${esc(r.key)}">Orderdetails</button>`;
   const action=!r.head?.central&&r.tasks.length?'planningDetails':'details';
   return `<button class="btn small" data-al-action="${action}" data-al-key="${esc(r.key)}">${r.head?.central?'Orderdetails':'Ordergegevens aanvullen'}</button>`;
  }
@@ -501,6 +514,10 @@ const ActionLists=(()=>{
   if(selected)highlighted=selected;
   productionDepartment=productionDepartments.includes(department)?department:'Alles';
   query='';view='Overzicht';render();
+  if(selected==='invoice'&&typeof CloudStorage!=='undefined'&&typeof CloudStorage.refreshAccessPlanning==='function'){
+   void CloudStorage.refreshAccessPlanning().then(()=>{if(view==='Overzicht'&&selected==='invoice')render();})
+    .catch(error=>toast(error.message||'Gereedgemelde planning ophalen mislukt.'));
+  }
  }
  function openHome(){
   highlighted='new';

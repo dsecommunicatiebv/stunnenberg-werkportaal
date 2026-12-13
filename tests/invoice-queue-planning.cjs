@@ -32,3 +32,36 @@ test('invoice tile opens when a completed planning item has no order header',asy
  assert.equal(focused,true);
  assert.equal(scrolled,true);
 });
+
+test('linked Access line can prepare a draft at its agreed fixed price',async()=>{
+ const item={id:123,orderNumber:'721234',order:'721234-1213',orderregelid:1213,sourceLineId:'access:102:drij:4567:orderregel:1213',
+  accessArchiveKey:'access:102:drij:4567',client:'Voorbeeldklant',customerNumber:5555,dept:'Studio',route:'Drukwerk',
+  subject:'DTP Q4',done:true,doneDate:'2026-12-13T21:40:00Z'};
+ item.accessInvoiceSource={planId:123,archiveKey:item.accessArchiveKey,sourceLineId:1213,orderNumber:'721234',
+  customerNumber:5555,client:'Voorbeeldklant',route:'Drukwerk',title:'Opmaak jaaruitgaven',subject:'DTP Q4',
+  price:1920,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
+ let modal='';
+ const context=vm.createContext({
+  db:{orders:[],orderHeaders:[],requests:[],dossiers:[],plan:[item]},view:'Overzicht',clientMode:false,
+  document:{addEventListener(){}},localStorage:{getItem(){return null;}},
+  DateFields:{show:value=>value||''},esc:value=>String(value??''),showModal(_,html){modal=html;},render(){}
+ });
+ for(const script of ['vat-catalog','customer-vat','order-addresses','billing-setup','invoice-preparation','action-lists']){
+  vm.runInContext(fs.readFileSync('web/'+script+'.js','utf8'),context,{filename:script+'.js'});
+ }
+ const actions=vm.runInContext('ActionLists',context),invoice=vm.runInContext('InvoicePreparation',context);
+ const [row]=actions.derive(context.db);
+ assert.equal(row.accessBilling,true);
+ assert.equal(invoice.selectable(row),true);
+ assert.equal(row.lines.length,1);
+ const address={id:'701',name:'Voorbeeldklant',street:'Straat 1',postalCode:'1234 AB',city:'Plaats',country:'Nederland',invoiceEmail:'factuur@example.test'};
+ const proposal=await invoice.prepare([row],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
+ assert.equal(proposal.errors.length,0);
+ assert.equal(proposal.subtotal,192000);
+ assert.equal(proposal.total,232320);
+ assert.equal(proposal.lines[0].quantity,1);
+ invoice.preview(proposal);
+ assert.match(modal,/Concept op basis van MDB 102/);
+ assert.match(modal,/9876543210/);
+ assert.doesNotMatch(modal,/portal-invoice-register|712345|712346/);
+});
