@@ -76,13 +76,18 @@ const Directory=(()=>{
   const customer=embedded?'<div data-directory-results aria-live="polite"></div><div data-directory-overview></div>':`
    <div class="directory-customer-row">
     <label><span class="label">Klantnummer</span><input class="field" name="customerNumber" readonly></label>
-    <label><span class="label">Klant zoeken</span><input class="field" name="client" data-directory-search autocomplete="off"
-     placeholder="Zoek op klantnaam of klantnummer" aria-describedby="directory-customer-help"></label>
+    <div class="directory-customer-search">
+     <div class="directory-search-caption">
+      <label class="label" for="directory-customer-search-input">Klant zoeken</label>
+      <span class="subtext" id="directory-customer-help">Typ minimaal 2 tekens en kies een klant uit de zoekresultaten.</span>
+     </div>
+     <input id="directory-customer-search-input" class="field" name="client" data-directory-search autocomplete="off"
+      placeholder="Zoek op klantnaam of klantnummer" aria-describedby="directory-customer-help">
+    </div>
+    <label class="calc-check directory-inactive-filter"><input type="checkbox" data-directory-include-inactive> Ook inactieve klanten zoeken</label>
+    <div class="directory-results" data-directory-results aria-live="polite"></div>
     <button type="button" class="btn" data-directory-add-customer data-add-action>+ Klant toevoegen</button>
    </div>
-   <p class="subtext directory-customer-help" id="directory-customer-help">Typ minimaal 2 tekens en kies een klant uit de zoekresultaten.</p>
-   <label class="calc-check directory-inactive-filter"><input type="checkbox" data-directory-include-inactive> Ook inactieve klanten zoeken</label>
-   <div class="directory-results" data-directory-results aria-live="polite"></div>
    <div data-directory-overview hidden></div>`;
   return `${embedded?'':heading}<section class="box"><form id="customer-browser-form"${embedded?'':' class="directory-customer-page"'}>${customer}${embedded?'':'<div class="directory-tab-frame">'}<div class="tabs directory-tabs" role="tablist" aria-label="Klantgegevens per onderwerp">${browserTabs.map(([id,label],i)=>`<button class="${i===0?'active':''}" id="directory-tab-${id}" type="button" role="tab" data-directory-tab="${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" aria-controls="directory-panel-${id}">${label}${['contacts','addresses','billing'].includes(id)?` <span class="directory-tab-count" data-directory-count="${id}">0</span>`:''}</button>`).join('')}</div>${browserTabs.map(([id])=>`<section class="directory-tab-panel" role="tabpanel" id="directory-panel-${id}" aria-labelledby="directory-tab-${id}" data-directory-panel="${id}" tabindex="0" ${id==='company'?'':'hidden'}>${id==='contacts'?contactFields(true):`<div data-directory-${id}><p class="subtext">Selecteer een klant.</p></div>`}</section>`).join('')}${embedded?'':'</div>'}</form></section>`;
  }
