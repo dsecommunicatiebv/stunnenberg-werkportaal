@@ -82,7 +82,9 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  assert.match(modal,/document quote-letter invoice-document/);
  assert.match(modal,/quote-logo-stunnenberg.png/);
  assert.match(modal,/quote-footer/);
- assert.match(modal,/aria-label="Conceptfactuur"/);
+ assert.match(modal,/Definitief maken/);
+ assert.doesNotMatch(modal,/<h[234][^>]*>(Afzender|Conceptfactuur)</);
+ assert.match(modal,/aria-label="Factuurvoorvertoning"/);
  assert.match(modal,/<dt>PO-nummer<\/dt><dd>9876543210/);
  assert.match(modal,/Klantreferentie<\/dt><dd>Referentie van de klant/);
  assert.match(modal,/Betaaltermijn<\/dt><dd>Nog invullen/);

@@ -65,6 +65,7 @@ const InvoicePreparation=(()=>{
    <div class="invoice-queue-toolbar">
     <p data-invoice-selection role="status">${esc(selectionMessage(available))}</p>
     <button class="btn primary" type="button" data-invoice-prepare ${selectionFrom(available).length?'':'disabled'}>Factuur voorbereiden</button>
+    <button class="btn" type="button" data-work-invoices>Werkportaalfacturen</button>
    </div>
    ${payerSections(rows).map(section=>`<section class="invoice-queue-recipient">
     <h3>Factuur aan ${esc(payerLabel(section[0]))}</h3>
@@ -297,16 +298,15 @@ const InvoicePreparation=(()=>{
   }):[];
   showModal('Factuur voorbereiden',`<div class="invoice-preview">
    ${proposal.errors.length?`<section class="box" aria-label="Ontbrekende factuurgegevens"><h3>Nog te controleren</h3><ul>${proposal.errors.map(error=>'<li>'+esc(error)+'</li>').join('')}</ul></section>`:'<p>De factuurgegevens van de selectie zijn gecontroleerd.</p>'}
-   <article class="document quote-letter invoice-document" aria-label="Conceptfactuur"><div class="quote-letter-content">
+   <article class="document quote-letter invoice-document" aria-label="Factuurvoorvertoning"><div class="quote-letter-content">
     <table class="quote-letterhead" role="presentation"><tr><td></td><td><img class="quote-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg"></td></tr></table>
-    <h2 class="quote-number">${isCredit?'Conceptcreditfactuur':'Conceptfactuur'}</h2>
+    <h2 class="quote-number">${isCredit?'Creditfactuur':'Factuur'}</h2>
     <div class="invoice-document-parties">
-     <section><h4>Afzender</h4><address><strong>Stunnenberg · DSE Communicatie bv</strong><br>Einsteinweg 8<br>6662 PW Elst<br>Nederland</address></section>
      <section><h4>Factuur aan</h4><address>${address.length?address.map(part=>esc(part)).join('<br>'):'Factuuradres ontbreekt'}</address>
       <p>${esc(recipient||'Factuurmailadres ontbreekt')}</p></section>
     </div>
-    <dl><dt>Conceptdatum</dt><dd>${esc(conceptDate)}</dd>
-    <dt>Factuurnummer</dt><dd>${live?'Invullen bij registratie':'Nog toe te kennen'}</dd>
+    <dl><dt>Datum</dt><dd>${esc(conceptDate)}</dd>
+    <dt>Factuurnummer</dt><dd>${live?'Invullen bij registratie':'Wordt toegekend bij definitief maken'}</dd>
     <dt>Betaaltermijn</dt><dd>${a.paymentDays!==''&&a.paymentDays!=null?esc(a.paymentDays)+' dagen':'Nog invullen'}</dd></dl>
     ${invoiceOrders.map(([number,[row]])=>{
      const head=row.head;
@@ -352,7 +352,17 @@ const InvoicePreparation=(()=>{
     <label><span class="label">Yuki-boekingsreferentie</span><input class="field" name="yukiReference" maxlength="100"></label>
     <p class="op-save-error" role="alert" data-invoice-registration-error hidden></p>
     <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Factuur definitief registreren</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
-   </form>`:accessPreview?`<button class="btn" type="button" data-action="close">Sluiten</button>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
+   </form>`:accessPreview?`<form id="work-invoice-finalize" class="box">
+    <h3>Factuur definitief maken</h3>
+    <p>Controleer de factuur en bevestig de leverdatum. Bij definitief maken krijgt de factuur een Werkportaalnummer.</p>
+    <div class="form-grid">${proposal.lines.map(({order,line,delivered,deliveryLabel},index)=>`
+     <label><span class="label">Leverdatum · order ${esc(order)} · regel ${esc(line.id)}</span>
+     <input class="field" type="date" name="delivery-${index}" required
+      value="${deliveryLabel==='Geleverd'?esc(delivered.slice(0,10)):''}"></label>`).join('')}</div>
+    <p role="alert" data-work-invoice-error hidden></p>
+    <div class="actions"><button type="submit" class="btn primary" ${proposal.errors.length?'disabled':''}>Definitief maken</button>
+     <button type="button" class="btn" data-action="close">Sluiten</button></div>
+   </form>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
     <div class="form-grid"><label><span class="label">Factuurnummer voor deze preview</span><input class="field" type="text" maxlength="40" data-commission-invoice></label>
     <label><span class="label">Provisiepercentage</span><input class="field" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" data-commission-percent></label>
     <label><span class="label">Order voor provisieregel</span><select class="field" data-commission-order>${unique(proposal.lines.map(l=>l.order)).map(order=>'<option>'+esc(order)+'</option>').join('')}</select></label></div>
@@ -494,7 +504,61 @@ const InvoicePreparation=(()=>{
   }finally{button.disabled=false;}
  });
  let registration;
+ async function workInvoiceRequest(path='',payload){
+  const response=await fetch('/api/work-invoices'+path,{credentials:'same-origin',cache:'no-store',
+   ...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||'Werkportaalfactuur ophalen of opslaan mislukt.');
+  return data;
+ }
+ function showIssuedInvoice(invoice){
+  const {issuer,address}=invoice;
+  const orderRows=[...new Map(invoice.lines.map(line=>[line.order,line])).values()];
+  showModal('Factuur '+invoice.number,`<article class="document quote-letter invoice-document" data-issued-invoice>
+   <div class="quote-letter-content">
+    <table class="quote-letterhead" role="presentation"><tr><td></td><td><img class="quote-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg"></td></tr></table>
+    <h2 class="quote-number">Factuur ${esc(invoice.number)}</h2>
+    <address class="quote-recipient">${[address.name,address.contact,address.street,[address.postalCode,address.city].filter(Boolean).join(' '),address.country,address.vatNumber].filter(Boolean).map(esc).join('<br>')}</address>
+    <dl><dt>Factuurdatum</dt><dd>${esc(DateFields.show(invoice.date))}</dd>
+    ${address.paymentDays?`<dt>Betaaltermijn</dt><dd>${esc(address.paymentDays)} dagen</dd>`:''}</dl>
+    ${orderRows.map(line=>`<dl class="invoice-document-order"><dt>Order</dt><dd>${esc(line.order)}${line.title?' · '+esc(line.title):''}</dd>
+     <dt>PO-nummer</dt><dd>${esc(line.po||'—')}</dd><dt>Klantreferentie</dt><dd>${esc(line.customerReference||'—')}</dd></dl>`).join('')}
+    <table class="quote-items invoice-document-lines"><thead><tr><th scope="col">Omschrijving</th><th scope="col">Aantal / uren</th><th scope="col">Bedrag excl. btw</th></tr></thead><tbody>
+    ${invoice.lines.map(line=>`<tr><td><strong>${esc(line.subject)}</strong>
+     <small>Order ${esc(line.order)} · regel ${esc(line.sourceLine)} · geleverd ${esc(DateFields.show(line.deliveryDate))}</small>
+     <small>${formatMoney(line.unitPriceCents)} per ${esc(line.unit||'eenheid')} · btw ${esc(line.vat.rate)}%</small></td>
+     <td>${esc(line.quantity.toLocaleString('nl-NL'))} ${esc(line.unit)}</td><td>${formatMoney(line.amount)}</td></tr>`).join('')}
+    </tbody></table>
+    <dl class="invoice-totals"><dt>Totaal excl. btw</dt><dd>${formatMoney(invoice.subtotal)}</dd>
+    ${invoice.vat.map(v=>`<dt>Btw ${esc(v.rate)}%</dt><dd>${formatMoney(v.value)}</dd>`).join('')}
+    <dt>Totaal incl. btw</dt><dd><strong>${formatMoney(invoice.total)}</strong></dd></dl>
+   </div>
+   <footer class="quote-footer"><div>${esc(issuer.brand)}<br><strong>${esc(issuer.name)}</strong><br>${esc(issuer.street)}<br>
+    ${esc(issuer.postalCode)} ${esc(issuer.city)}<br>${esc(issuer.country)}</div>
+    <div>Administratie<br>${esc(issuer.email)}</div><div>IBAN ${esc(issuer.iban)}<br>BIC ${esc(issuer.bic)}</div>
+    <div>Btw ${esc(issuer.vatNumber)}<br>KvK ${esc(issuer.chamberNumber)}</div></footer>
+   </article><div class="actions"><button type="button" class="btn primary" data-work-invoice-print>Afdrukken / opslaan als pdf</button>
+    <button type="button" class="btn" data-work-invoices>Werkportaalfacturen</button>
+    <button type="button" class="btn" data-action="close">Sluiten</button></div>`);
+ }
+ async function showWorkInvoiceList(){
+  const invoices=await workInvoiceRequest();
+  showModal('Werkportaalfacturen',invoices.length?`<div class="table-scroll"><table class="al-table">
+   <thead><tr><th>Factuurnummer</th><th>Datum</th><th>Klant</th><th>Totaal</th></tr></thead>
+   <tbody>${invoices.map(invoice=>`<tr><td><button class="textlink" type="button" data-work-invoice-number="${esc(invoice.number)}">${esc(invoice.number)}</button></td>
+    <td>${esc(DateFields.show(invoice.date))}</td><td>${esc(invoice.customer)}</td><td>${formatMoney(Number(invoice.total))}</td></tr>`).join('')}</tbody></table></div>`:
+   '<p>Er zijn nog geen facturen definitief gemaakt in het Werkportaal.</p>');
+ }
  document.addEventListener('click',async event=>{
+  const documentAction=event.target.closest?.('[data-work-invoices],[data-work-invoice-number],[data-work-invoice-print]');
+  if(documentAction&&!clientMode){
+   try{
+    if(documentAction.hasAttribute('data-work-invoice-print'))window.print();
+    else if(documentAction.dataset.workInvoiceNumber)showIssuedInvoice(await workInvoiceRequest('?number='+encodeURIComponent(documentAction.dataset.workInvoiceNumber)));
+    else await showWorkInvoiceList();
+   }catch(error){toast(error.message);}
+   return;
+  }
   const edit=event.target.closest?.('[data-invoice-edit-access]');
   if(edit&&!clientMode){
    const row=accessRow(edit.dataset.invoiceEditAccess);
@@ -529,7 +593,7 @@ const InvoicePreparation=(()=>{
     return Directory.customer(Number(head.customerNumber),{invoice:true});
    },head=>CustomerVAT.resolve(head));
    if(stamp!==JSON.stringify(current()))throw Error('De orderregels of selectie zijn gewijzigd. Bereid de factuur opnieuw voor.');
-   if(button.isConnected){registration={proposal,current,stamp};preview(proposal);}
+   if(button.isConnected){registration={proposal,current,stamp,requestId:crypto.randomUUID()};preview(proposal);}
   }catch(error){toast(error.message);}
   finally{
    preparing=false;
@@ -540,6 +604,29 @@ const InvoicePreparation=(()=>{
 
  document.addEventListener('submit',async event=>{
   const form=event.target;
+  if(form.id==='work-invoice-finalize'&&!clientMode){
+   event.preventDefault();
+   const current=registration;
+   if(!current?.proposal?.rows.every(row=>row.accessBilling)||current.proposal.errors.length||preparing)return;
+   const button=form.querySelector('[type=submit]'),error=form.querySelector('[data-work-invoice-error]');
+   const values=new FormData(form),proposal=current.proposal;
+   preparing=true;button.disabled=true;error.hidden=true;
+   try{
+    if(current.stamp!==JSON.stringify(current.current()))throw Error('De invoer is intussen gewijzigd. Bereid de factuur opnieuw voor.');
+    const items=proposal.lines.map(({line,amount,tax},index)=>({
+     id:String(proposal.rows.find(row=>row.lines.some(item=>item.id===line.id)).accessPlanId),
+     amount,vatRate:tax.rate,deliveryDate:str(values.get('delivery-'+index))
+    }));
+    const invoice=await workInvoiceRequest('',{requestId:current.requestId,items,total:proposal.total});
+    for(const row of proposal.rows)selected.delete(row.key);
+    if(registration===current)registration=null;
+    showIssuedInvoice(invoice);
+    await CloudStorage.refreshAccessPlanning().catch(()=>{});
+    if(view==='Overzicht')render();
+   }catch(reason){error.textContent=reason.message;error.hidden=false;}
+   finally{preparing=false;button.disabled=false;}
+   return;
+  }
   if(form.id!=='portal-invoice-register'||clientMode)return;
   event.preventDefault();
   const {proposal,current,stamp}=registration||{};

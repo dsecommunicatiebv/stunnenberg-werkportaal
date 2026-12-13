@@ -9,6 +9,7 @@ import {createPlanningAccess} from './planning-access.mjs';
 import {createAccessInvoiceLookup} from './access-invoice-source.mjs';
 import {createAccessOrderEdits} from './access-order-edits.mjs';
 import {withCentralInvoiceBilling} from './customer-directory.mjs';
+import {createWorkInvoiceApi} from './work-invoices.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
 const json=(error,status)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json'}});
 const page=body=>new Response('<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Stunnenberg werkportaal</title><style>body{font:18px system-ui;margin:3rem auto;max-width:40rem;padding:1rem;background:#f6f6f3}a,button{display:inline-block;padding:1rem;background:#ffcc00;color:black;border:0;border-radius:8px;font:inherit}h1{font-size:2rem}</style><h1>Stunnenberg werkportaal</h1>'+body+'</html>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
@@ -54,6 +55,14 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
  const orderArchive=createOrderArchive(config);
  const invoiceLookup=createAccessInvoiceLookup(orderArchive);
  const orderEdits=createAccessOrderEdits(config,invoiceLookup.findOrder);
+ const workInvoices=createWorkInvoiceApi(config,{lookup:invoiceLookup,orderEdits,async loadCustomer(number,session){
+  const request=new Request(new URL('/api/directory/customer?number='+number,config.origin),{
+   headers:{'oai-authenticated-user-id':session.user.id,'oai-authenticated-user-email':session.user.email.toLowerCase()}
+  });
+  const response=await worker.fetch(request,config.workerEnv);
+  if(!response.ok)return null;
+  return (await withCentralInvoiceBilling(config,response,session.accessToken)).json();
+ }});
  const planningAccess=createPlanningAccess(config,fetch,async(task,token)=>{
   const result=await invoiceLookup(task,token);
   if(result.source){
@@ -81,6 +90,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
      const session=await auth.authenticate(request);cookies=session.setCookies;
      if(!session.user)result=url.pathname.startsWith('/api/')?json('Aanmelding vereist.',401):new Response(null,{status:303,headers:{Location:'/login?returnTo='+encodeURIComponent(url.pathname+url.search)}});
      else if(url.pathname==='/api/orders/archive/edits')result=await orderEdits.handle(request,session);
+     else if(url.pathname==='/api/work-invoices')result=await workInvoices(request,session);
      else if(url.pathname==='/api/purchase/supplier-access')result=await supplierAccess(request,session.user,session.accessToken);
      else if(url.pathname==='/account')result=page('<p>U bent aangemeld.</p><form action="/auth/logout" method="post"><button>Uitloggen</button></form><p><a href="/">Terug naar het portaal</a></p>');
      else{

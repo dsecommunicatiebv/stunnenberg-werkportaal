@@ -310,6 +310,17 @@
  .invoice-queue-line .al-row-actions {grid-column:2/-1}
 }
 @media(max-width:480px){.invoice-document-parties {grid-template-columns:minmax(0,1fr)}}
+@media print {
+ body:has([data-issued-invoice]){overflow:visible!important;background:#fff}
+ body:has([data-issued-invoice]) #app,
+ body:has([data-issued-invoice]) .drawer-head,
+ body:has([data-issued-invoice]) .drawer-body > :not([data-issued-invoice]){display:none!important}
+ body:has([data-issued-invoice]) .modal-backdrop,
+ body:has([data-issued-invoice]) .drawer {position:static;display:block;width:100%;height:auto;overflow:visible;background:#fff;box-shadow:none}
+ body:has([data-issued-invoice]) .drawer-body{padding:0}
+ [data-issued-invoice].quote-letter.document{min-height:0;border:none;box-shadow:none}
+ [data-issued-invoice] .quote-letter-content{padding:0}
+}
 
 .al-test-orders {border-bottom:1px solid #e4e5dd}
 .al-test-orders h3, .al-real-orders-title {margin:0; padding:10px 18px; font-size:.875rem}
