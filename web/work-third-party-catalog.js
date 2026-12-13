@@ -324,6 +324,49 @@ const WorkThirdPartyCatalog={
   [188, 139, 232, "Wens Autoservice & Carcle", 40, 6054],
   [221, 149, 303, "Wens Autoservice & Carcle", 40, 6054],
   [129, 8, 157, "Wihabo", 40, 5792],
-  [84, 8, 132, "XXL-Press", 40, 5953]
+  [84, 8, 132, "XXL-Press", 40, 5953],
+  [139, 95, 163, "Standis", 40, 6940],
+  [151, 107, 105, "Veldhuizen Grafisch Effec", 40, 2584]
  ]
 };
+
+
+// Purchasing preferences live on the existing company record. Access link IDs stay stable.
+const WorkThirdPartySuppliers=(()=>{
+ const categories=['Belettering','Drukwerk'];
+ const links=WorkThirdPartyCatalog.suppliers;
+ const linksByType=new Map(),linksByRelation=new Map();
+ for(const link of links){
+  const [,type,,,,number]=link;
+  if(!linksByType.has(type))linksByType.set(type,[]);
+  if(!linksByRelation.has(number))linksByRelation.set(number,[]);
+  linksByType.get(type).push(link);
+  linksByRelation.get(number).push(link);
+ }
+ const settings=(number,values={})=>{
+  const existing=linksByRelation.get(Number(number))||[];
+  return {
+   categories:values.purchaseCategories??(existing.length?['Belettering']:[]),
+   articleTypes:values.purchaseArticleTypes??[...new Set(existing.map(row=>row[1]))]
+  };
+ };
+ function options(type,category,records={}){
+  const rows=linksByType.get(Number(type))||[],result=[];
+  const companies=new Map(Object.values(records).filter(row=>row.kind==='company'&&!row.deleted).map(row=>[Number(row.customerNumber),row.values]));
+  const eligible=(number,values={})=>{
+   const purchase=settings(number,values);
+   return !values.inactive&&values.relationCreditorEnabled!==false&&purchase.categories.includes(category)&&purchase.articleTypes.includes(Number(type));
+  };
+  for(const row of rows){
+   const number=row[5],values=companies.get(number);
+   if(eligible(number,values))result.push(values?.name?[row[0],row[1],row[2],values.name,row[4],number]:row);
+  }
+  const known=new Set(rows.map(row=>row[5]));
+  const markup=WorkThirdPartyCatalog.types.find(row=>row[0]===Number(type))?.[3];
+  for(const [number,values] of companies){
+   if(!known.has(number)&&values.name&&eligible(number,values))result.push(['relation:'+number,Number(type),null,values.name,markup,number]);
+  }
+  return result.sort((a,b)=>a[3].localeCompare(b[3],'nl'));
+ }
+ return {categories,settings,options};
+})();

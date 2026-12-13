@@ -1,12 +1,13 @@
 const WorkThirdParty=(()=>{
  const type='werk-derden',branch='Werk derden',maxParts=40;
  const types=()=>WorkThirdPartyCatalog.types;
- const suppliers=id=>WorkThirdPartyCatalog.suppliers.filter(row=>String(row[1])===String(id));
+ const suppliers=(id,category)=>WorkThirdPartySuppliers.options(id,category,typeof db==='undefined'?{}:db.customerRecords);
  const getType=id=>types().find(row=>String(row[0])===String(id));
- const getSupplier=(typeId,id)=>suppliers(typeId).find(row=>String(row[0])===String(id));
+ const getSupplier=(typeId,category,id)=>suppliers(typeId,category).find(row=>String(row[0])===String(id))
+  ||WorkThirdPartyCatalog.suppliers.find(row=>String(row[1])===String(typeId)&&String(row[0])===String(id));
  const defaultMarkup=()=>typeof MasterData==='undefined'?40:MasterData.get('markup',40);
  const defaultRate=()=>typeof MasterData==='undefined'?95:MasterData.rate(2,95);
- const part=({prepressHours=0}={})=>({subject:'',typeId:'',supplierLinkId:'',memo:'',purchase:0,markup:defaultMarkup(),
+ const part=({prepressHours=0}={})=>({subject:'',typeId:'',supplierCategory:'Belettering',supplierLinkId:'',memo:'',purchase:0,markup:defaultMarkup(),
   extraPurchase:0,extraMarkup:defaultMarkup(),prepressHours,prepressRate:defaultRate()});
  const defaults=(r,{orderCosts=false}={})=>({version:1,workThirdParty:true,branch,subject:r.subject||'',description:r.description||'',parts:orderCosts?[]:[part()],orderCosts,reviewed:false,planningExtras:[]});
  function number(value,label){
@@ -41,8 +42,15 @@ const WorkThirdParty=(()=>{
  const numberField=(p,key,label)=>`<label><span class="label">${label}</span><input class="field" inputmode="decimal" maxlength="20" data-third-field="${key}" value="${escText(Calculation.decimalText(p[key]))}"></label>`;
  const textField=(key,label,value,limit)=>`<label><span class="label">${label}</span><input class="field" maxlength="${limit}" data-third-field="${key}" value="${escText(value)}"></label>`;
  function supplierOptions(p){
-  return '<option value="">Geen / handmatig</option>'+suppliers(p.typeId).map(([id,, ,name])=>
-   `<option value="${id}" ${String(id)===String(p.supplierLinkId)?'selected':''}>${escText(name)}</option>`).join('');
+  const options=suppliers(p.typeId,p.supplierCategory||'Belettering');
+  const selected=String(p.supplierLinkId||'');
+  let html='<option value="">Geen / handmatig</option>'+options.map(([id,,,name])=>
+   `<option value="${escText(id)}" ${String(id)===selected?'selected':''}>${escText(name)}</option>`).join('');
+  if(selected&&!options.some(row=>String(row[0])===selected)){
+   const existing=getSupplier(p.typeId,p.supplierCategory||'Belettering',selected);
+   html+=`<option value="${escText(selected)}" selected>${escText(p.supplierName||existing?.[3]||'Eerder gekozen leverancier')}</option>`;
+  }
+  return html;
  }
  function partHtml(p,i,{identify=false}={}){
   const counts=new Map();
@@ -59,6 +67,9 @@ const WorkThirdParty=(()=>{
    </div>
    <div data-third-price ${identify?'hidden':''}>
    <div class="form-grid">
+    <label><span class="label">Hoofdindeling leverancier</span><select class="field" data-third-field="supplierCategory">
+     ${WorkThirdPartySuppliers.categories.map(category=>`<option ${category===(p.supplierCategory||'Belettering')?'selected':''}>${category}</option>`).join('')}
+    </select></label>
     <label><span class="label">Leverancier uit lijst</span><select class="field" data-third-field="supplierLinkId">${supplierOptions(p)}</select></label>
     <div data-third-manual ${p.supplierLinkId?'hidden':''}>${textField('supplierManual','Leverancier handmatig',p.supplierManual,160)}</div>
    </div>
@@ -75,10 +86,12 @@ const WorkThirdParty=(()=>{
  }
  function read(form){
   const r=currentLine(form.dataset.requestId),previous=r?.calculation;
-  const parts=Array.from(form.querySelectorAll('[data-third-part]'),row=>{
+  const parts=Array.from(form.querySelectorAll('[data-third-part]'),(row,index)=>{
    const values=Object.fromEntries(Array.from(row.querySelectorAll('[data-third-field]'),field=>[field.dataset.thirdField,field.value.trim()]));
-   const supplier=getSupplier(values.typeId,values.supplierLinkId);
-   return {...values,supplierId:supplier?.[2]??null,supplierName:supplier?.[3]||values.supplierManual||'',supplierCustomerNumber:supplier?.[5]??null,
+   const supplier=getSupplier(values.typeId,values.supplierCategory,values.supplierLinkId);
+   const saved=previous?.parts?.[index];
+   const sameSupplier=values.supplierLinkId&&String(saved?.supplierLinkId)===values.supplierLinkId&&String(saved?.typeId)===values.typeId;
+   return {...values,supplierId:supplier?.[2]??(sameSupplier?saved.supplierId:null),supplierName:supplier?.[3]||(sameSupplier?saved.supplierName:'')||values.supplierManual||'',supplierCustomerNumber:supplier?.[5]??(sameSupplier?saved.supplierCustomerNumber:null),
     typeName:getType(values.typeId)?.[1]||''};
   });
   return {version:1,workThirdParty:true,branch,subject:form.elements.subject.value.trim(),description:form.elements.description.value.trim(),parts,reviewed:form.elements.reviewed.checked,
@@ -317,14 +330,20 @@ const WorkThirdParty=(()=>{
   const row=field.closest('[data-third-part]'),get=key=>row?.querySelector('[data-third-field="'+key+'"]');
   if(field.dataset.thirdField==='typeId'){
    const item=getType(field.value);
-   get('supplierLinkId').innerHTML=supplierOptions({typeId:field.value});
+   get('supplierLinkId').innerHTML=supplierOptions({typeId:field.value,supplierCategory:get('supplierCategory').value});
    get('supplierManual').value='';
    get('purchase').value=Calculation.decimalText(item?.[2]??0);
    get('markup').value=Calculation.decimalText(item?.[3]??defaultMarkup());
    row.querySelector('[data-third-unit]').textContent=item?.[4]||'';
   }
+  if(field.dataset.thirdField==='supplierCategory'){
+   const typeId=get('typeId').value,select=get('supplierLinkId'),current=select.value;
+   const supplierLinkId=suppliers(typeId,field.value).some(row=>String(row[0])===current)?current:'';
+   select.innerHTML=supplierOptions({typeId,supplierCategory:field.value,supplierLinkId});
+   if(current&&!supplierLinkId)get('markup').value=Calculation.decimalText(getType(typeId)?.[3]??defaultMarkup());
+  }
   if(field.dataset.thirdField==='supplierLinkId'){
-   const item=getSupplier(get('typeId').value,field.value);
+   const item=getSupplier(get('typeId').value,get('supplierCategory').value,field.value);
    get('markup').value=Calculation.decimalText(item?.[4]??getType(get('typeId').value)?.[3]??defaultMarkup());
   }
   if(row)row.querySelector('[data-third-manual]').hidden=!!get('supplierLinkId').value;

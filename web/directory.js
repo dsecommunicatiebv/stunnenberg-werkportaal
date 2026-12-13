@@ -59,6 +59,18 @@ const Directory=(()=>{
   summary.innerHTML=data?roleEntries(data.customer,roles).filter(([,numbers])=>numbers.length)
    .map(([label,numbers])=>`<div><dt>${label}</dt><dd>${numbers.map(esc).join(', ')}</dd></div>`).join(''):'';
   summary.hidden=!data;
+  const actions=f.querySelector('[data-directory-role-actions]');
+  if(actions){
+   actions.hidden=!data;
+   actions.innerHTML=data?`<button type="button" class="btn" data-directory-role-toggle="Debtor">Debiteur ${roles?.debtorNumbers?.length?'uit':'aan'}</button>
+    <button type="button" class="btn" data-directory-role-toggle="Creditor">Leverancier ${roles?.creditorNumber?'uit':'aan'}</button>`:'';
+  }
+  const purchase=f.querySelector('[data-directory-tab="purchase"]');
+  if(purchase){
+   purchase.hidden=!roles?.creditorNumber;
+   if(purchase.hidden&&purchase.getAttribute('aria-selected')==='true')switchTab(f,'company',{preserveChanges:true});
+   if(typeof CustomerRecords!=='undefined')CustomerRecords.renderPurchasePanel(f,data,!purchase.hidden);
+  }
  }
  function showCustomerList(f,input,list,customers,box,q){
   list.innerHTML=customers.map((c,index)=>{
@@ -160,15 +172,15 @@ const Directory=(()=>{
   input.focus();input.select();return;
  }if(b.dataset.directoryPick)await pick(b.closest('form'),Number(b.dataset.directoryPick));if(b.dataset.directoryColors){try{const data=await customer(Number(b.dataset.directoryColors));showModal('Klantkleuren',colorsHtml(data.colors),'Klantgebonden inkt/PMS, snijfolie en verf/RAL. Geen automatische materiaalkoppeling.');}catch(err){toast(err.message);}}if(b.dataset.directoryFulfilment)openFulfilment(b.dataset.directoryFulfilment);if(b.dataset.directoryLabel)printLabel(b.dataset.directoryLabel);});
  document.addEventListener('submit',e=>{if(e.target.id!=='fulfilment-form')return;e.preventDefault();if(clientMode)return;try{const f=e.target,data=new FormData(f),r=db.requests.find(r=>r.id===f.dataset.lineId);if(!r)throw Error('Regel niet gevonden.');storeExecution(r,data.get('executionMode'),data.get('addressId'),state.get(f)?.addresses||[]);save();render();Dossiers.open(r.dossierId);}catch(err){toast(err.message);}});
- const browserTabs=[['company','Bedrijfsgegevens'],['contacts','Contactpersonen'],['addresses','Adresgegevens'],['billing','Factuurgegevens'],['colors','Klantkleuren']];
+ const browserTabs=[['company','Bedrijfsgegevens'],['contacts','Contactpersonen'],['addresses','Adresgegevens'],['billing','Factuurgegevens'],['colors','Klantkleuren'],['purchase','Inkoop artikelen']];
  function kv(items){return '<div class="kv">'+items.map(([label,value])=>`<div><span>${label}</span><strong>${esc(value===undefined||value===null||value===''?'Niet aangeleverd':value)}</strong></div>`).join('')+'</div>';}
  function financeHtml(c,b=null){const primary=b||c;if(typeof BillingFinance!=='undefined')return BillingFinance.editor(c,b)+(typeof CustomerVAT!=='undefined'?CustomerVAT.field(c,b):'');return `<section class="invoice-finance"><h3>Registratie- en bankgegevens</h3>${kv([['KvK-nummer',primary.chamberNumber],['Btw-nummer',primary.vatNumber],['IBAN',primary.iban],['Bankrekening',primary.bankAccount]])}${typeof CustomerVAT!=='undefined'?CustomerVAT.field(c,b):''}</section>`;}
  function billingHtml(data,selectedId=''){const records=data.billing||[];if(records.length){const b=records.find(r=>r.id===selectedId)||records.find(r=>r.default)||records[0];return `<h3>Factuurgegevens</h3><label><span class="label">Factuuradres kiezen (${records.length})</span><select class="field" name="invoiceViewId" data-directory-invoice-view>${records.map(r=>`<option value="${esc(r.id)}" ${r.id===b.id?'selected':''}>${esc(r.name||r.id)}${r.city?' · '+esc(r.city):''}${r.default?' · Standaard':''}${r.blocked?' · Geblokkeerd':''}</option>`).join('')}</select></label>${financeHtml(data.customer,b)}${kv([['Factuuradres-ID',b.id],['Factuurnaam',b.name],['Contactpersoon',b.contact],['Factuuradres',b.street],['Postcode',b.postalCode],['Plaats',b.city],['Land',b.country],['E-mail factuur',String(b.invoiceEmail||'').trim()||b.mailAddress],['E-mail administratie',b.administrationEmail],['CC factuur',b.invoiceCc],['Telefoon factuur',b.invoicePhone],['Telefoon administratie',b.administrationPhone],['Betalingstermijn',b.paymentDays!==undefined&&b.paymentDays!==''?b.paymentDays+' dagen':''],['Betalingswijze (bronwaarde)',b.paymentMethod],['Debiteurnummer',b.debtorNumber],['Standaardfactuuradres',b.default?'Ja':'Nee'],['Geblokkeerd',b.blocked?'Ja':'Nee']])}<p class="subtext">Bron: aparte factuurgegevens. Registratie- en bankgegevens kun je hierboven aanpassen. Er wordt niets naar Access teruggeschreven.</p>`;}const c=data.customer,a=c.invoiceAddress||{},emails=data.contacts.filter(p=>p.invoiceContact&&p.email).map(p=>p.email);return `<h3>Factuurgegevens</h3><p class="note">Geen apart factuurrecord gekoppeld. Hieronder staan de beschikbare factuurvelden uit het klantrecord.</p>${financeHtml(c)}${kv([['Factuurnaam',c.name],['Factuuradres',a.street],['Postcode',a.postalCode],['Plaats',a.city],['Land',a.country],['Factuurmail via gemarkeerde contactpersonen',emails.join(', ')],['Betalingstermijn',c.paymentDays!==undefined&&c.paymentDays!==''?c.paymentDays+' dagen':'']])}`;}
  function renderBrowser(data,f){if(typeof CustomerRecords!=='undefined'){CustomerRecords.render(f,data);return;}const c=data.customer;f.querySelector('[data-directory-overview]').innerHTML=`<p class="subtext"><strong>${esc(c.name)} · ${c.number}</strong> — ${data.contacts.length} contactpersonen · ${data.addresses.length} adressen · ${data.colors.length} klantkleuren</p>`;f.querySelector('[data-directory-company]').innerHTML='<h3>Bedrijfsgegevens</h3>'+kv([['Relatienummer',c.number],['Bedrijfsnaam',c.name],['Bedrijfstelefoon',c.phone],['Mobiel',c.mobile],['Bedrijfs-e-mail',c.email]]);f.querySelector('[data-directory-addresses]').innerHTML='<h3>Adresgegevens</h3><p class="subtext">Locatie- en verzendadressen van deze klant. Kies bij een aanvraagregel bewust het juiste uitvoeringsadres.</p>'+ (data.addresses.map(a=>`<section class="box"><strong>${esc(a.name||c.name)}${a.default?' · Standaardadres':''}</strong>${kv([['Adresnummer',a.id],['Adres',a.street],['Postcode',a.postalCode],['Plaats',a.city],['Land',a.country],['Contactpersoon',a.contact],['Telefoon',a.phone],['Mobiel',a.mobile],['E-mail',a.email]])}</section>`).join('')||'<p>Geen extra adressen in deze export.</p>');f.querySelector('[data-directory-billing]').innerHTML=billingHtml(data);f.querySelector('[data-directory-colors]').innerHTML='<h3>Klantkleuren</h3><p class="subtext">Inkt/PMS, snijfolie en verf/RAL; meerdere soorten per kleurvermelding zijn mogelijk.</p>'+colorsHtml(data.colors);}
- function switchTab(f,key,{preserveChanges=false}={}){if(!preserveChanges&&typeof CustomerRecords!=='undefined'&&!CustomerRecords.allowLeave(f.querySelector('[data-directory-panel]:not([hidden])')||f))return;if(!browserTabs.some(([id])=>id===key))return;f.querySelectorAll('[data-directory-tab]').forEach(b=>{const selected=b.dataset.directoryTab===key;b.setAttribute('aria-selected',String(selected));b.tabIndex=selected?0:-1;b.classList.toggle('active',selected);});f.querySelectorAll('[data-directory-panel]').forEach(p=>p.hidden=p.dataset.directoryPanel!==key);}
+ function switchTab(f,key,{preserveChanges=false}={}){if(!preserveChanges&&typeof CustomerRecords!=='undefined'&&!CustomerRecords.allowLeave(f.querySelector('[data-directory-panel]:not([hidden])')||f))return false;if(!browserTabs.some(([id])=>id===key)||key==='purchase'&&f.querySelector('[data-directory-tab="purchase"]')?.hidden)return false;f.querySelectorAll('[data-directory-tab]').forEach(b=>{const selected=b.dataset.directoryTab===key;b.setAttribute('aria-selected',String(selected));b.tabIndex=selected?0:-1;b.classList.toggle('active',selected);});f.querySelectorAll('[data-directory-panel]').forEach(p=>p.hidden=p.dataset.directoryPanel!==key);return true;}
  function page({embedded=false}={}){
   if(clientMode)return '<div class="empty">Alleen beschikbaar in de interne omgeving.</div>';
-  const heading=`<section class="heading"><div><span class="eyebrow">Klantenbestand</span><h1>Klantgegevens</h1><p>De vertrouwde klantindeling, met gegevens per onderwerp.</p></div></section>`;
+  const heading=`<section class="heading"><div><h1>Relatiegegevens</h1><p>De vertrouwde klantindeling, met gegevens per onderwerp.</p></div></section>`;
   const customer=embedded?'<div data-directory-results aria-live="polite"></div><div data-directory-overview></div>':`
    <div class="directory-customer-row">
     <label><span class="label">Relatienummer</span><input class="field" name="customerNumber" readonly></label>
@@ -190,9 +202,10 @@ const Directory=(()=>{
     <div class="directory-results" data-directory-results aria-live="polite"></div>
     <button type="button" class="btn" data-directory-add-customer data-add-action>+ Relatie toevoegen</button>
    </div>
-   <dl class="directory-relation-roles" data-directory-roles aria-label="Rollen en nummers" hidden></dl>
+   <div class="directory-relation-header"><dl class="directory-relation-roles" data-directory-roles aria-label="Rollen en nummers" hidden></dl>
+   <div class="directory-role-actions" data-directory-role-actions hidden></div></div>
    <div data-directory-overview hidden></div>`;
-  return `${embedded?'':heading}<section class="box"><form id="customer-browser-form"${embedded?'':' class="directory-customer-page"'}>${customer}${embedded?'':'<div class="directory-tab-frame">'}<div class="tabs directory-tabs" role="tablist" aria-label="Klantgegevens per onderwerp">${browserTabs.map(([id,label],i)=>`<button class="${i===0?'active':''}" id="directory-tab-${id}" type="button" role="tab" data-directory-tab="${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" aria-controls="directory-panel-${id}">${label}${['contacts','addresses','billing'].includes(id)?` <span class="directory-tab-count" data-directory-count="${id}">0</span>`:''}</button>`).join('')}</div>${browserTabs.map(([id])=>`<section class="directory-tab-panel" role="tabpanel" id="directory-panel-${id}" aria-labelledby="directory-tab-${id}" data-directory-panel="${id}" tabindex="0" ${id==='company'?'':'hidden'}>${id==='contacts'?contactFields(true):`<div data-directory-${id}><p class="subtext">Selecteer een klant.</p></div>`}</section>`).join('')}${embedded?'':'</div>'}</form></section>`;
+  return `${embedded?'':heading}<section class="box"><form id="customer-browser-form"${embedded?'':' class="directory-customer-page"'}>${customer}${embedded?'':'<div class="directory-tab-frame">'}<div class="tabs directory-tabs" role="tablist" aria-label="Klantgegevens per onderwerp">${browserTabs.filter(([id])=>!embedded||id!=='purchase').map(([id,label],i)=>`<button class="${i===0?'active':''}" id="directory-tab-${id}" type="button" role="tab" data-directory-tab="${id}" ${id==='purchase'?'hidden':''} aria-selected="${i===0}" tabindex="${i===0?0:-1}" aria-controls="directory-panel-${id}">${label}${['contacts','addresses','billing'].includes(id)?` <span class="directory-tab-count" data-directory-count="${id}">0</span>`:''}</button>`).join('')}</div>${browserTabs.filter(([id])=>!embedded||id!=='purchase').map(([id])=>`<section class="directory-tab-panel" role="tabpanel" id="directory-panel-${id}" aria-labelledby="directory-tab-${id}" data-directory-panel="${id}" tabindex="0" ${id==='company'?'':'hidden'}>${id==='contacts'?contactFields(true):`<div data-directory-${id}><p class="subtext">Selecteer een klant.</p></div>`}</section>`).join('')}${embedded?'':'</div>'}</form></section>`;
  }
  let registration;
  function openRegistration(form,{name='',resume,existing}={}){
@@ -279,7 +292,21 @@ const Directory=(()=>{
   if(form&&!state.has(form)&&searchableCustomerQuery(form.querySelector('[data-directory-search]').value.trim(),true))search(form);
  });
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-directory-tab]');if(b&&!clientMode)switchTab(b.closest('form'),b.dataset.directoryTab);});
- document.addEventListener('keydown',e=>{const b=e.target.closest?.('[data-directory-tab]');if(!b||clientMode||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const i=browserTabs.findIndex(([id])=>id===b.dataset.directoryTab),j=e.key==='Home'?0:e.key==='End'?browserTabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+browserTabs.length)%browserTabs.length,f=b.closest('form');switchTab(f,browserTabs[j][0]);f.querySelector('[data-directory-tab="'+browserTabs[j][0]+'"]').focus();});
+ document.addEventListener('click',e=>{
+  const button=e.target.closest?.('[data-directory-role-toggle]');
+  if(!button?.dataset.directoryRoleToggle||clientMode||typeof CustomerRecords==='undefined')return;
+  const form=button.closest('#customer-browser-form'),role=button.dataset.directoryRoleToggle;
+  if(CustomerRecords.toggleRelationRole(form,role))form.querySelector('[data-directory-role-toggle="'+role+'"]')?.focus();
+ });
+ document.addEventListener('keydown',e=>{
+  const button=e.target.closest?.('[data-directory-tab]');
+  if(!button||clientMode||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  e.preventDefault();
+  const form=button.closest('form'),tabs=[...form.querySelectorAll('[data-directory-tab]:not([hidden])')];
+  const i=tabs.indexOf(button),last=tabs.length-1;
+  const next=tabs[e.key==='Home'?0:e.key==='End'?last:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];
+  if(switchTab(form,next.dataset.directoryTab))next.focus();
+ });
  function refreshVat(){
   const f=document.querySelector('#customer-browser-form'),loaded=f&&state.get(f);
   if(!loaded)return;
