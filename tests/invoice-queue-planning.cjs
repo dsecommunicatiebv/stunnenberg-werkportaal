@@ -39,7 +39,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   subject:'DTP Q4',hours:5,done:true,doneDate:'2026-12-13T21:40:00Z'};
  item.accessInvoiceSource={planId:123,archiveKey:item.accessArchiveKey,sourceLineId:1213,orderNumber:'721234',
   customerNumber:5555,client:'Voorbeeldklant',route:'Drukwerk',title:'Opmaak jaaruitgaven',subject:'DTP Q4',orderContact:'Voorbeeldcontact',
-  price:1920,quantity:1,customerReference:'Referentie van de klant',billingUnit:'DTP-opdracht',hourlyRateCents:9500,calculatedLayoutHours:28,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
+  price:1920,quantity:1,customerReference:'PO nr 9876543210 (Referentie van de klant)',billingUnit:'DTP-opdracht',hourlyRateCents:9500,calculatedLayoutHours:28,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
  let modal='';
  const events=new Map();
  const context=vm.createContext({
@@ -92,13 +92,23 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  assert.doesNotMatch(modal,/<h[234][^>]*>(Afzender|Conceptfactuur)</);
  assert.match(modal,/aria-label="Factuurvoorvertoning"/);
  assert.match(modal,/<strong>factuur:<\/strong>/);
- assert.match(modal,/PO-nummer: 9876543210<\/div>\s*<div>uw referentie: Referentie van de klant/);
+ assert.match(modal,/PO-nummer: 9876543210<\/div>\s*<div>uw referentie: \(Referentie van de klant\)/);
  assert.match(modal,/ordercontact: Voorbeeldcontact/);
  assert.match(modal,/<th scope="col">oplage<\/th>/);
  assert.match(modal,/<td>1<\/td>\s*<td>DTP Q4/);
  assert.match(modal,/factuurbedrag vóór/);
  assert.match(modal,/totaal incl. BTW €<\/dt><dd><strong>3.218,60/);
- assert.doesNotMatch(modal,/Gereedgemeld/);
+ assert.doesNotMatch(modal,/Gereedgemeld|unknown VATnr/);
+ invoice.preview({...proposal,address:{...address,vatNumber:'NL123456789B01'}});
+ assert.match(modal,/Uw BTWnummer: NL123456789B01/);
+ invoice.preview({...proposal,vat:[{rate:9,value:23940}]});
+ assert.match(modal,/unknown VATnr/);
+ const withReference=reference=>({...proposal,rows:[{...row,head:{...row.head,
+  accessInvoiceSource:{...row.head.accessInvoiceSource,customerReference:reference}}}]});
+ invoice.preview(withReference('PO-nummer: 9876543210'));
+ assert.doesNotMatch(modal,/uw referentie:/);
+ invoice.preview(withReference('PO nr 98765432100, afroep 2'));
+ assert.match(modal,/uw referentie: PO nr 98765432100, afroep 2/);
  assert.doesNotMatch(modal,/portal-invoice-register|712345|712346/);
  const edit={dataset:{invoiceEditAccess:row.key}};
  for(const listener of events.get('click'))await listener({target:{closest(selector){

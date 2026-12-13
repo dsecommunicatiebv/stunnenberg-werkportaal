@@ -277,6 +277,19 @@ const InvoicePreparation=(()=>{
   return {lines,subtotal,vat,total,complete,address:details.get(rows[0].id).address,payer:payer(rows[0]),rows,errors:[...errors]};
  }
 
+ function invoiceReference(reference,po){
+  const value=str(reference);
+  if(!po)return value;
+  if(value.toUpperCase()===po.toUpperCase())return '';
+  const number=po.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const label=`PO(?:[\\s-]*(?:nummer|nr\\.?))?\\s*[:#=]?\\s*${number}`;
+  const duplicate=new RegExp(`(^|[\\s,;·])(?:\\(\\s*${label}\\s*\\)|${label})(?=$|[\\s,;·]|[.](?:\\s|$))`,'gi');
+  const cleaned=value.replace(duplicate,'$1');
+  return cleaned===value?value:cleaned
+   .replace(/^\s*[,.;·:–—-]+\s*|\s*[,;·:–—-]+\s*$/g,'')
+   .replace(/([,;·])\s*[,;·]+(?=\s|$)/g,'$1').replace(/ {2,}/g,' ').trim();
+ }
+
  function invoiceDocument({address={},issuer={},date,number,customerNumber,orders,lines,subtotal,vat,total,complete=true,credit=false}){
   const money=new Intl.NumberFormat('nl-NL',{minimumFractionDigits:2,maximumFractionDigits:2});
   const amount=cents=>cents==null?'—':money.format(cents/100);
@@ -284,6 +297,8 @@ const InvoicePreparation=(()=>{
   const iban=issuer.iban||'NL62ABNA0565321846';
   const recipient=[address.name,address.contact,address.street,[address.postalCode,address.city].filter(Boolean).join('  '),address.country].filter(Boolean);
   const recipientEmail=address.invoiceEmail||address.mailAddress;
+  const vatNumber=filled(address.vatNumber);
+  const standardVatOnly=vat.length>0&&vat.every(entry=>Number(entry.rate)===21);
   const contacts=unique(orders.map(order=>str(order.contact)).filter(Boolean));
   const days=str(address.paymentDays);
   const due=new Date(date+'T00:00:00Z');
@@ -302,7 +317,7 @@ const InvoicePreparation=(()=>{
      ${contacts.length===1?`<div>ordercontact: ${esc(contacts[0])}</div>`:''}
     </div>
     ${orders.map(order=>{
-     const po=filled(order.po),reference=str(order.reference);
+     const po=filled(order.po),reference=invoiceReference(order.reference,po);
      return `<section class="invoice-order">
       <div class="invoice-order-intro">
        ${po?`<div>PO-nummer: ${esc(po)}</div>`:''}
@@ -326,7 +341,7 @@ const InvoicePreparation=(()=>{
      <div class="invoice-payment">
       ${credit?'':`<p>Wij danken u voor uw order. Wilt u zo vriendelijk zijn<br>het factuurbedrag ${hasTerms?`vóór ${esc(DateFields.show(due.toISOString().slice(0,10)))} `:''}over te maken op:</p>
        <p><strong>IBAN ${esc(iban)}${reference?' ovv '+reference:''}</strong></p>`}
-      <p>${address.vatNumber?'Uw BTWnummer: '+esc(address.vatNumber):'Uw BTWnummer is onbekend/unknown VATnr'}</p>
+      ${vatNumber?`<p>Uw BTWnummer: ${esc(vatNumber)}</p>`:standardVatOnly?'':'<p>Uw BTWnummer is onbekend/unknown VATnr</p>'}
      </div>
      <div class="invoice-totals">
       <dl><dt>${complete?'subtotaal excl. BTW €':'bekend subtotaal excl. BTW €'}</dt><dd>${amount(subtotal)}</dd>
