@@ -1,4 +1,4 @@
-const gatewayHash='c1f61cec4b0907e896285c30abe414e3bf8561f88e774dcb58da8f466e9d3d9a';
+const gatewayHash='97165dd6b953cc0b6cfe14e13704c63087fc681366b419566161204cf465edf9';
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}});
 
 export function createSupplierAccessHandler({env,fetcher=fetch,expectedHash=gatewayHash}:{
@@ -12,7 +12,7 @@ export function createSupplierAccessHandler({env,fetcher=fetch,expectedHash=gate
  }
  return async(request:Request)=>{
   if(request.method!=='POST')return json({error:'Verkeerde methode.'},405);
-  const gateway=request.headers.get('x-personnel-gateway')||'';
+  const gateway=request.headers.get('x-supplier-gateway')||'';
   if(!gateway||gateway.length>512)return json({error:'Geen toegang.'},403);
   const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(gateway)));
   const hash=Array.from(digest,n=>n.toString(16).padStart(2,'0')).join('');
@@ -28,7 +28,9 @@ export function createSupplierAccessHandler({env,fetcher=fetch,expectedHash=gate
   const authorization=request.headers.get('authorization')||'';
   if(!authorization.startsWith('Bearer '))return json({error:'Geen toegang.'},403);
   try{
-   const identity=await fetcher(new URL('/auth/v1/user',env('SUPABASE_URL')),{headers:{Authorization:authorization,apikey:env('SUPABASE_ANON_KEY')}});
+   const identity=await fetcher(new URL('/auth/v1/user',env('SUPABASE_URL')),{
+    headers:{Authorization:authorization,apikey:request.headers.get('apikey')||env('SUPABASE_ANON_KEY')},redirect:'error'
+   });
    if(!identity.ok)return json({error:'Geen toegang.'},403);
    const user=await identity.json();
    if(user.id!==siteUser||user.email?.toLowerCase()!==payload.actorEmail||!user.email_confirmed_at||!user.identities?.some((entry:{provider:string})=>entry.provider==='azure'))return json({error:'Geen toegang.'},403);
@@ -37,7 +39,7 @@ export function createSupplierAccessHandler({env,fetcher=fetch,expectedHash=gate
    const [company]=await response.json();
    if(company?.deleted||knownRelation!==true&&company?.data?.created!==true)return json({error:'Relatie niet gevonden.'},404);
    const values=company?.data?.values;
-   if(values?.relationCreditorEnabled===false||values?.relationCreditorEnabled!==true&&baseSupplier!==true)return json({error:'Geen actieve leverancier.'},403);
+   if(values?.relationCreditorEnabled===false||values?.relationCreditorEnabled!==true&&baseSupplier!==true)return json({error:'Geen actieve leverancier.'},404);
    const table='portal_supplier_access';
    if(action==='read'){
     const result=await db(table,{relation_number:'eq.'+number,select:'sealed,revision,key_version,source_additions',limit:'1'});

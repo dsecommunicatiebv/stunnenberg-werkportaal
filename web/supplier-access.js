@@ -40,6 +40,7 @@ const SupplierAccess=(()=>{
  function loadPublic(panel,result){
   const state=panels.get(panel);
   state.revision=result.revision;
+  state.loaded=true;
   renderSource(panel,result.source);
   for(const name of publicFields){
    const input=field(panel,name);
@@ -55,6 +56,9 @@ const SupplierAccess=(()=>{
   status(panel).textContent='Opgeslagen gegevens';
  }
  async function load(panel){
+  const state=panels.get(panel);
+  if(state.loading)return;
+  state.loading=true;
   error(panel,'');
   const reload=panel.querySelector('[data-supplier-access-reload]');
   reload.hidden=true;
@@ -70,7 +74,11 @@ const SupplierAccess=(()=>{
    if(panel.isConnected)loadPublic(panel,result);
   }catch(reason){
    if(panel.isConnected){error(panel,reason.message);status(panel).textContent='';reload.hidden=false;}
-  }
+  }finally{state.loading=false;}
+ }
+ function activate(form){
+  const panel=form.querySelector('[data-supplier-access]');
+  if(panel&&!panels.get(panel)?.loaded)load(panel);
  }
  function render(form,data){
   const area=form.querySelector('[data-directory-supplier-access]');
@@ -96,14 +104,14 @@ const SupplierAccess=(()=>{
      <button type="button" class="btn small" data-supplier-access-reveal hidden>Opgeslagen inloggegevens tonen</button>
     </div>
    </fieldset>
-   <details class="directory-supplier-source" hidden><summary>Geïmporteerde leveranciersgegevens</summary><div data-supplier-access-source></div></details>
+   <details class="directory-supplier-source" hidden><summary>Geïmporteerde leveranciersgegevens</summary><p class="subtext">Dit is het Excel-bronoverzicht. Wijzig de actieve bestelgegevens in de velden hierboven.</p><div data-supplier-access-source></div></details>
    <p class="note" data-supplier-access-error role="alert" hidden></p>
    <button type="button" class="btn small" data-supplier-access-reload hidden>Opnieuw laden</button>
    <span class="subtext" data-record-status role="status">Bestelgegevens laden…</span>
   </section>`;
   const panel=area.querySelector('[data-supplier-access]');
   panels.set(panel,{number:Number(data.customer.number),revision:0,busy:false,revealVersion:0});
-  load(panel);
+  if(!area.closest('[data-directory-panel]')?.hidden)activate(form);
  }
  async function handle(button){
   const panel=button.closest('[data-supplier-access]');
@@ -153,5 +161,5 @@ const SupplierAccess=(()=>{
   const button=e.target.closest?.('[data-supplier-access-save],[data-supplier-access-reveal],[data-supplier-access-reload]');
   if(button?.hasAttribute?.('data-supplier-access-save')||button?.hasAttribute?.('data-supplier-access-reveal')||button?.hasAttribute?.('data-supplier-access-reload'))handle(button);
  });
- return {render,hide};
+ return {render,hide,activate};
 })();

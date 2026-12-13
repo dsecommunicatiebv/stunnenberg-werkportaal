@@ -48,7 +48,7 @@ export function createSupplierAccess(config,data,fetcher=fetch){
   if(!accessToken||user?.email?.toLowerCase()!==owner)return json({error:'Geen toegang.'},403);
   if(request.method!=='POST')return json({error:'Verkeerde methode.'},405);
   if(request.headers.get('origin')!==config.origin||!request.headers.get('content-type')?.startsWith('application/json'))return json({error:'Niet toegestaan.'},403);
-  if(!key||!endpoint)return json({error:'Bestelgegevens zijn tijdelijk niet beschikbaar.'},503);
+  if(!key||!endpoint||!config.supplierAccessGatewayKey)return json({error:'Bestelgegevens zijn tijdelijk niet beschikbaar.'},503);
   let input;
   try{const body=await request.text();if(body.length>8000)return json({error:'Invoer te groot.'},413);input=JSON.parse(body);}catch{return json({error:'Ongeldige invoer.'},400);}
   const {action,number,revision,values}=input||{};
@@ -58,12 +58,16 @@ export function createSupplierAccess(config,data,fetcher=fetch){
   const base={number,knownRelation:!!known,baseSupplier:!!data.relationNumbers?.[number]?.[1]||Object.hasOwn(data.accessSupplierIndex||{},number),actorEmail:owner};
   async function storage(operation,fields){
    const response=await fetcher(endpoint,{
-    method:'POST',headers:{'Content-Type':'application/json','x-personnel-gateway':config.workerEnv.PERSONNEL_GATEWAY_KEY,apikey:config.publicKey,Authorization:'Bearer '+accessToken},
+    method:'POST',headers:{'Content-Type':'application/json','x-supplier-gateway':config.supplierAccessGatewayKey,apikey:config.publicKey,Authorization:'Bearer '+accessToken},
     body:JSON.stringify({action:operation,siteUser:user.id,payload:{...base,...fields}}),signal:AbortSignal.timeout(12000)
    });
    if(!response.ok){
     if(response.status===409)return {status:409,error:'De bestelgegevens zijn tussentijds gewijzigd. Open de relatie opnieuw.'};
-    if(response.status===403||response.status===404)return {status:404,error:'Deze relatie heeft geen actieve leveranciersrol.'};
+    if(response.status===404)return {status:404,error:'Deze relatie heeft geen actieve leveranciersrol.'};
+    if(response.status===401||response.status===403){
+     console.warn('Supplier access: storage authorization rejected',response.status);
+     return {status:503,error:'De verbinding met de leveranciersopslag is tijdelijk niet beschikbaar.'};
+    }
     throw Error('Storage unavailable');
    }
    return {status:200,...await response.json()};

@@ -33,7 +33,7 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
   }
  });
  const importKey=randomBytes(32);
- const config={origin,publicKey:'test-publishable',supplierAccessKey:randomBytes(32),supplierImportKey:importKey,
+ const config={origin,publicKey:'test-publishable',supplierAccessKey:randomBytes(32),supplierImportKey:importKey,supplierAccessGatewayKey:gateway,
   workerEnv:{PERSONNEL_GATEWAY_KEY:gateway,WORKSPACE_FUNCTION_URL:'https://database.example/functions/v1/workspace'}};
  const directory={customers:[{number:42},{number:43},{number:44,blocked:true}]};
  const access=createSupplierAccess(config,{directory,relationNumbers:{42:[0,100],44:[0,101]},accessSupplierIndex:{43:''}},(url,options)=>edge(new Request(url,options)));
@@ -46,10 +46,18 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
  assert.equal((await call('read',{number:44})).status,404);
  assert.equal((await edge(new Request('https://database.example/functions/v1/supplier-access',{method:'POST'}))).status,403);
  const badToken=await edge(new Request('https://database.example/functions/v1/supplier-access',{
-  method:'POST',headers:{'x-personnel-gateway':gateway,Authorization:'Bearer invalid'},
+  method:'POST',headers:{'x-supplier-gateway':gateway,Authorization:'Bearer invalid'},
   body:JSON.stringify({action:'read',siteUser:owner.id,payload:{number:42,actorEmail:owner.email,knownRelation:true,baseSupplier:true}})
  }));
  assert.equal(badToken.status,403);
+ const wrongGateway=createSupplierAccess({...config,supplierAccessGatewayKey:'different-key'},{
+  directory,relationNumbers:{42:[0,100]}
+ },(url,options)=>edge(new Request(url,options)));
+ const disconnected=await wrongGateway(new Request(origin+'/api/purchase/supplier-access',{
+  method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({number:42,action:'read'})
+ }),owner,'verified-owner-token');
+ assert.equal(disconnected.status,503);
+ assert.match((await disconnected.json()).error,/verbinding met de leveranciersopslag/);
  assert.equal((await (await call('read')).json()).revision,0);
 
  const iv=randomBytes(12);

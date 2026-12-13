@@ -68,7 +68,7 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .directory-role-controls button{white-space:normal;text-align:left}
 .directory-role-note[hidden]{display:none}
 @media(max-width:540px){.directory-role-inline{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:6px}}
-.directory-supplier-access{margin-top:12px}
+.directory-supplier-access{margin:0}
 .directory-supplier-access .actions{margin-top:8px}
 .directory-supplier-source{margin:8px 0}
 .directory-supplier-source dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 8px;margin:6px 0 12px}
