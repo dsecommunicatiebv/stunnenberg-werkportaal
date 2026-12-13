@@ -55,7 +55,69 @@ function orderProjectRoot(path){
 export function createWorker(assets={},options={}){
  const directory=options.directory||{customers:[],contacts:[],addresses:[],colors:[]};
  const customerQuickRoute=createCustomerQuickRoute({directory});
- async function directoryRoute(request,env){const u=new URL(request.url);if(!request.headers.get('oai-authenticated-user-id')||request.headers.get('oai-authenticated-user-email')?.toLowerCase()!==OWNER_EMAIL)return json({error:'Alleen de interne beheerder kan klantgegevens opvragen.'},403);if(request.method!=='GET')return json({error:'Alleen lezen is toegestaan.'},405);if(request.headers.get('origin')&&request.headers.get('origin')!==u.origin)return json({error:'Niet toegestaan.'},403);if(u.pathname==='/api/directory/search'){const q=(u.searchParams.get('q')||'').trim().toLowerCase();if(q.length<2||q.length>100)return json({customers:[]});const legacy=directory.customers.filter(c=>!c.blocked&&(`${c.number} ${c.name} ${c.searchName}`.toLowerCase().includes(q))).slice(0,30).map(c=>({number:c.number,name:c.name,city:c.city}));if(!env.WORKSPACE_FUNCTION_URL)return json({customers:legacy});const u2=new URL('/api/prospects/search',request.url);u2.search=u.search;const response=await prospectRoute(new Request(u2,{headers:request.headers}),env,directory);if(!response.ok)return legacy.length?json({customers:legacy}):response;const registered=await response.json();return json({customers:[...legacy,...registered.customers].slice(0,30)});}if(u.pathname==='/api/directory/customer'){const n=Number(u.searchParams.get('number'));if(!Number.isSafeInteger(n)||n<=0)return json({error:'Ongeldig klantnummer.'},400);const customer=directory.customers.find(c=>c.number===n);if(!customer&&n>=100001){const u2=new URL('/api/prospects/customer',request.url);u2.search=u.search;return prospectRoute(new Request(u2,{headers:request.headers}),env,directory);}if(!customer)return json({error:'Klant niet gevonden.'},404);return json({customer,contacts:directory.contacts.filter(c=>c.customerNumber===n),addresses:directory.addresses.filter(c=>c.customerNumber===n),colors:directory.colors.filter(c=>c.customerNumber===n),billing:(directory.billing||[]).filter(c=>c.customerNumber===n)});}return json({error:'Niet gevonden.'},404);}
+ const roleNumber=value=>{
+  const number=String(value??'').trim();
+  return /^\d+$/.test(number)&&/[1-9]/.test(number)?number:'';
+ };
+ const debtorsByCustomer=new Map();
+ for(const row of directory.billing||[]){
+  const number=roleNumber(row.debtorNumber);
+  if(row.blocked||!number)continue;
+  const debtors=debtorsByCustomer.get(row.customerNumber)||new Set();
+  debtors.add(number);
+  debtorsByCustomer.set(row.customerNumber,debtors);
+ }
+ function relationRoles(customer){
+  const [debtor,creditor]=options.relationNumbers?.[customer.number]||[];
+  const debtors=new Set([roleNumber(debtor),...(debtorsByCustomer.get(customer.number)||[])].filter(Boolean));
+  return {customerNumber:String(customer.number),debtorNumbers:[...debtors],creditorNumber:roleNumber(creditor)};
+ }
+ async function directoryRoute(request,env){
+  const u=new URL(request.url);
+  if(!request.headers.get('oai-authenticated-user-id')||request.headers.get('oai-authenticated-user-email')?.toLowerCase()!==OWNER_EMAIL)return json({error:'Alleen de interne beheerder kan klantgegevens opvragen.'},403);
+  if(request.method!=='GET')return json({error:'Alleen lezen is toegestaan.'},405);
+  if(request.headers.get('origin')&&request.headers.get('origin')!==u.origin)return json({error:'Niet toegestaan.'},403);
+  if(u.pathname==='/api/directory/search'){
+   const q=(u.searchParams.get('q')||'').trim().toLowerCase();
+   if(q.length<2||q.length>100)return json({customers:[]});
+   const includeRoles=u.searchParams.get('roles')==='1';
+   const numeric=includeRoles&&/^\d+$/.test(q);
+   const exact=[],other=[];
+   for(const c of directory.customers){
+    if(c.blocked)continue;
+    const roles=includeRoles?relationRoles(c):null;
+    const numbers=numeric?[roles.customerNumber,...roles.debtorNumbers,roles.creditorNumber]:[];
+    const matchNumber=numbers.some(number=>number.startsWith(q));
+    if(!matchNumber&&!`${c.number} ${c.name} ${c.searchName}`.toLowerCase().includes(q))continue;
+    const row={number:c.number,name:c.name,city:c.city};
+    if(roles)row.roles=roles;
+    (numbers.includes(q)?exact:other).push(row);
+   }
+   const legacy=[...exact,...other].slice(0,30);
+   if(!env.WORKSPACE_FUNCTION_URL||exact.length>=30)return json({customers:legacy});
+   const u2=new URL('/api/prospects/search',request.url);
+   u2.search=u.search;
+   const response=await prospectRoute(new Request(u2,{headers:request.headers}),env,directory);
+   if(!response.ok)return legacy.length?json({customers:legacy}):response;
+   const registered=(await response.json()).customers;
+   if(!numeric)return json({customers:[...legacy,...registered].slice(0,30)});
+   const registeredExact=registered.filter(c=>String(c.number)===q);
+   return json({customers:[...exact,...registeredExact,...other,...registered.filter(c=>String(c.number)!==q)].slice(0,30)});
+  }
+  if(u.pathname==='/api/directory/customer'){
+   const n=Number(u.searchParams.get('number'));
+   if(!Number.isSafeInteger(n)||n<=0)return json({error:'Ongeldig klantnummer.'},400);
+   const customer=directory.customers.find(c=>c.number===n);
+   if(!customer&&n>=100001){
+    const u2=new URL('/api/prospects/customer',request.url);
+    u2.search=u.search;
+    return prospectRoute(new Request(u2,{headers:request.headers}),env,directory);
+   }
+   if(!customer)return json({error:'Klant niet gevonden.'},404);
+   return json({customer,roles:relationRoles(customer),contacts:directory.contacts.filter(c=>c.customerNumber===n),addresses:directory.addresses.filter(c=>c.customerNumber===n),colors:directory.colors.filter(c=>c.customerNumber===n),billing:(directory.billing||[]).filter(c=>c.customerNumber===n)});
+  }
+  return json({error:'Niet gevonden.'},404);
+ }
  function supplierAccountRoute(request,u){
   if(!request.headers.get('oai-authenticated-user-id')||request.headers.get('oai-authenticated-user-email')?.toLowerCase()!==OWNER_EMAIL)
    return json({error:'Alleen de interne beheerder kan leveranciersgegevens opvragen.'},403);

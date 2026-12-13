@@ -35,6 +35,14 @@ export async function loadFiles(root,privateDir){
   if(!['customers','contacts','addresses','suppliers'].every(key=>Array.isArray(preview?.[key])))throw Error('Invalid private data structure: '+previewFile);
   data.accessPreview=preview;
  }
+ const relationNumbersContent=readCompressedSetting('ACCESS_RELATION_ROLES_GZIP');
+ if(relationNumbersContent!==undefined){
+  const numbers=JSON.parse(relationNumbersContent);
+  if(!numbers||Array.isArray(numbers)||typeof numbers!=='object'||Object.entries(numbers).some(([number,roles])=>
+   !/^[1-9]\d*$/.test(number)||!Array.isArray(roles)||roles.length!==2||roles.some(value=>!Number.isSafeInteger(value)||value<0)))
+   throw Error('Invalid relation numbers.');
+  data.relationNumbers=numbers;
+ }
  for(const [key,file] of [['supplierAccounts','purchase-supplier-accounts.json'],['purchaseOrderEmails','purchase-order-emails.json']]){
   try{
    const path=await realpath(join(privateRoot,file));
