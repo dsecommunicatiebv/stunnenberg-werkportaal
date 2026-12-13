@@ -56,7 +56,7 @@ const Directory=(()=>{
   const purchase=f.querySelector('[data-directory-tab="purchase"]');
   if(!purchase)return;
   const roles=data&&typeof CustomerRecords!=='undefined'?CustomerRecords.relationRoles(data.roles,data.customer):data?.roles;
-  purchase.hidden=!roles?.creditorNumber;
+  purchase.hidden=!(roles?.supplier||roles?.creditorNumber);
   if(purchase.hidden&&purchase.getAttribute('aria-selected')==='true')switchTab(f,'company',{preserveChanges:true});
   if(typeof CustomerRecords!=='undefined')CustomerRecords.renderPurchasePanel(f,data,!purchase.hidden);
  }

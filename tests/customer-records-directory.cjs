@@ -115,5 +115,7 @@ assert.equal(db.customerRecords[key].values.purchaseCustomArticles.length,1);
 
 
 assert.ok(boxes.contacts.innerHTML.includes('data-record-editor'));await D.prefill(form,2);assert.ok(boxes.company.innerHTML.includes('Klant 2'));assert.ok(boxes.contacts.innerHTML.includes('Contact 2'));assert.equal(field.customerNumber.value,2);assert.match(boxes.company.innerHTML,/Debiteur aan/);assert.match(boxes.company.innerHTML,/Leverancier aan/);
+assert.equal(C.relationRoles({supplier:true},{}).supplier,true);
+assert.equal(C.relationRoles({supplier:true},{relationCreditorEnabled:false}).supplier,false);
 form.id='dossier-header-form';boxes.contacts.innerHTML='';await D.prefill(form,1);assert.equal(field.contactId.value,'c1');assert.equal(field.contactName.value,'Contact 1');assert.equal(D.enrich({},form).client,'Nieuwe klantnaam');
 console.log('PASS: actual Directory selections with editable contact panels, repeated customer selection, updated company lookup and ordinary dossier contact prefill.');})().catch(e=>{console.error(e);process.exitCode=1});

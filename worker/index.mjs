@@ -70,7 +70,10 @@ export function createWorker(assets={},options={}){
  function relationRoles(customer){
   const [debtor,creditor]=options.relationNumbers?.[customer.number]||[];
   const debtors=new Set([roleNumber(debtor),...(debtorsByCustomer.get(customer.number)||[])].filter(Boolean));
-  return {customerNumber:String(customer.number),debtorNumbers:[...debtors],creditorNumber:roleNumber(creditor)};
+  const supplierIndex=options.accessSupplierIndex||{};
+  const creditorNumber=roleNumber(creditor)||roleNumber(supplierIndex[customer.number]);
+  return {customerNumber:String(customer.number),debtorNumbers:[...debtors],creditorNumber,
+   ...(Object.hasOwn(supplierIndex,customer.number)?{supplier:true}:{})};
  }
  async function directoryRoute(request,env){
   const u=new URL(request.url);

@@ -7,14 +7,14 @@ const CustomerRecords=(()=>{
   const imported={Debtor:roles.debtorNumbers?.[0]||'',Creditor:roles.creditorNumber||''};
   return roleDefinitions.map(([kind,label,numberLabel])=>{
    const number=values[roleKey(kind,'Number')]??imported[kind];
-   return {kind,label,numberLabel,number,enabled:values[roleKey(kind,'Enabled')]??!!number};
+   return {kind,label,numberLabel,number,enabled:values[roleKey(kind,'Enabled')]??(!!number||kind==='Creditor'&&roles.supplier===true)};
   });
  }
  function relationRoles(roles,values){
   const [debtor,creditor]=roleValues(roles,values);
   return {...roles,
    debtorNumbers:debtor.enabled?[...new Set([debtor.number,...(roles?.debtorNumbers||[]).slice(1)].filter(Boolean))]:[],
-   creditorNumber:creditor.enabled?creditor.number:''
+   creditorNumber:creditor.enabled?creditor.number:'',supplier:creditor.enabled
   };
  }
  const roleActionText=(label,enabled)=>label+(enabled?' uit':' aan');
@@ -40,12 +40,12 @@ const CustomerRecords=(()=>{
    }).join('')}
   </div></fieldset>`;
  }
- function readRelationRoleFields(container,{registration=false}={}){
+ function readRelationRoleFields(container,{registration=false,importedSupplier=false}={}){
   const attribute=registration?'name':'data-record-field',values={};
   for(const [kind,,numberLabel] of roleDefinitions){
    const enabled=container.querySelector(`[${attribute}="${roleKey(kind,'Enabled')}"]`)?.checked===true;
    const number=container.querySelector(`[${attribute}="${roleKey(kind,'Number')}"]`)?.value.trim()||'';
-   if((enabled||number)&&(!/^\d{1,30}$/.test(number)||!/[1-9]/.test(number)))throw Error('Vul een geldig '+numberLabel.toLowerCase()+' in.');
+   if((number||enabled&&(kind!=='Creditor'||!importedSupplier))&&(!/^\d{1,30}$/.test(number)||!/[1-9]/.test(number)))throw Error('Vul een geldig '+numberLabel.toLowerCase()+' in.');
    values[roleKey(kind,'Enabled')]=enabled;
    values[roleKey(kind,'Number')]=number;
   }
@@ -223,7 +223,7 @@ const CustomerRecords=(()=>{
  function allowLeave(form){const dirty=[...(form?.querySelectorAll?.('[data-record-editor][data-dirty="yes"]')||[])];if(!dirty.length)return true;if(typeof window==='undefined'||!window.confirm?.('Er zijn niet-opgeslagen wijzigingen. Wil je deze laten vervallen en verdergaan?'))return false;for(const panel of dirty){for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.checked=input.defaultChecked;else input.value=input.defaultValue;syncRoleNumber(input);syncPurchaseRemove(input);}for(const row of panel.querySelectorAll('[data-purchase-draft]'))row.remove();panel.dataset.dirty='no';const status=panel.querySelector('[data-record-status]');if(status)status.textContent='Wijzigingen vervallen';}return true;}
  function savePanel(panel,key){if(typeof clientMode!=='undefined'&&clientMode||panel.isConnected===false)return;const context=panels.get(key);if(!context)return;const {n,kind,id,created,data}=context,values={},error=panel.querySelector('[data-record-error]');try{for(const [name,label,type] of schemas[kind]){const el=panel.querySelector('[data-record-field="'+name+'"]');let value=type==='check'?el.checked:String(el.value||'').trim();if(type==='required'&&!value)throw Error('Vul '+label+' in.');if(type==='email'&&value&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw Error('Controleer '+label+'.');if(type==='number'){if(!/^\d+$/.test(value)||Number(value)>365)throw Error('Vul een betalingstermijn van 0 t/m 365 dagen in.');value=Number(value);}if(['percent','amount'].includes(type)){value=Number(value.replace(',','.'));if(!Number.isFinite(value)||value<0||type==='percent'&&value>100)throw Error('Controleer '+label+'.');}values[name]=value;}
  if(kind==='company'){
-  Object.assign(values,readRelationRoleFields(panel));
+  Object.assign(values,readRelationRoleFields(panel,{importedSupplier:data.roles?.supplier===true}));
   const form=panel.closest('#customer-browser-form');
   const supplierEditor=form?.querySelector('[data-supplier-access]');
   if(!values.relationCreditorEnabled&&supplierEditor?.dataset.dirty==='yes'&&!allowLeave(form.querySelector('[data-directory-supplier-access]')))return;
@@ -336,7 +336,7 @@ const CustomerRecords=(()=>{
  }
  function savePurchase(panel,form){
   const data=forms.get(form);
-  if(!data||!relationRoles(data.roles,apply(data).customer).creditorNumber)return;
+  if(!data||!relationRoles(data.roles,apply(data).customer).supplier)return;
   const n=Number(data.customer.number),key=scope(n,'company'),previous=database().customerRecords?.[key];
   const purchaseCategories=[...panel.querySelectorAll('[data-purchase-category]:checked')].map(input=>input.value);
   const selected=[...panel.querySelectorAll('[data-purchase-type]:checked')];
@@ -367,7 +367,8 @@ const CustomerRecords=(()=>{
   toggle.checked=!toggle.checked;
   syncRoleNumber(toggle);
   updateDirty(toggle);
-  if(toggle.checked&&!input.value.trim()){input.focus();return;}
+  const importedSupplier=kind==='Creditor'&&panels.get(panel.dataset.recordEditor)?.data.roles?.supplier===true;
+  if(toggle.checked&&!input.value.trim()&&!importedSupplier){input.focus();return;}
   if(dirty){panel.querySelector('[data-record-save]').focus();return;}
   savePanel(panel,panel.dataset.recordEditor);
  }

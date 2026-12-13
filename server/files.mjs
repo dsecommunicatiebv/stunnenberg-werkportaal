@@ -43,6 +43,13 @@ export async function loadFiles(root,privateDir){
    throw Error('Invalid relation numbers.');
   data.relationNumbers=numbers;
  }
+ if(process.env.ACCESS_SUPPLIER_DIRECTORY_INDEX){
+  const suppliers=JSON.parse(process.env.ACCESS_SUPPLIER_DIRECTORY_INDEX);
+  if(!suppliers||Array.isArray(suppliers)||typeof suppliers!=='object'||Object.entries(suppliers).some(([number,creditor])=>
+   !/^[1-9]\d*$/.test(number)||typeof creditor!=='string'||!/^\d*$/.test(creditor)))
+   throw Error('Invalid supplier directory index.');
+  data.accessSupplierIndex=suppliers;
+ }
  for(const [key,file] of [['supplierAccounts','purchase-supplier-accounts.json'],['purchaseOrderEmails','purchase-order-emails.json']]){
   try{
    const path=await realpath(join(privateRoot,file));

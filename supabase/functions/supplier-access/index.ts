@@ -40,15 +40,15 @@ export function createSupplierAccessHandler({env,fetcher=fetch,expectedHash=gate
    if(values?.relationCreditorEnabled===false||values?.relationCreditorEnabled!==true&&baseSupplier!==true)return json({error:'Geen actieve leverancier.'},403);
    const table='portal_supplier_access';
    if(action==='read'){
-    const result=await db(table,{relation_number:'eq.'+number,select:'sealed,revision',limit:'1'});
+    const result=await db(table,{relation_number:'eq.'+number,select:'sealed,revision,key_version',limit:'1'});
     if(!result.ok)return json({error:'Opslag niet beschikbaar.'},503);
     const [row]=await result.json();
     return json(row||{sealed:'',revision:0});
    }
    if(!Number.isSafeInteger(revision)||revision<0||typeof sealed!=='string'||!/^[A-Za-z0-9_-]{38,7000}$/.test(sealed))return json({error:'Ongeldige opslag.'},422);
    const next=revision+1;
-   const result=revision===0?await db(table,{},'POST',{relation_number:number,sealed,revision:next}):
-    await db(table,{relation_number:'eq.'+number,revision:'eq.'+revision},'PATCH',{sealed,revision:next,updated_at:new Date().toISOString()});
+   const result=revision===0?await db(table,{},'POST',{relation_number:number,sealed,revision:next,key_version:'primary'}):
+    await db(table,{relation_number:'eq.'+number,revision:'eq.'+revision},'PATCH',{sealed,revision:next,key_version:'primary',updated_at:new Date().toISOString()});
    if(result.status===409)return json({error:'Versie gewijzigd.'},409);
    if(!result.ok)return json({error:'Opslag niet beschikbaar.'},503);
    const rows=await result.json();

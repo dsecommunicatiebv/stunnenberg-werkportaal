@@ -70,6 +70,9 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 @media(max-width:540px){.directory-role-inline{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:6px}}
 .directory-supplier-access{margin-top:12px}
 .directory-supplier-access .actions{margin-top:8px}
+.directory-supplier-source{margin:8px 0}
+.directory-supplier-source dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 8px;margin:6px 0 12px}
+.directory-supplier-source dd{margin:0;overflow-wrap:anywhere}
 .directory-supplier-access [data-record-status]:empty{display:none}
 .directory-role-note{margin:4px 0 0}
 .directory-tabs [hidden],.directory-purchase-articles [hidden]{display:none}

@@ -1,7 +1,7 @@
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 
 const owner='arnoud@stunnenberg.nl';
-const empty={orderEmail:'',accountNumber:'',webshop:'',login:'',password:''};
+const empty={orderEmail:'',accountNumber:'',webshop:'',login:'',password:'',contact:'',phone:'',source:[]};
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
 
 function encrypt(key,number,values){
@@ -24,8 +24,8 @@ function decrypt(key,number,sealed){
 function clean(input){
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Controleer de bestelgegevens.');
  const fields={};
- for(const [name,limit] of Object.entries({orderEmail:254,accountNumber:120,webshop:1000,login:254,password:500})){
-  if((name==='login'||name==='password')&&!Object.hasOwn(input,name))continue;
+ for(const [name,limit] of Object.entries({orderEmail:254,accountNumber:120,webshop:1000,login:254,password:500,contact:254,phone:120})){
+  if(!Object.hasOwn(input,name)&&['login','password','contact','phone'].includes(name))continue;
   if(typeof input[name]!=='string'||input[name].length>limit)throw Error('Controleer de bestelgegevens.');
   fields[name]=name==='password'?input[name]:input[name].trim();
  }
@@ -55,7 +55,7 @@ export function createSupplierAccess(config,data,fetcher=fetch){
   if(!['read','reveal','save'].includes(action)||!Number.isSafeInteger(number)||number<1)return json({error:'Ongeldige relatie.'},400);
   const known=customers.get(number);
   if(known?.blocked||!known&&number<100001)return json({error:'Leverancier niet gevonden.'},404);
-  const base={number,knownRelation:!!known,baseSupplier:!!data.relationNumbers?.[number]?.[1],actorEmail:owner};
+  const base={number,knownRelation:!!known,baseSupplier:!!data.relationNumbers?.[number]?.[1]||Object.hasOwn(data.accessSupplierIndex||{},number),actorEmail:owner};
   async function storage(operation,fields){
    const response=await fetcher(endpoint,{
     method:'POST',headers:{'Content-Type':'application/json','x-personnel-gateway':config.workerEnv.PERSONNEL_GATEWAY_KEY,apikey:config.publicKey,Authorization:'Bearer '+accessToken},
@@ -71,7 +71,12 @@ export function createSupplierAccess(config,data,fetcher=fetch){
   try{
    const stored=await storage('read');
    if(stored.status!==200)return json({error:stored.error},stored.status);
-   const record=decrypt(key,number,stored.sealed);
+   const storedKey=stored.key_version==='access-import'?config.supplierImportKey:key;
+   if(stored.sealed&&!storedKey)throw Error('Missing supplier import key');
+   const record={...empty,...decrypt(storedKey,number,stored.sealed)};
+   const publicData=({login,password,orderEmail,accountNumber,webshop,contact,phone,source})=>({
+    orderEmail,accountNumber,webshop,contact,phone,source,hasLogin:!!login,hasPassword:!!password
+   });
    if(action==='save'){
     if(revision!==stored.revision)return json({error:'De bestelgegevens zijn tussentijds gewijzigd. Open de relatie opnieuw.'},409);
     let normalized;
@@ -79,10 +84,10 @@ export function createSupplierAccess(config,data,fetcher=fetch){
     const next={...record,...normalized};
     const updated=await storage('write',{revision,sealed:encrypt(key,number,next)});
     if(updated.status!==200)return json({error:updated.error},updated.status);
-    return json({revision:updated.revision,hasLogin:!!next.login,hasPassword:!!next.password,orderEmail:next.orderEmail,accountNumber:next.accountNumber,webshop:next.webshop});
+    return json({revision:updated.revision,...publicData(next)});
    }
    if(action==='reveal')return json({revision:stored.revision,login:record.login,password:record.password});
-   return json({revision:stored.revision,hasLogin:!!record.login,hasPassword:!!record.password,orderEmail:record.orderEmail,accountNumber:record.accountNumber,webshop:record.webshop});
+   return json({revision:stored.revision,...publicData(record)});
   }catch{return json({error:'Bestelgegevens zijn tijdelijk niet beschikbaar.'},503);}
  };
 }

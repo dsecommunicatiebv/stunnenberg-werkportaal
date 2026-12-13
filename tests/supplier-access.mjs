@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash,randomBytes} from 'node:crypto';
+import {createHash,createCipheriv,randomBytes} from 'node:crypto';
 import {createSupplierAccess} from '../server/supplier-access.mjs';
 import {createSupplierAccessHandler} from '../supabase/functions/supplier-access/index.ts';
 
@@ -32,16 +32,17 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
    return Response.json([record]);
   }
  });
- const config={origin,publicKey:'test-publishable',supplierAccessKey:randomBytes(32),
+ const importKey=randomBytes(32);
+ const config={origin,publicKey:'test-publishable',supplierAccessKey:randomBytes(32),supplierImportKey:importKey,
   workerEnv:{PERSONNEL_GATEWAY_KEY:gateway,WORKSPACE_FUNCTION_URL:'https://database.example/functions/v1/workspace'}};
  const directory={customers:[{number:42},{number:43},{number:44,blocked:true}]};
- const access=createSupplierAccess(config,{directory,relationNumbers:{42:[0,100],44:[0,101]}},(url,options)=>edge(new Request(url,options)));
+ const access=createSupplierAccess(config,{directory,relationNumbers:{42:[0,100],44:[0,101]},accessSupplierIndex:{43:''}},(url,options)=>edge(new Request(url,options)));
  const call=(action,body={},user=owner,requestOrigin=origin)=>access(new Request(origin+'/api/purchase/supplier-access',{
   method:'POST',headers:{origin:requestOrigin,'Content-Type':'application/json'},body:JSON.stringify({number:42,action,...body})
  }),user,'verified-owner-token');
  assert.equal((await call('read',{}, {id:'other',email:'other@example.com'})).status,403);
  assert.equal((await call('read',{},owner,'https://other.example')).status,403);
- assert.equal((await call('read',{number:43})).status,404);
+ assert.equal((await call('read',{number:43})).status,200);
  assert.equal((await call('read',{number:44})).status,404);
  assert.equal((await edge(new Request('https://database.example/functions/v1/supplier-access',{method:'POST'}))).status,403);
  const badToken=await edge(new Request('https://database.example/functions/v1/supplier-access',{
@@ -50,6 +51,26 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
  }));
  assert.equal(badToken.status,403);
  assert.equal((await (await call('read')).json()).revision,0);
+
+ const iv=randomBytes(12);
+ const imported=createCipheriv('aes-256-gcm',importKey,iv,{authTagLength:16});
+ imported.setAAD(Buffer.from('supplier-access:43'));
+ const content=Buffer.concat([imported.update(JSON.stringify({
+  orderEmail:'import@example.com',password:'import password',contact:'Contact uit Access',
+  source:[{supplierId:5,categories:['Belettering']}],unknownSecret:'internal'
+ })),imported.final()]);
+ rows.set(43,{revision:1,key_version:'access-import',sealed:Buffer.concat([iv,imported.getAuthTag(),content]).toString('base64url')});
+ const importedRead=await (await call('read',{number:43})).json();
+ assert.equal(importedRead.contact,'Contact uit Access');
+ assert.equal(importedRead.source[0].supplierId,5);
+ assert.equal(importedRead.hasPassword,true);
+ assert.equal('unknownSecret' in importedRead,false);
+ assert.equal('password' in importedRead,false);
+ assert.equal((await (await call('reveal',{number:43})).json()).password,'import password');
+ const importedSave=await call('save',{number:43,revision:1,values:{orderEmail:'saved@example.com',accountNumber:'',webshop:''}});
+ assert.equal(importedSave.status,200);
+ assert.equal(rows.get(43).key_version,'primary');
+ assert.equal((await (await call('reveal',{number:43})).json()).password,'import password');
 
  const values={orderEmail:'orders@example.com',accountNumber:'00047',webshop:'example.com',login:'portal-user',password:' secret password '};
  const result=await (await call('save',{revision:0,values})).json();

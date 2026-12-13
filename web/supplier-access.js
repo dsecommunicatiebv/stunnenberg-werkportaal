@@ -1,7 +1,6 @@
 const SupplierAccess=(()=>{
- const fields=['orderEmail','accountNumber','webshop','login','password'];
- const publicFields=fields.slice(0,3);
- const secretFields=fields.slice(3);
+ const publicFields=['orderEmail','accountNumber','webshop','contact','phone'];
+ const secretFields=['login','password'];
  const panels=new WeakMap();
  const field=(panel,name)=>panel.querySelector('[data-supplier-access-field="'+name+'"]');
  const status=panel=>panel.querySelector('[data-record-status]');
@@ -25,9 +24,23 @@ const SupplierAccess=(()=>{
   field(panel,'password').type='password';
   panel.querySelector('[data-supplier-access-reveal]').textContent='Opgeslagen inloggegevens tonen';
  }
+ function renderSource(panel,sources){
+  const area=panel.querySelector('[data-supplier-access-source]');
+  if(!area)return;
+  area.parentElement.hidden=!sources?.length;
+  area.innerHTML=(sources||[]).map(row=>{
+   const details=[
+    ['Contactpersoon',row.contact],['Telefoon',row.phone],['Bestel-e-mailadres',row.orderEmail],['Website',row.webshop],
+    ['Productgroepen',row.productGroups?.join(' · ')],['Rubrieken',row.categories?.join(' · ')],
+    ['Opslagen uit Access',row.markups?.map(value=>value+'%').join(' · ')],['Memo',row.memo]
+   ].filter(([,value])=>value);
+   return `<div><strong>${esc(row.name)} · ${esc(row.supplierId)}</strong><dl>${details.map(([label,value])=>`<dt>${label}</dt><dd>${esc(value)}</dd>`).join('')}</dl></div>`;
+  }).join('');
+ }
  function loadPublic(panel,result){
   const state=panels.get(panel);
   state.revision=result.revision;
+  renderSource(panel,result.source);
   for(const name of publicFields){
    const input=field(panel,name);
    input.value=result[name]||'';
@@ -62,7 +75,7 @@ const SupplierAccess=(()=>{
  function render(form,data){
   const area=form.querySelector('[data-directory-supplier-access]');
   if(!area)return;
-  const supplier=CustomerRecords.relationRoles(data.roles,data.customer).creditorNumber;
+  const supplier=CustomerRecords.relationRoles(data.roles,data.customer).supplier;
   const existing=area.querySelector('[data-supplier-access]');
   if(!supplier){area.replaceChildren();return;}
   if(existing&&panels.get(existing)?.number===Number(data.customer.number))return;
@@ -73,6 +86,8 @@ const SupplierAccess=(()=>{
      <label><span class="label">Bestel-e-mailadres</span><input class="field" data-supplier-access-field="orderEmail" type="email" maxlength="254"></label>
      <label><span class="label">Klantnummer bij leverancier</span><input class="field" data-supplier-access-field="accountNumber" maxlength="120"></label>
      <label><span class="label">Webshop</span><input class="field" data-supplier-access-field="webshop" inputmode="url" maxlength="1000"></label>
+     <label><span class="label">Contactpersoon leverancier</span><input class="field" data-supplier-access-field="contact" maxlength="254"></label>
+     <label><span class="label">Telefoon leverancier</span><input class="field" data-supplier-access-field="phone" type="tel" maxlength="120"></label>
      <label><span class="label">Login bij leverancier</span><input class="field" data-supplier-access-field="login" maxlength="254" autocomplete="off"></label>
      <label><span class="label">Wachtwoord bij leverancier</span><input class="field" data-supplier-access-field="password" maxlength="500" type="password" autocomplete="new-password"></label>
     </div>
@@ -81,6 +96,7 @@ const SupplierAccess=(()=>{
      <button type="button" class="btn small" data-supplier-access-reveal hidden>Opgeslagen inloggegevens tonen</button>
     </div>
    </fieldset>
+   <details class="directory-supplier-source" hidden><summary>Geïmporteerde leveranciersgegevens</summary><div data-supplier-access-source></div></details>
    <p class="note" data-supplier-access-error role="alert" hidden></p>
    <button type="button" class="btn small" data-supplier-access-reload hidden>Opnieuw laden</button>
    <span class="subtext" data-record-status role="status">Bestelgegevens laden…</span>
