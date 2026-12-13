@@ -17,15 +17,23 @@ const CustomerRecords=(()=>{
    creditorNumber:creditor.enabled?creditor.number:''
   };
  }
+ const roleActionText=(label,enabled)=>label+(enabled?' uit':' aan');
  function relationRoleFields(roles,values,{registration=false}={}){
   const attribute=registration?'name':'data-record-field';
+  const extraDebtors=(roles?.debtorNumbers||[]).slice(1);
   return `<fieldset class="directory-role-editor"><legend>Relatierollen</legend><div class="directory-role-fields">
-   ${roleValues(roles,values).map(({kind,label,numberLabel,number,enabled})=>`<div data-relation-role>
-    <label class="calc-check"><input type="checkbox" ${attribute}="${roleKey(kind,'Enabled')}" data-relation-role-toggle ${enabled?'checked':''}> ${label}</label>
-    <label data-relation-role-number ${enabled?'':'hidden'}><span class="label">${numberLabel}</span>
-     <input class="field" ${attribute}="${roleKey(kind,'Number')}" value="${esc(number)}" inputmode="numeric" maxlength="30">
-    </label>
-   </div>`).join('')}
+   ${registration?'':`<div class="directory-role-number"><span class="label">Relatienummer</span><strong>${esc(values.number)}</strong></div>`}
+   ${roleValues(roles,values).map(({kind,label,numberLabel,number,enabled})=>{
+    const actionLabel=kind==='Creditor'?'Leverancier':label;
+    const otherNumbers=extraDebtors.filter(item=>item!==number);
+    const toggle=`<input type="checkbox" ${attribute}="${roleKey(kind,'Enabled')}" data-relation-role-toggle ${enabled?'checked':''} ${registration?'':'hidden'}>`;
+    return `<div data-relation-role>
+     ${registration?`<label class="calc-check">${toggle} ${label}</label>`:`${toggle}<button type="button" class="btn small" data-role-action="${kind}" data-role-action-label="${actionLabel}">${roleActionText(actionLabel,enabled)}</button>`}
+     <div data-relation-role-number ${enabled?'':'hidden'}><label><span class="label">${numberLabel}</span>
+      <input class="field" ${attribute}="${roleKey(kind,'Number')}" value="${esc(number)}" inputmode="numeric" maxlength="30">
+     </label>${!registration&&kind==='Debtor'&&extraDebtors.length?`<p class="subtext directory-role-note" ${otherNumbers.length?'':'hidden'}>Overige debiteurnummers: <span data-extra-debtors>${otherNumbers.map(esc).join(', ')}</span></p>`:''}</div>
+    </div>`;
+   }).join('')}
   </div></fieldset>`;
  }
  function readRelationRoleFields(container,{registration=false}={}){
@@ -40,7 +48,11 @@ const CustomerRecords=(()=>{
   return values;
  }
  function syncRoleNumber(toggle){
-  if(toggle.matches?.('[data-relation-role-toggle]'))toggle.closest('[data-relation-role]').querySelector('[data-relation-role-number]').hidden=!toggle.checked;
+  if(!toggle.matches?.('[data-relation-role-toggle]'))return;
+  const role=toggle.closest('[data-relation-role]');
+  role.querySelector('[data-relation-role-number]').hidden=!toggle.checked;
+  const button=role.querySelector('[data-role-action]');
+  if(button?.dataset?.roleActionLabel)button.textContent=roleActionText(button.dataset.roleActionLabel,toggle.checked);
  }
  const companyContact=[['phone','Bedrijfstelefoon'],['email','Bedrijfs-e-mail','email']];
  const companyMail=[['ccEmail','CC-mail','email'],['ccEmailByDefault','Standaard in CC bij klantmails','check']];
@@ -211,7 +223,16 @@ const CustomerRecords=(()=>{
   db.billingFinance??={};
   db.billingFinance['customer:'+n+':invoice:'+(id||'default')]={...finance,customerNumber:n,invoiceId:id,updatedAt:new Date().toISOString()};
  }
- let ok=false;try{ok=save()!==false;}catch{}if(!ok){if(before===null)delete db.customerRecords;else db.customerRecords=before;if(beforeFinance===null)delete db.billingFinance;else db.billingFinance=beforeFinance;throw Error('Opslaan is niet gelukt. Je invoer blijft hier staan.');}panel.dataset.dirty='no';for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.defaultChecked=input.checked;else input.defaultValue=input.value;}error.hidden=true;panel.querySelector('[data-record-status]').textContent='Opgeslagen';const refreshed=apply(data),form=panel.closest('#customer-browser-form');if(form){forms.set(form,refreshed);updateCounts(form,refreshed);if(kind==='company'&&typeof Directory!=='undefined')Directory.refreshRelationRoles(form,refreshed);}panels.set(key,{...context,data:refreshed,created:false});if(kind==='addresses'){
+ let ok=false;try{ok=save()!==false;}catch{}if(!ok){if(before===null)delete db.customerRecords;else db.customerRecords=before;if(beforeFinance===null)delete db.billingFinance;else db.billingFinance=beforeFinance;throw Error('Opslaan is niet gelukt. Je invoer blijft hier staan.');}panel.dataset.dirty='no';for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.defaultChecked=input.checked;else input.defaultValue=input.value;}error.hidden=true;panel.querySelector('[data-record-status]').textContent='Opgeslagen';const refreshed=apply(data),form=panel.closest('#customer-browser-form');if(form){forms.set(form,refreshed);updateCounts(form,refreshed);if(kind==='company'&&typeof Directory!=='undefined')Directory.refreshPurchaseTab(form,refreshed);}panels.set(key,{...context,data:refreshed,created:false});
+ if(kind==='company'){
+  const extra=panel.querySelector('[data-extra-debtors]');
+  if(extra){
+   const numbers=(data.roles?.debtorNumbers||[]).slice(1).filter(number=>number!==values.relationDebtorNumber);
+   extra.textContent=numbers.join(', ');
+   extra.parentElement.hidden=!numbers.length;
+  }
+ }
+ if(kind==='addresses'){
   const picker=panel.querySelector('[data-record-select="addresses"]');
   const selected=picker?.selectedOptions?.[0];
   if(selected)selected.textContent=[values.name,values.street,values.city].filter(Boolean).join(' · ');
@@ -323,26 +344,23 @@ const CustomerRecords=(()=>{
   panel.querySelector('[data-record-status]').textContent='Opgeslagen';
   forms.set(form,apply(data));
  }
- function toggleRelationRole(form,kind){
-  const area=form.querySelector('[data-directory-company]');
-  const panel=area?.querySelector('[data-record-editor]');
-  if(!panel||!roleDefinitions.some(([role])=>role===kind))return false;
-  if(area.closest('[data-directory-panel]')?.hidden&&!Directory.switchTab(form,'company'))return false;
+ function toggleRelationRole(panel,kind){
+  if(!panel||!roleDefinitions.some(([role])=>role===kind))return;
   const toggle=panel.querySelector('[data-record-field="'+roleKey(kind,'Enabled')+'"]');
   const input=panel.querySelector('[data-record-field="'+roleKey(kind,'Number')+'"]');
   const dirty=panel.dataset.dirty==='yes';
   toggle.checked=!toggle.checked;
   syncRoleNumber(toggle);
   updateDirty(toggle);
-  if(toggle.checked&&!input.value.trim()){input.focus();return false;}
-  if(dirty){panel.querySelector('[data-record-save]').focus();return false;}
+  if(toggle.checked&&!input.value.trim()){input.focus();return;}
+  if(dirty){panel.querySelector('[data-record-save]').focus();return;}
   savePanel(panel,panel.dataset.recordEditor);
-  return panel.dataset.dirty==='no';
  }
  document.addEventListener('click',e=>{
   if(typeof clientMode!=='undefined'&&clientMode)return;
-  const button=e.target.closest?.('[data-purchase-save],[data-purchase-add],[data-purchase-remove]');
-  if(button?.hasAttribute?.('data-purchase-save'))savePurchase(button.closest('[data-record-editor]'),button.closest('#customer-browser-form'));
+  const button=e.target.closest?.('[data-role-action],[data-purchase-save],[data-purchase-add],[data-purchase-remove]');
+  if(button?.dataset?.roleAction)toggleRelationRole(button.closest('[data-record-editor]'),button.dataset.roleAction);
+  else if(button?.hasAttribute?.('data-purchase-save'))savePurchase(button.closest('[data-record-editor]'),button.closest('#customer-browser-form'));
   else if(button?.hasAttribute?.('data-purchase-add'))addPurchaseArticle(button.closest('[data-record-editor]'));
   else if(button?.hasAttribute?.('data-purchase-remove')){
    const input=button.closest('[data-purchase-article]').querySelector('[data-purchase-type]');
@@ -478,5 +496,5 @@ const CustomerRecords=(()=>{
   const exact=c=>[String(c.number),...(c.roles?.debtorNumbers||[]),c.roles?.creditorNumber].includes(query);
   return numeric?visible.sort((a,b)=>Number(exact(b))-Number(exact(a))):visible;
  }
- return {search,apply,render,editor,allowLeave,poRequired,mailCc,updateCounts,inactive,relationRoles,relationRoleFields,readRelationRoleFields,renderPurchasePanel,toggleRelationRole};
+ return {search,apply,render,editor,allowLeave,poRequired,mailCc,updateCounts,inactive,relationRoles,relationRoleFields,readRelationRoleFields,renderPurchasePanel};
 })();

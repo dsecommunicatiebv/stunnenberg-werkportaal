@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-(async()=>{const events={},db={requests:[],customerRecords:{'1:company:default':{customerNumber:1,kind:'company',id:'',values:{name:'Nieuwe klantnaam',searchName:'Oude zoeknaam'}}}},boxes=Object.fromEntries(['results','overview','company','contacts','addresses','billing','colors','roles','role-actions','purchase'].map(k=>[k,{innerHTML:'',textContent:''}])),field={client:{value:''},customerNumber:{value:''},contactId:{value:'',innerHTML:''},contactName:{value:''},contactPhone:{value:''},contactMobile:{value:''},contactEmail:{value:''}};const purchaseTab={hidden:true,getAttribute:()=>null};
+(async()=>{const events={},db={requests:[],customerRecords:{'1:company:default':{customerNumber:1,kind:'company',id:'',values:{name:'Nieuwe klantnaam',searchName:'Oude zoeknaam'}}}},boxes=Object.fromEntries(['results','overview','company','contacts','addresses','billing','colors','purchase'].map(k=>[k,{innerHTML:'',textContent:''}])),field={client:{value:''},customerNumber:{value:''},contactId:{value:'',innerHTML:''},contactName:{value:''},contactPhone:{value:''},contactMobile:{value:''},contactEmail:{value:''}};const purchaseTab={hidden:true,getAttribute:()=>null};
 boxes.purchase.querySelector=()=>null;
 const form={id:'customer-browser-form',dataset:{},querySelectorAll:()=>[],querySelector:s=>{if(s==='[data-directory-tab="purchase"]')return purchaseTab;if(s==='[name=contactId]'&&boxes.contacts.innerHTML.includes('data-record-editor'))return null;const match=s.match(/name=([^\]]+)/);if(match)return field[match[1]];if(s==='[data-directory-panel="contacts"]')return boxes.contacts;for(const key of Object.keys(boxes))if(s==='[data-directory-'+key+']')return boxes[key];return null;}};
 const ctx=vm.createContext({Date,Intl,structuredClone,db,clientMode:false,save:()=>true,toast(){},esc:s=>String(s??''),document:{addEventListener:(n,f)=>(events[n]??=[]).push(f)},window:{addEventListener(){}},fetch:async url=>{const n=Number(url.split('number=')[1]);return {ok:true,json:async()=>({customer:{number:n,name:'Klant '+n},roles:n===1?{customerNumber:'1',debtorNumbers:['402','03051'],creditorNumber:'204780'}:undefined,contacts:[{id:'c1',customerNumber:n,name:'Contact '+n,default:true}],addresses:[],colors:[],billing:[]})};}});for(const file of ['work-third-party-catalog.js','customer-records.js','directory.js'])vm.runInContext(fs.readFileSync('web/'+file,'utf8'),ctx);const D=vm.runInContext('Directory',ctx);await D.prefill(form,1);assert.ok(boxes.company.innerHTML.includes('Nieuwe klantnaam'));
@@ -7,12 +7,14 @@ assert.doesNotMatch(boxes.company.innerHTML,/data-record-field="searchName"|Zoek
 const C=vm.runInContext('CustomerRecords',ctx);
 assert.equal(C.search([],'Oude zoeknaam')[0].number,1);
 assert.equal(C.search([],'Nieuwe klantnaam')[0].number,1);
-assert.equal(boxes.roles.hidden,false);
-assert.match(boxes.roles.innerHTML,/<dt>Relatienummer<\/dt><dd>1<\/dd>/);
-assert.match(boxes.roles.innerHTML,/<dt>Debiteur<\/dt><dd>402, 03051<\/dd>/);
-assert.match(boxes.roles.innerHTML,/<dt>Crediteur<\/dt><dd>204780<\/dd>/);
-assert.match(boxes['role-actions'].innerHTML,/Debiteur uit/);
-assert.match(boxes['role-actions'].innerHTML,/Leverancier uit/);
+assert.match(boxes.company.innerHTML,/<legend>Relatierollen<\/legend>/);
+assert.match(boxes.company.innerHTML,/<span class="label">Relatienummer<\/span><strong>1<\/strong>/);
+assert.match(boxes.company.innerHTML,/data-record-field="relationDebtorNumber" value="402"/);
+assert.match(boxes.company.innerHTML,/data-extra-debtors>03051/);
+assert.match(boxes.company.innerHTML,/data-record-field="relationCreditorNumber" value="204780"/);
+assert.match(boxes.company.innerHTML,/Debiteur uit/);
+assert.match(boxes.company.innerHTML,/Leverancier uit/);
+assert.doesNotMatch(D.page(),/data-directory-role-actions|data-directory-roles/);
 assert.equal(purchaseTab.hidden,false);
 assert.match(boxes.purchase.innerHTML,/data-purchase-category value="Belettering"/);
 assert.match(boxes.purchase.innerHTML,/data-purchase-category value="Drukwerk"/);
@@ -54,9 +56,7 @@ assert.equal(status.textContent,'Opgeslagen');
 const stored=db.customerRecords[key].values;
 assert.equal(stored.relationCreditorNumber,'204780');
 assert.equal(stored.relationCreditorEnabled,false);
-assert.match(boxes.roles.innerHTML,/<dt>Debiteur<\/dt><dd>00045, 03051<\/dd>/);
-assert.doesNotMatch(boxes.roles.innerHTML,/Crediteur/);
-assert.match(boxes['role-actions'].innerHTML,/Leverancier aan/);
+assert.equal(C.relationRoles({debtorNumbers:['402','03051']},stored).debtorNumbers.join(', '),'00045, 03051');
 assert.equal(purchaseTab.hidden,true);
 const oldHit={number:1,name:'Nieuwe klantnaam',roles:{debtorNumbers:['402','03051'],creditorNumber:'204780'}};
 assert.equal(C.search([oldHit],'204780',{includeRoles:true}).length,0);
@@ -65,8 +65,23 @@ assert.equal(C.search([],'00045',{includeRoles:true})[0].number,1);
 
 fields.relationCreditorEnabled.checked=true;
 saveCompany();
-assert.match(boxes.roles.innerHTML,/<dt>Crediteur<\/dt><dd>204780<\/dd>/);
+assert.equal(purchaseTab.hidden,false);
 assert.equal(C.search([],'204780',{includeRoles:true})[0].number,1);
+const supplierAction={dataset:{roleAction:'Creditor',roleActionLabel:'Leverancier'},closest:()=>panel};
+const creditorToggle=fields.relationCreditorEnabled;
+Object.assign(creditorToggle,{type:'checkbox',defaultChecked:true,
+ matches:s=>s==='input'||s==='[data-relation-role-toggle]',
+ closest:s=>s==='[data-record-editor]'?panel:{querySelector:selector=>selector==='[data-role-action]'?supplierAction:roleNumberLabel}
+});
+const clickSupplierRole=()=>events.click.find(listener=>listener.toString().includes('[data-role-action],[data-purchase-save]'))({target:{closest:()=>supplierAction}});
+clickSupplierRole();
+assert.equal(supplierAction.textContent,'Leverancier aan');
+assert.equal(purchaseTab.hidden,true);
+assert.equal(db.customerRecords[key].values.relationCreditorNumber,'204780');
+clickSupplierRole();
+assert.equal(supplierAction.textContent,'Leverancier uit');
+assert.equal(purchaseTab.hidden,false);
+
 const checkedCategory={value:'Drukwerk',checked:true};
 const checkedArticle={value:'13',checked:true};
 const purchaseStatus={},purchaseError={};
@@ -99,6 +114,6 @@ assert.ok(!db.customerRecords[key].values.purchaseArticleTypes.includes(customId
 assert.equal(db.customerRecords[key].values.purchaseCustomArticles.length,1);
 
 
-assert.ok(boxes.contacts.innerHTML.includes('data-record-editor'));await D.prefill(form,2);assert.ok(boxes.company.innerHTML.includes('Klant 2'));assert.ok(boxes.contacts.innerHTML.includes('Contact 2'));assert.equal(field.customerNumber.value,2);assert.doesNotMatch(boxes.roles.innerHTML,/Debiteur|Crediteur/);
+assert.ok(boxes.contacts.innerHTML.includes('data-record-editor'));await D.prefill(form,2);assert.ok(boxes.company.innerHTML.includes('Klant 2'));assert.ok(boxes.contacts.innerHTML.includes('Contact 2'));assert.equal(field.customerNumber.value,2);assert.match(boxes.company.innerHTML,/Debiteur aan/);assert.match(boxes.company.innerHTML,/Leverancier aan/);
 form.id='dossier-header-form';boxes.contacts.innerHTML='';await D.prefill(form,1);assert.equal(field.contactId.value,'c1');assert.equal(field.contactName.value,'Contact 1');assert.equal(D.enrich({},form).client,'Nieuwe klantnaam');
 console.log('PASS: actual Directory selections with editable contact panels, repeated customer selection, updated company lookup and ordinary dossier contact prefill.');})().catch(e=>{console.error(e);process.exitCode=1});
