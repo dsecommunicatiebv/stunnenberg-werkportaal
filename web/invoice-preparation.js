@@ -613,11 +613,16 @@ const InvoicePreparation=(()=>{
    preparing=true;button.disabled=true;error.hidden=true;
    try{
     if(current.stamp!==JSON.stringify(current.current()))throw Error('De invoer is intussen gewijzigd. Bereid de factuur opnieuw voor.');
-    const items=proposal.lines.map(({line,amount,tax},index)=>({
-     id:String(proposal.rows.find(row=>row.lines.some(item=>item.id===line.id)).accessPlanId),
-     amount,vatRate:tax.rate,deliveryDate:str(values.get('delivery-'+index))
-    }));
-    const invoice=await workInvoiceRequest('',{requestId:current.requestId,items,total:proposal.total});
+    const items=proposal.lines.map(({line,amount,tax,quantity},index)=>{
+     const row=proposal.rows.find(entry=>entry.lines.some(item=>item.id===line.id));
+     return {id:String(row.accessPlanId),subject:line.subject,quantity,amount,vatRate:tax.rate,
+      po:row.head.po,customerReference:row.head.accessInvoiceSource.customerReference,
+      deliveryDate:str(values.get('delivery-'+index))};
+    });
+    const address=Object.fromEntries(['name','contact','street','postalCode','city','country','paymentDays','vatNumber']
+     .map(field=>[field,proposal.address[field]]));
+    address.invoiceEmail=proposal.address.invoiceEmail||proposal.address.mailAddress;
+    const invoice=await workInvoiceRequest('',{requestId:current.requestId,items,address,total:proposal.total});
     for(const row of proposal.rows)selected.delete(row.key);
     if(registration===current)registration=null;
     showIssuedInvoice(invoice);

@@ -52,7 +52,11 @@ function invoiceLine(candidate,source,input,vat){
  if(!Number.isFinite(quantity)||quantity<=0||!Number.isSafeInteger(amount)||amount<=0||!subject){
   stop('Vul eerst de omschrijving, hoeveelheid en verkoopprijs in.');
  }
- if(input.amount!==amount||input.vatRate!==vat.rate)stop('Het bedrag of de btw is gewijzigd. Open een nieuw factuurconcept.',409);
+ if(input.amount!==amount||input.vatRate!==vat.rate||input.quantity!==quantity||
+    str(input.subject)!==subject||str(input.po)!==str(source.po)||
+    str(input.customerReference)!==str(source.customerReference)){
+  stop('De orderregel, PO, klantreferentie of het bedrag is gewijzigd. Open een nieuw factuurconcept.',409);
+ }
  return {subject,quantity,unit:hourly?'uur':source.billingUnit==='DTP-opdracht'?'opdracht':'',
   unitPriceCents:hourly?cents:Math.round(amount/quantity),amount,vat,
   order:source.orderNumber,sourceLine:source.sourceLineId,title:source.title,po:source.po,
@@ -136,6 +140,9 @@ export function createWorkInvoiceApi(config,{lookup,orderEdits,loadCustomer},fet
    const address=Object.fromEntries(['name','contact','street','postalCode','city','country','paymentDays','vatNumber']
     .map(field=>[field,str(recipient[field])]));
    address.invoiceEmail=str(recipient.invoiceEmail||recipient.mailAddress);
+   if(Object.keys(address).some(field=>str(payload.address?.[field])!==address[field])){
+    stop('De factuurgegevens zijn gewijzigd. Open een nieuw factuurconcept.',409);
+   }
    return json(await rpc('portal_issue_access_invoice',token,{
     p_request:payload.requestId,p_customer:customerNumber,p_items:items,p_document:{issuer,address,lines,subtotal,vat,total}
    }));
