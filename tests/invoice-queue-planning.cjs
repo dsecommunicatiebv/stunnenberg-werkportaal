@@ -38,7 +38,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   accessArchiveKey:'access:102:drij:4567',client:'Voorbeeldklant',customerNumber:5555,dept:'Studio',route:'Drukwerk',
   subject:'DTP Q4',hours:5,done:true,doneDate:'2026-12-13T21:40:00Z'};
  item.accessInvoiceSource={planId:123,archiveKey:item.accessArchiveKey,sourceLineId:1213,orderNumber:'721234',
-  customerNumber:5555,client:'Voorbeeldklant',route:'Drukwerk',title:'Opmaak jaaruitgaven',subject:'DTP Q4',
+  customerNumber:5555,client:'Voorbeeldklant',route:'Drukwerk',title:'Opmaak jaaruitgaven',subject:'DTP Q4',orderContact:'Voorbeeldcontact',
   price:1920,quantity:1,customerReference:'Referentie van de klant',billingUnit:'DTP-opdracht',hourlyRateCents:9500,calculatedLayoutHours:28,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
  let modal='';
  const events=new Map();
@@ -47,7 +47,6 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   document:{addEventListener(type,fn){events.set(type,[...(events.get(type)||[]),fn]);}},localStorage:{getItem(){return null;}},
   DateFields:{show:value=>value||''},esc:value=>String(value??''),showModal(_,html){modal=html;},render(){},closeModal(){},toast(){},
   FormData:class{constructor(form){this.values=form.values;}get(name){return this.values[name];}},
-  QuoteLetter:{documentFooter(){return '<footer class="quote-footer">Stunnenberg</footer>'; }},
   Calculation:{tariffs:[[1,'Opmaak',97.5,'STUDIO']]},
   CloudStorage:{async saveAccessPlanning(task){Object.assign(item,task);}}
  });
@@ -72,7 +71,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  assert.match(modal,/name="hourlyRate"[^>]*value="97,50"/);
  assert.match(modal,/Standaard opmaaktarief/);
  item.accessInvoiceSource.hourlyRateCents=9500;
- const address={id:'701',name:'Voorbeeldklant',street:'Straat 1',postalCode:'1234 AB',city:'Plaats',country:'Nederland',invoiceEmail:'factuur@example.test'};
+ const address={id:'701',name:'Voorbeeldklant',street:'Straat 1',postalCode:'1234 AB',city:'Plaats',country:'Nederland',invoiceEmail:'factuur@example.test',paymentDays:'14'};
  const proposal=await invoice.prepare([row],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
  assert.equal(proposal.errors.length,0);
  assert.equal(proposal.subtotal,266000);
@@ -92,12 +91,13 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  invoice.preview(proposal);
  assert.doesNotMatch(modal,/<h[234][^>]*>(Afzender|Conceptfactuur)</);
  assert.match(modal,/aria-label="Factuurvoorvertoning"/);
- assert.match(modal,/<dt>PO-nummer<\/dt><dd>9876543210/);
- assert.match(modal,/Klantreferentie<\/dt><dd>Referentie van de klant/);
- assert.match(modal,/Betaaltermijn<\/dt><dd>Nog invullen/);
- assert.match(modal,/Totaal incl. btw/);
- assert.match(modal,/Gereedgemeld/);
- assert.match(modal,/9876543210/);
+ assert.match(modal,/uw referentie: PO nr 9876543210 · Referentie van de klant/);
+ assert.match(modal,/ordercontact: Voorbeeldcontact/);
+ assert.match(modal,/<th scope="col">oplage<\/th>/);
+ assert.match(modal,/<td>1<\/td>\s*<td>DTP Q4/);
+ assert.match(modal,/factuurbedrag vóór/);
+ assert.match(modal,/totaal incl. BTW €<\/dt><dd><strong>3.218,60/);
+ assert.doesNotMatch(modal,/Gereedgemeld/);
  assert.doesNotMatch(modal,/portal-invoice-register|712345|712346/);
  const edit={dataset:{invoiceEditAccess:row.key}};
  for(const listener of events.get('click'))await listener({target:{closest(selector){

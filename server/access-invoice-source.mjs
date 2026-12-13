@@ -13,7 +13,7 @@ function purchaseOrder(header){
  return unique.length===1?unique[0]:'';
 }
 
-export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={},layoutHours={}){
+export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={},layoutHours={},orderContacts={}){
  const id=text(task.orderregelid);
  const key=text(task.accessArchiveKey);
  const group=groups.get(key);
@@ -50,7 +50,7 @@ export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={},la
   orderNumber:group.number,customerNumber:group.customerNumber,client:group.client,title:group.description,
   subject,route:group.route,price:Number.isFinite(line.price)&&line.price>0?line.price:null,quantity,
   billingUnit:fixedService?'DTP-opdracht':'',hourlyRateCents,calculatedLayoutHours,
-  sourceOplage:line.qty,po:purchaseOrder(header),customerReference:text(header.reference),poRequired:waitingForPO===true,
+  sourceOplage:line.qty,po:purchaseOrder(header),customerReference:text(header.reference),orderContact:text(orderContacts[key]),poRequired:waitingForPO===true,
   invoiceId:invoiceId||'',vatCode:vatCode||'',vatPercentage:vatPercentage??null,
   previousInvoices:[...new Set(group.lines.map(entry=>entry.order?.invoice).filter(hasInvoice).map(String))]
  }};
@@ -83,7 +83,7 @@ export function createAccessInvoiceLookup(orderArchive){
  }
  async function lookupAccessInvoice(task,token){
   const [orders,metadata]=await Promise.all([groups(token),billing(token)]);
-  return resolveAccessInvoiceSource(task,orders,metadata.records,metadata.layoutRates,metadata.layoutHours);
+  return resolveAccessInvoiceSource(task,orders,metadata.records,metadata.layoutRates,metadata.layoutHours,metadata.orderContacts);
  }
  lookupAccessInvoice.findOrder=async (key,token)=>(await groups(token)).get(key);
  return lookupAccessInvoice;

@@ -57,10 +57,10 @@ function invoiceLine(candidate,source,input,vat){
     str(input.customerReference)!==str(source.customerReference)){
   stop('De orderregel, PO, klantreferentie of het bedrag is gewijzigd. Open een nieuw factuurconcept.',409);
  }
- return {subject,quantity,unit:hourly?'uur':source.billingUnit==='DTP-opdracht'?'opdracht':'',
+ return {subject,quantity,volume:hourly?source.quantity:quantity,unit:hourly?'uur':source.billingUnit==='DTP-opdracht'?'opdracht':'',
   unitPriceCents:hourly?cents:Math.round(amount/quantity),amount,vat,
   order:source.orderNumber,sourceLine:source.sourceLineId,title:source.title,po:source.po,
-  customerReference:source.customerReference,deliveryDate:input.deliveryDate};
+  customerReference:source.customerReference,orderContact:source.orderContact,deliveryDate:input.deliveryDate};
 }
 
 export function createWorkInvoiceApi(config,{lookup,orderEdits,loadCustomer},fetcher=fetch){
