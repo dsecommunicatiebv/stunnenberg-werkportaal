@@ -1,6 +1,6 @@
 // Per-tab customer maintenance in this browser; source exports are not changed.
 const CustomerRecords=(()=>{
- const companyIdentity=[['name','Bedrijfsnaam','required'],['searchName','Zoeknaam']];
+ const companyIdentity=[['name','Bedrijfsnaam','required']];
  const companyContact=[['phone','Bedrijfstelefoon'],['email','Bedrijfs-e-mail','email']];
  const companyMail=[['ccEmail','CC-mail','email'],['ccEmailByDefault','Standaard in CC bij klantmails','check']];
  const companySettings=[['poRequired','PO nodig','check'],['printDiscountEnabled','Staffelkorting drukwerk','check'],['printFixedMarkup','Opslag met staffelkorting (%)','percent']];
@@ -66,7 +66,7 @@ const CustomerRecords=(()=>{
  function companyFields(record){
   const row=entries=>`<div class="customer-company-row">${fields(record,entries)}</div>`;
   return `<div class="customer-company-fields">
-   ${row(companyIdentity)}
+   ${fields(record,companyIdentity)}
    <div class="customer-company-row customer-company-contact">
     ${fields(record,companyContact)}
     <div class="customer-company-cc">
