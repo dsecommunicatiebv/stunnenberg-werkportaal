@@ -49,7 +49,7 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .directory-tab-frame {
  margin-top:12px;
  min-width:0;
- border:1px solid #e8d58a;
+ border:2px solid #edba13;
  border-radius:8px;
 }
 .directory-tab-frame .directory-tabs {
@@ -57,7 +57,7 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
  padding-inline:clamp(12px,2vw,20px);
  background:#fff8df;
  border-bottom:1px solid #e8d58a;
- border-radius:7px 7px 0 0;
+ border-radius:6px 6px 0 0;
 }
 .directory-tab-frame .directory-tab-panel {
  padding:14px clamp(12px,2vw,20px) 16px;
