@@ -61,15 +61,17 @@ const CloudStorage=(()=>{
  }
  async function saveAccessPlanning(task){
   await idle();
-  if(mode==='connected')return sync();
   const id=String(task.id),key=recordKey('plan',id);
   const old=baseline.get(key);
+  if(old&&!old.deleted&&old.hash===await signature({data:task,deleted:false}))return true;
   const response=await api('write',{kind:'plan',id,data:task,deleted:false,revision:old?.revision||0});
   const canonical={kind:'plan',id,data:response.data||task,revision:response.revision,deleted:false};
   baseline.set(key,{...canonical,hash:await signature(canonical)});
   const index=db.plan.findIndex(row=>String(row.id)===id);
   if(index!==-1)db.plan[index]=structuredClone(canonical.data);
   cache();
+  if(mode==='connected')persistMeta();
+  return true;
  }
  function storedMeta(){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
  function persistMeta(){const entries={};for(const [id,r] of baseline)entries[id]={revision:r.revision,hash:r.hash};localStorage.setItem(key,JSON.stringify({connected:true,entries,lastSave}));}
