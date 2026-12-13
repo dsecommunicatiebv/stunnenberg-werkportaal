@@ -111,6 +111,8 @@ function previousScreen(){if(view==='Klantgegevens'&&typeof CustomerRecords!=='u
 let drawerBack=null;
 function previousDrawerScreen(){const drawer=document.querySelector('.drawer');if(!drawer)return;if(drawerBack){if(typeof QuickCalculations!=='undefined'&&!QuickCalculations.allowClose())return;drawerBack();return;}const selectors=['[data-pai-back]','[data-iw-back]','[data-bc-prev]','[data-kc-prev]','[data-ec-prev]','[data-lc-prev]','[data-hc-prev]','[data-mc-prev]','[data-dossier-back]','[data-vehicle-entry-back]'];const previous=selectors.flatMap(selector=>[...drawer.querySelectorAll(selector)]).find(b=>!b.disabled&&!b.hidden&&b.getClientRects().length);if(previous){previous.click();return;}closeModal();}
 function render(){
+ const openingCustomerPage=!clientMode&&view==='Klantgegevens'&&
+  (lastScreen?.view!==view||lastScreen?.clientMode!==clientMode);
  if(typeof CustomerNames!=='undefined')CustomerNames.hydrate();
  const orderSearch=typeof OrderSearch==='undefined'?null:OrderSearch;
  orderSearch?.rememberTable();
@@ -119,6 +121,7 @@ function render(){
  $('#app').innerHTML=shell();
  orderSearch?.restoreTable();
  window.scrollTo(0,windowY);
+ if(openingCustomerPage&&!$('#overlay .drawer'))$('#directory-customer-search-input')?.focus();
 }
 function showModal(title,body,subtitle='',tabs='',heading=''){drawerBack=null;focusReturn=document.activeElement;$('#overlay').innerHTML=`<div class="modal-backdrop"><section class="drawer" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1"><header class="drawer-head"><div class="drawer-top"><button type="button" class="screen-back" data-action="previous-drawer">Vorig scherm</button><span class="eyebrow">${clientMode?'Klantportaal':'Dossier'}</span><button class="close" data-action="close" aria-label="Sluiten">×</button></div>${heading||`<h2>${esc(title)}</h2><p>${subtitle}</p>`}${tabs}</header><div class="drawer-body">${body}</div></section></div>`;document.body.style.overflow='hidden';$('.drawer').focus();}
 function closeModal(){if(!$('#overlay').innerHTML)return;if(typeof CustomerRecords!=='undefined'&&!CustomerRecords.allowLeave(document.querySelector('[data-order-customer-editor] #customer-browser-form')))return;if(typeof QuickCalculations!=='undefined'&&!QuickCalculations.allowClose())return;drawerBack=null;$('#overlay').innerHTML='';document.body.style.overflow='';focusReturn?.isConnected&&focusReturn.focus();activeId=null;if(typeof OrderSearch!=='undefined')OrderSearch.restoreOpenedOrder();}
