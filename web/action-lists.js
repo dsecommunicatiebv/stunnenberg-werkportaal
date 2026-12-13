@@ -55,7 +55,9 @@ const ActionLists=(()=>{
      title:access.title,po:access.po,poRequired:access.poRequired===true,invoiceId:access.invoiceId,accessInvoiceSource:access};
     const line={id:reference,subject:draft?.subject||access.subject,customerNumber:access.customerNumber,client:access.client,
      route:access.route,qty:draft?.quantity??access.quantity??(access.billingUnit==='DTP-opdracht'?1:null),price,
-     invoiceLayoutHours:draft?.hours,productionCompletedAt:task.doneDate};
+     invoiceLayoutHours:draft?.hours,invoicePricingMode:draft?.pricingMode,
+     invoiceHourlyRateCents:draft?.hourlyRateCents,invoiceBillingUnit:access.billingUnit,
+     productionCompletedAt:task.doneDate};
     rows.push({key,id,reference,stage:'invoice',kind:'order',head:snapshot,lines:[line],tasks:required,invoice:{},
      title:access.title,client:access.client,route:access.route,due:'',total:price,invoiceLine:true,accessBilling:true,accessPlanId:task.id});
     continue;

@@ -179,7 +179,9 @@ const InvoicePreparation=(()=>{
    ['Leasemaatschappij',['leasemaatschappij','leaseMaatschappij','leaseCompany']],['Contractnummer',['contractnummer','contractNumber']]
   ];
   const details=[],vehicleSources=[line.vehicleData,line,line.vehicleSpecs,line.customerInput?.vehicleSpecs].filter(Boolean);
-  if(Number.isFinite(line.invoiceLayoutHours)&&line.invoiceLayoutHours>0){
+  if(line.invoicePricingMode==='hourly'&&Number.isSafeInteger(line.invoiceHourlyRateCents)){
+   details.push(formatMoney(line.invoiceHourlyRateCents)+' per uur');
+  }else if(Number.isFinite(line.invoiceLayoutHours)&&line.invoiceLayoutHours>0){
    details.push('Opmaakuren '+line.invoiceLayoutHours.toLocaleString('nl-NL',{maximumFractionDigits:2})+' uur');
   }
   const guarantee=filled(line.garantieperiode??line.guaranteeYears);
@@ -241,7 +243,7 @@ const InvoicePreparation=(()=>{
    const {tax}=details.get(r.id);
    const amount=lineAmount(line);
    const delivered=str(line.deliveredAt||line.fulfilledAt||r.head.deliveredAt||r.head.fulfilledAt||line.productionCompletedAt||r.head.productionCompletedAt||r.tasks?.map(task=>task.doneDate).filter(Boolean).sort().at(-1));
-   const quantity=Number(line.qty);
+   const quantity=Number(line.invoicePricingMode==='hourly'?line.invoiceLayoutHours:line.qty);
    if(amount===null)errors.add('Regel '+line.id+': de afgesproken verkoopprijs ontbreekt.');
    if(!str(line.subject))errors.add('Regel '+line.id+': de omschrijving ontbreekt.');
    if(!delivered)errors.add('Regel '+line.id+': controleer de leverdatum.');
@@ -293,8 +295,8 @@ const InvoicePreparation=(()=>{
     <dl><dt>Factuurnummer</dt><dd>${accessPreview?'Concept':live?'Invullen bij registratie':invoiceLabel}</dd>
     <dt>Aan</dt><dd>${esc([a.name,a.street,[a.postalCode,a.city].filter(Boolean).join(' '),a.country].filter(Boolean).join(', ')||'Factuuradres ontbreekt')}</dd>
     ${a.paymentDays!==''&&a.paymentDays!=null?`<dt>Betaaltermijn</dt><dd>${esc(a.paymentDays)} dagen</dd>`:''}</dl>
-    <div class="table-scroll"><table class="al-table"><thead><tr><th>Volgnr.</th><th>Aantal</th><th>Regelomschrijving</th><th>Regelbedrag excl. btw</th></tr></thead><tbody>
-     ${proposal.lines.map(({line,quantity,amount,details},index)=>`<tr><td>${index+1}</td><td>${quantity===null?'—':esc(quantity.toLocaleString('nl-NL'))}</td>
+    <div class="table-scroll"><table class="al-table"><thead><tr><th>Volgnr.</th><th>${proposal.lines.some(({line})=>line.invoicePricingMode==='hourly')?'Aantal / uren':'Aantal'}</th><th>Regelomschrijving</th><th>Regelbedrag excl. btw</th></tr></thead><tbody>
+     ${proposal.lines.map(({line,quantity,amount,details},index)=>`<tr><td>${index+1}</td><td>${quantity===null?'—':esc(quantity.toLocaleString('nl-NL'))+(line.invoicePricingMode==='hourly'?' uur':line.invoiceBillingUnit==='DTP-opdracht'?' opdracht':'')}</td>
       <td>${esc(line.subject)}${details.length?`<ul class="invoice-line-details">${details.map(detail=>`<li>${esc(detail)}</li>`).join('')}</ul>`:''}</td>
       <td>${amount===null?'—':formatMoney(amount)}</td></tr>`).join('')}
     </tbody></table></div>
@@ -377,15 +379,21 @@ const InvoicePreparation=(()=>{
   const line=row.lines[0];
   const amount=Number.isFinite(line.price)?line.price.toFixed(2).replace('.',','):'';
   const hours=Number.isFinite(line.invoiceLayoutHours)?String(line.invoiceLayoutHours).replace('.',','):'';
-  showModal('Factuurregel aanpassen',`<form id="access-invoice-line-edit" data-key="${esc(row.key)}">
+  const rateCents=line.invoiceHourlyRateCents??row.head.accessInvoiceSource.hourlyRateCents;
+  const rate=Number.isSafeInteger(rateCents)?(rateCents/100).toFixed(2).replace('.',','):'';
+  const hourly=line.invoicePricingMode==='hourly';
+  const sourcePrice=row.head.accessInvoiceSource.price;
+  const fixedAmount=hourly?(Number.isFinite(sourcePrice)?sourcePrice.toFixed(2).replace('.',','):''):amount;
+  showModal('Factuurregel aanpassen',`<form id="access-invoice-line-edit" data-key="${esc(row.key)}" data-initial-hours="${esc(hours)}" data-hourly="${hourly?'yes':'no'}" data-fixed-amount="${esc(fixedAmount)}">
    <div class="form-grid">
     <label class="wide"><span class="label">Omschrijving op de factuur</span>
      <textarea class="field" name="subject" required maxlength="500" rows="3">${esc(line.subject)}</textarea></label>
     <label><span class="label">Opmaakuren</span><input class="field" name="hours" inputmode="decimal" value="${esc(hours)}"></label>
-    <label><span class="label">Aantal</span><input class="field" name="quantity" inputmode="decimal" value="${esc(Number(line.qty)>0?String(line.qty).replace('.',','):'')}"></label>
-    <label><span class="label">Regelbedrag excl. btw</span><input class="field" name="amount" inputmode="decimal" value="${esc(amount)}"></label>
+    <label><span class="label">Uurtarief excl. btw</span><input class="field" name="hourlyRate" inputmode="decimal" value="${esc(rate)}"></label>
+    ${line.invoiceBillingUnit==='DTP-opdracht'?'':`<label data-fixed-quantity ${hourly?'hidden':''}><span class="label">Aantal</span><input class="field" name="quantity" inputmode="decimal" value="${esc(Number(line.qty)>0?String(line.qty).replace('.',','):'')}"></label>`}
+    <label><span class="label">Regelbedrag excl. btw</span><input class="field" name="amount" inputmode="decimal" value="${esc(amount)}" ${hourly?'readonly':''}></label>
    </div>
-   <p class="subtext">Opmaakuren verschijnen op het concept. Pas het regelbedrag aan als de afgesproken prijs verandert.</p>
+   <p class="subtext">Bij aangepaste opmaakuren berekent het portaal het regelbedrag met het uurtarief.</p>
    <p class="note" role="alert" data-access-invoice-error hidden></p>
    <div class="actions"><button type="submit" class="btn primary" data-save-action>Factuurregel opslaan</button>
     <button type="button" class="btn" data-action="close">Annuleren</button></div>
@@ -400,6 +408,29 @@ const InvoicePreparation=(()=>{
   }
   return result;
  }
+ const hourlyAmount=(hours,rateCents)=>Math.round(Math.round(hours*100)*rateCents/100);
+ document.addEventListener('input',event=>{
+  const field=event.target;
+  const form=field.closest?.('#access-invoice-line-edit');
+  if(!form||!['hours','hourlyRate','amount'].includes(field.name))return;
+  if(field.name==='amount'){
+   if(form.dataset.hourly!=='yes')form.dataset.fixedAmount=field.value;
+   return;
+  }
+  const hourly=!!str(form.elements.hours.value);
+  form.dataset.hourly=hourly?'yes':'no';
+  form.elements.amount.readOnly=hourly;
+  const quantity=form.querySelector('[data-fixed-quantity]');
+  if(quantity)quantity.hidden=hourly;
+  if(!hourly){form.elements.amount.value=form.dataset.fixedAmount;return;}
+  let cents=null;
+  try{
+   const hours=draftNumber(form.elements.hours.value,'aantal opmaakuren',1000);
+   const rate=draftNumber(form.elements.hourlyRate.value,'uurtarief',1000);
+   if(hours&&rate)cents=hourlyAmount(hours,Math.round(rate*100));
+  }catch{}
+  form.elements.amount.value=cents===null?'':(cents/100).toFixed(2).replace('.',',');
+ });
  document.addEventListener('submit',async event=>{
   const form=event.target;
   if(form.id!=='access-invoice-line-edit'||clientMode)return;
@@ -415,10 +446,17 @@ const InvoicePreparation=(()=>{
    const values=new FormData(form),subject=str(values.get('subject'));
    if(!subject||subject.length>500)throw Error('Vul de factuuromschrijving in.');
    const hours=draftNumber(values.get('hours'),'aantal opmaakuren',1000);
-   const quantity=draftNumber(values.get('quantity'),'aantal',10000000);
-   const amount=draftNumber(values.get('amount'),'regelbedrag',1000000);
-   const amountCents=amount===null||amount===task.accessInvoiceSource.price?null:Math.round(amount*100);
-   await CloudStorage.saveAccessPlanning({...task,accessInvoiceDraft:{subject,hours,quantity,amountCents}});
+   const hourly=hours!==null&&(form.dataset.hourly==='yes'||str(values.get('hours'))!==str(form.dataset.initialHours));
+   const quantity=hourly?null:draftNumber(values.get('quantity'),'aantal',10000000);
+   const rate=hourly?draftNumber(values.get('hourlyRate'),'uurtarief',1000):null;
+   if(hourly&&rate===null)throw Error('Vul het afgesproken uurtarief in.');
+   const hourlyRateCents=rate===null?null:Math.round(rate*100);
+   const amount=hourly?null:draftNumber(values.get('amount'),'regelbedrag',1000000);
+   const amountCents=hourly?hourlyAmount(hours,hourlyRateCents):
+    amount===null||amount===task.accessInvoiceSource.price?null:Math.round(amount*100);
+   await CloudStorage.saveAccessPlanning({...task,accessInvoiceDraft:{
+    subject,hours,quantity,amountCents,pricingMode:hourly?'hourly':'fixed',hourlyRateCents
+   }});
    closeModal();
    render();
    toast('Factuurregel opgeslagen.');

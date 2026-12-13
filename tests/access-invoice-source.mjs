@@ -14,11 +14,14 @@ const group={key,orderId:100,number:'726001',customerNumber:25,route:'Drukwerk',
  ]};
 const billing={[key]:['','O21',21,false]};
 const groups=new Map([[key,group]]);
+const rates={[task.sourceLineId]:6500};
 
 test('completed work links by source identity, exact line price and stated PO',()=>{
- const found=resolveAccessInvoiceSource(task,groups,billing);
+ const found=resolveAccessInvoiceSource(task,groups,billing,rates);
  assert.equal(found.state,'linked');
  assert.equal(found.source.price,1920);
+ assert.equal(found.source.hourlyRateCents,6500);
+ assert.equal(resolveAccessInvoiceSource({...task,accessInvoiceHourlyRateCents:9500},groups,billing,rates).source.hourlyRateCents,9500);
  assert.equal(found.source.quantity,1);
  assert.equal(found.source.po,'987654');
  assert.deepEqual(found.source.previousInvoices,['901']);
@@ -42,13 +45,13 @@ test('planning returns the authoritative source after a completion or draft save
    return Response.json({records:[{id:'123',data:task},{id:'124',data:{...task,id:124,done:false}}]});
   }
   return Response.json({ok:true,id:'123',data:args.p_data,revision:2});
- },async data=>resolveAccessInvoiceSource(data,groups,billing));
+ },async data=>resolveAccessInvoiceSource(data,groups,billing,rates));
  const session={user:{email:'arnoud@stunnenberg.nl'},accessToken:'verified'};
  const remote=await access(new Request('https://app.test.invalid/api/cloud/read?kind=plan'),session);
  const rows=(await remote.json()).records;
  assert.equal(rows[0].data.accessInvoiceSource.price,1920);
  assert.equal(rows[1].data.accessInvoiceSource,undefined);
- const data={...task,accessInvoiceSource:{price:1},accessInvoiceDraft:{subject:'Nieuwe omschrijving',hours:3.5,quantity:1,amountCents:null}};
+ const data={...task,accessInvoiceHourlyRateCents:9500,accessInvoiceSource:{price:1},accessInvoiceDraft:{subject:'Nieuwe omschrijving',hours:3.5,quantity:null,amountCents:1,pricingMode:'hourly',hourlyRateCents:9500}};
  const saved=await access(new Request('https://app.test.invalid/api/cloud/write',{method:'POST',
   headers:{'content-type':'application/json'},body:JSON.stringify({kind:'plan',id:'123',revision:1,data})}),session);
  assert.equal(saved.status,200);
@@ -56,4 +59,6 @@ test('planning returns the authoritative source after a completion or draft save
  const returned=(await saved.json()).data;
  assert.equal(returned.accessInvoiceSource.price,1920);
  assert.equal(returned.accessInvoiceDraft.hours,3.5);
+ assert.equal(returned.accessInvoiceDraft.amountCents,33250);
+ assert.equal(returned.accessInvoiceSource.hourlyRateCents,9500);
 });

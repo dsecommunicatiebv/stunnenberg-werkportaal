@@ -39,7 +39,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   subject:'DTP Q4',done:true,doneDate:'2026-12-13T21:40:00Z'};
  item.accessInvoiceSource={planId:123,archiveKey:item.accessArchiveKey,sourceLineId:1213,orderNumber:'721234',
   customerNumber:5555,client:'Voorbeeldklant',route:'Drukwerk',title:'Opmaak jaaruitgaven',subject:'DTP Q4',
-  price:1920,quantity:1,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
+  price:1920,quantity:1,billingUnit:'DTP-opdracht',hourlyRateCents:6500,sourceOplage:0,po:'9876543210',invoiceId:'701',vatCode:'O21',vatPercentage:21,previousInvoices:['712345','712346']};
  let modal='';
  const events=new Map();
  const context=vm.createContext({
@@ -73,16 +73,22 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  }}});
  assert.match(modal,/Factuurregel opslaan/);
  assert.match(modal,/Opmaakuren/);
+ assert.match(modal,/name="hourlyRate"[^>]*value="65,00"/);
+ assert.doesNotMatch(modal,/name="quantity"/);
  const button={disabled:false},error={hidden:true};
  const form={id:'access-invoice-line-edit',dataset:{key:row.key},
-  values:{subject:'DTP Q4 aangepast',hours:'3,5',quantity:'1',amount:'1920,00'},
+  values:{subject:'DTP Q4 aangepast',hours:'3,5',hourlyRate:'65,00',amount:'1920,00'},
   querySelector(selector){return selector==='[type=submit]'?button:error;}};
  for(const listener of events.get('submit'))await listener({target:form,preventDefault(){}});
  assert.equal(error.hidden,true);
  assert.equal(item.accessInvoiceDraft.hours,3.5);
- assert.equal(item.accessInvoiceDraft.amountCents,null);
+ assert.equal(item.accessInvoiceDraft.amountCents,22750);
  const [edited]=actions.derive(context.db);
  const updated=await invoice.prepare([edited],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
- assert.equal(updated.subtotal,192000);
- assert.ok(updated.lines[0].details.includes('Opmaakuren 3,5 uur'));
+ assert.equal(updated.subtotal,22750);
+ assert.equal(updated.lines[0].quantity,3.5);
+ invoice.preview(updated);
+ assert.match(modal,/3,5 uur/);
+ assert.match(modal,/65,00 per uur/);
+ assert.doesNotMatch(modal,/1 opdracht/);
 });

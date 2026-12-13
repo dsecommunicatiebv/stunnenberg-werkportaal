@@ -70,6 +70,15 @@ export function createPlanningAccess(config,fetcher=fetch,invoiceLookup){
      draft.amountCents!==null&&(!Number.isSafeInteger(draft.amountCents)||draft.amountCents<=0||draft.amountCents>100000000))){
    return json({error:'Controleer de factuuromschrijving, opmaakuren en het regelbedrag.'},400);
   }
+  if(draft?.pricingMode==='hourly'){
+   if(!Number.isFinite(draft.hours)||draft.hours<=0||!Number.isSafeInteger(draft.hourlyRateCents)||
+      draft.hourlyRateCents<=0||draft.hourlyRateCents>100000){
+    return json({error:'Vul geldige opmaakuren en een uurtarief in.'},400);
+   }
+   const cents=Math.round(Math.round(draft.hours*100)*draft.hourlyRateCents/100);
+   if(cents<=0||cents>100000000)return json({error:'Controleer het berekende regelbedrag.'},400);
+   data.accessInvoiceDraft={...draft,amountCents:cents};
+  }
   return rpc('portal_write_access_planning',session.accessToken,{
    p_id:String(payload.id??''),p_revision:payload.revision,p_data:data,p_deleted:payload.deleted===true
   });

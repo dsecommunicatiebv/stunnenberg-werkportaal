@@ -13,7 +13,7 @@ function purchaseOrder(header){
  return unique.length===1?unique[0]:'';
 }
 
-export function resolveAccessInvoiceSource(task,groups,billing){
+export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={}){
  const id=text(task.orderregelid);
  const key=text(task.accessArchiveKey);
  const group=groups.get(key);
@@ -39,11 +39,15 @@ export function resolveAccessInvoiceSource(task,groups,billing){
  const subject=text(line.subject);
  const fixedService=Number(line.qty)===0&&/^(opmaak|dtp)\b/i.test(subject)&&/\bprijs\s+dtp\b/i.test(subject);
  const quantity=Number(line.qty)>0?Number(line.qty):fixedService?1:null;
+ const override=task.accessInvoiceHourlyRateCents;
+ const hourlyRateCents=Number.isSafeInteger(override)&&override>0&&override<=100000?
+  override:layoutRates[task.sourceLineId]??null;
  return {state:'linked',source:{
   planId:task.id,archiveKey:key,sourceOrderId:group.orderId,sourceLineId:line.sourceOrderregelId,
   orderNumber:group.number,customerNumber:group.customerNumber,client:group.client,title:group.description,
   subject,route:group.route,price:Number.isFinite(line.price)&&line.price>0?line.price:null,quantity,
-  billingUnit:fixedService?'DTP-opdracht':'',sourceOplage:line.qty,po:purchaseOrder(header),poRequired:waitingForPO===true,
+  billingUnit:fixedService?'DTP-opdracht':'',hourlyRateCents,
+  sourceOplage:line.qty,po:purchaseOrder(header),poRequired:waitingForPO===true,
   invoiceId:invoiceId||'',vatCode:vatCode||'',vatPercentage:vatPercentage??null,
   previousInvoices:[...new Set(group.lines.map(entry=>entry.order?.invoice).filter(hasInvoice).map(String))]
  }};
@@ -63,10 +67,10 @@ export function createAccessInvoiceLookup(orderArchive){
     if(!Array.isArray(orders.groups)||!billing.records||orders.source!=='MDB 102'||billing.source!=='MDB 102'){
      throw Error('Ongeldige Access-gegevens.');
     }
-    return {groups:new Map(orders.groups.map(group=>[group.key,group])),billing:billing.records};
+    return {groups:new Map(orders.groups.map(group=>[group.key,group])),billing:billing.records,layoutRates:billing.layoutRates};
    }).catch(error=>{lookup=null;throw error;});
   }
-  const {groups,billing}=await lookup;
-  return resolveAccessInvoiceSource(task,groups,billing);
+  const {groups,billing,layoutRates}=await lookup;
+  return resolveAccessInvoiceSource(task,groups,billing,layoutRates);
  };
 }
