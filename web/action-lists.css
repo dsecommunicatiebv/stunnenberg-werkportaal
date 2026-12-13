@@ -1,11 +1,47 @@
-.al-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 20px}.al-stage{text-align:left;border:1px solid #dcded6;background:#fff;border-radius:8px;padding:13px 14px;display:grid;grid-template-columns:1fr auto;gap:6px;min-width:0}.al-stage>span{font-weight:700;font-size:14px}.al-stage>strong{font-size:23px;line-height:1}.al-stage>small{grid-column:1/-1;font-size:12px;color:#69705f}.al-stage.active{background:#edf7e9;border-color:#7aa86b;box-shadow:inset 4px 0 #6eaa5e}.al-stage:focus-visible{outline:3px solid #d4a900;outline-offset:2px}.al-search{padding:12px 18px;border-bottom:1px solid #e4e5dd}.al-search .search{max-width:480px}.al-table{width:100%;table-layout:fixed}.al-table th,.al-table td{padding:12px;font-size:14px;white-space:normal;overflow-wrap:anywhere;vertical-align:top}.al-table th:nth-child(1){width:17%}.al-table th:nth-child(2){width:25%}.al-table th:nth-child(3){width:23%}.al-table th:nth-child(4){width:14%}.al-table th:nth-child(5){width:21%}.al-table small{display:block;font-size:12px;color:#666d60;line-height:1.45;margin-top:4px}.al-row-actions{display:flex;flex-wrap:wrap;gap:5px}.al-row-actions .btn{font-size:12px;padding:7px 9px}.al-selected>td{background:#edf7e9}.al-selected>td:first-child{box-shadow:inset 4px 0 #6eaa5e}.drawer:has(#al-invoice-form),.drawer:has(#al-confirmation-form),.drawer:has(#al-fiat-form){width:min(1050px,96vw);max-width:1050px}@media(max-width:1000px){.al-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.al-table{min-width:850px}}@media(max-width:500px){.al-stages{gap:6px}.al-stage{padding:10px}.al-stage>span{font-size:12px}.al-stage>strong{font-size:19px}}
+.al-search{padding:12px 18px;border-bottom:1px solid #e4e5dd}.al-search .search{max-width:480px}.al-table{width:100%;table-layout:fixed}.al-table th,.al-table td{padding:12px;font-size:14px;white-space:normal;overflow-wrap:anywhere;vertical-align:top}.al-table th:nth-child(1){width:17%}.al-table th:nth-child(2){width:25%}.al-table th:nth-child(3){width:23%}.al-table th:nth-child(4){width:14%}.al-table th:nth-child(5){width:21%}.al-table small{display:block;font-size:12px;color:#666d60;line-height:1.45;margin-top:4px}.al-row-actions{display:flex;flex-wrap:wrap;gap:5px}.al-row-actions .btn{font-size:12px;padding:7px 9px}.al-selected>td{background:#edf7e9}.al-selected>td:first-child{box-shadow:inset 4px 0 #6eaa5e}.drawer:has(#al-invoice-form),.drawer:has(#al-confirmation-form),.drawer:has(#al-fiat-form){width:min(1050px,96vw);max-width:1050px}@media(max-width:1000px){.al-table{min-width:850px}}
 
 .al-table .badge{white-space:normal}#al-po-form .subtext{font-size:13px}.al-po-warning{background:#fff1be;color:#775600}
 
-.al-table th:nth-child(1){width:4%}.al-table th:nth-child(2){width:16%}.al-table th:nth-child(3){width:24%}.al-table th:nth-child(4){width:22%}.al-table th:nth-child(5){width:14%}.al-table th:nth-child(6){width:20%}
+.al-table th:nth-child(1){width:7%}.al-table th:nth-child(2){width:13%}.al-table th:nth-child(3){width:24%}.al-table th:nth-child(4){width:22%}.al-table th:nth-child(5){width:14%}.al-table th:nth-child(6){width:20%}
+
+.al-table td.row-number{white-space:nowrap}
 
 .al-status-date{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.al-status-start{font-size:11px;color:#68715f;white-space:nowrap}
 
+.al-production-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.al-production-buttons button {
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 3px;
+  align-items: center;
+  padding: 5px 6px;
+  border: 1px solid #c9cfc3;
+  border-radius: 4px;
+  background: white;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.al-production-buttons button[aria-pressed="true"] {
+  border-color: #688357;
+  background: #dcebd6;
+  font-weight: 700;
+}
+
+.work-home .demo-strip,
+.work-home .topbar .breadcrumb,
+.work-home .topbar .user,
+.work-home .sidebar-bottom .demo-label,
+.work-home .sidebar-bottom p:nth-of-type(-n+2),
+.work-home .topbar > .screen-back:disabled { display: none; }
 #app .layout .topbar {
   min-height: 66px;
   background: #fac400;
@@ -16,6 +52,13 @@
   outline-offset: 2px;
 }
 .layout .topbar :is(.breadcrumb, .breadcrumb strong) { color: inherit; }
+.work-home .topbar .plan-topbar-title time { color: inherit; }
+.work-home .topbar .top-actions { margin-left: auto; }
+.al-topbar-title {
+  margin: 0;
+  font-size: clamp(1.2rem,2.1vw,1.6rem);
+  line-height: 1.2;
+}
 .al-creation-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -23,3 +66,237 @@
   gap: 8px;
   margin-bottom: 8px;
 }
+.al-overview { margin-bottom: 18px; }
+.work-group-main .heading h1 { font-size: clamp(1.25rem,2vw,1.65rem); }
+.al-tiles { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
+.al-tiles.al-stage-tiles { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.al-stage-tiles .al-tile span { overflow-wrap: anywhere; }
+.al-production-state { margin-left: 8px; }
+.al-stage-column {
+  display: grid;
+  min-width: 0;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+}
+.al-calculation-shortcuts { margin-top: 8px; }
+.al-tiles.al-tiles-planning { max-width: 780px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.al-tiles-planning .al-tile span { overflow-wrap: anywhere; }
+.al-tile {
+  min-width: 0;
+  min-height: 49px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  text-align: left;
+  background: #fff;
+  border: 1px solid #dcddd8;
+  border-radius: 6px;
+  color: #252525;
+  font-size: .875rem;
+  line-height: 1.25;
+}
+.al-tile strong { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.al-tile-new { font-weight: 700; }
+.al-tile:hover,
+.al-tile[data-al-current="true"] {
+  background: #e4f0dc;
+  border-color: #95ac87;
+}
+.al-tile:focus-visible { outline: 2px solid #937200; outline-offset: 2px; }
+.al-tiles.al-tiles-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
+.al-tiles-shortcuts .al-tile { min-height: 36px; padding: 5px 9px; font-size: .8125rem; }
+.al-production-table { width: 100%; min-width: 600px; }
+.al-production-table th,.al-production-table td { text-align: left; padding: 8px 12px; }
+.al-production-table .al-order-group { background: #f2f5ef; }
+.al-quote-table .al-order-group small { display: block; margin-top: 4px; font-weight: 400; }
+.al-production-table .al-inactive-line { color: #596254; }
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) {
+  background: #fff;
+  color: #202622;
+  font: .9167rem/1.45 Arial, sans-serif;
+}
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) .panel-head h2 {
+  color: inherit;
+  font: 700 1.1667rem/1.35 Arial, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) :is(.al-production-table, .al-table) th,
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) :is(.al-production-table, .al-table) td {
+  background: #fff;
+  color: inherit;
+  font-size: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+:is(.al-request-worklist, .al-quote-worklist) .al-quote-table tbody:nth-of-type(odd) :is(th, td),
+.al-compact-worklist .al-table tbody tr:nth-child(odd) td {
+  background: #fff8dc;
+}
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) :is(.al-production-table, .al-table) thead th {
+  border-bottom: 1px solid #b5bdb7;
+  font-weight: 700;
+}
+.al-request-worklist .al-quote-table th.al-sale-amount { width: 6.25rem; }
+.al-request-worklist .al-quote-table .al-sale-amount {
+  padding-inline: 6px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.al-request-worklist .al-order-group th,
+.al-request-worklist .al-order-group td {
+  vertical-align: top;
+  border-top: 2px solid #b5bdb7;
+}
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) .al-order-group th {
+  font-size: 1.0417rem;
+  font-weight: 700;
+}
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) .al-order-group small,
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) .pi-question {
+  color: #333c35;
+  font-size: inherit;
+  font-weight: 400;
+}
+.al-request-worklist .pi-question { margin: .5rem 0 0; }
+.al-quote-worklist tbody[data-al-quote-key] { cursor: pointer; }
+.al-quote-worklist .al-quote-table tbody.al-current-quote :is(th, td) {
+  background: #e2efff;
+}
+.al-quote-worklist .al-current-quote tr > :first-child {
+  box-shadow: inset 3px 0 #4378b8;
+}
+.al-request-worklist .al-selected > th {
+  box-shadow: inset 4px 0 #528644;
+}
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) .badge {
+  background: #edf3e9;
+  color: #293927;
+  font-size: .7917rem;
+  white-space: normal;
+}
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) .btn.small,
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) .search input {
+  color: inherit;
+  font: inherit;
+  text-transform: none;
+}
+:is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) .search input::placeholder {
+  color: #505c54;
+  opacity: 1;
+}
+
+:is(.al-request-worklist, .al-quote-worklist) .al-quote-table { table-layout: fixed; min-width: 36rem; }
+:is(.al-request-worklist, .al-quote-worklist) .al-quote-table thead th:first-child { width: 3.25rem; }
+:is(.al-request-worklist, .al-quote-worklist) .al-quote-table thead th:nth-child(3) { width: 8.5rem; }
+.al-quote-table .al-order-group > th,
+.al-quote-table tbody tr:not(.al-order-group) > td:nth-child(2) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.al-quote-table .al-quote-change {
+  display: block;
+  margin-top: .3rem;
+  white-space: pre-line;
+}
+.al-quote-table .al-quote-change > span { color: #b42318; }
+.al-quote-worklist .al-quote-table thead th.al-sale-amount { width: 7rem; text-align: right; }
+:is(.al-request-worklist, .al-quote-worklist) .al-quote-table thead th:last-child { width: 34%; }
+:is(.al-request-worklist, .al-quote-worklist) .al-sale-amount { text-align: right; font-variant-numeric: tabular-nums; }
+:is(.al-request-worklist, .al-quote-worklist) .al-quote-table .btn { white-space: normal; text-align: left; max-width: 100%; }
+
+:is(.al-request-worklist, .al-quote-worklist) .al-quote-table,
+:is(.al-request-worklist, .al-quote-worklist) .al-order-group th,
+:is(.al-request-worklist, .al-quote-worklist) .al-quote-table .badge {
+  font-size: 9pt;
+}
+
+.al-compact-worklist .al-table,
+.al-compact-worklist .al-table small,
+.al-compact-worklist .al-table .badge,
+.al-compact-worklist .al-status-start {
+  font-size: 9pt;
+}
+.al-compact-worklist .al-table small { color: #333c35; }
+.al-compact-worklist .al-table th:nth-child(1) { width: 4%; }
+.al-compact-worklist .al-table th:nth-child(2) { width: 13%; }
+.al-compact-worklist .al-table th:nth-child(3) { width: 22%; }
+.al-compact-worklist .al-table th:nth-child(4) { width: 17%; }
+.al-compact-worklist .al-table th:nth-child(5) { width: 10%; }
+.al-compact-worklist .al-table th:nth-child(6) { width: 34%; }
+.al-compact-worklist .al-table .btn { white-space: normal; text-align: left; max-width: 100%; }
+
+.al-compact-worklist .al-production-table {
+  table-layout: fixed;
+  font-size: 9pt;
+}
+.al-compact-worklist .al-production-table .badge,
+.al-compact-worklist .invoice-queue,
+.al-compact-worklist .invoice-queue small {
+  font-size: 9pt;
+}
+.al-compact-worklist .al-production-table tbody:nth-of-type(odd) :is(th, td),
+.al-compact-worklist .invoice-queue-order:nth-of-type(odd) {
+  background: #fff8dc;
+}
+.al-compact-worklist .invoice-queue-header { background: inherit; }
+.al-compact-worklist .al-production-table thead th:first-child { width: 7rem; }
+.al-compact-worklist .al-production-table thead th:nth-child(3) { width: 8rem; }
+.al-compact-worklist .al-production-table thead th:last-child { width: 34%; }
+.al-compact-worklist :is(.al-production-table, .invoice-queue) .btn {
+  font: inherit;
+  text-transform: none;
+  white-space: normal;
+  text-align: left;
+  max-width: 100%;
+}
+@media(min-width:641px) {
+  .al-compact-worklist .invoice-queue-line {
+    grid-template-columns: auto minmax(0,1fr) minmax(5rem,auto) 34%;
+  }
+}
+
+.al-concepts { margin: 4px 0 14px; padding-left: 20px; }
+.al-concepts li { padding: 3px 0; }
+.al-archive { display: block; margin: 8px 0 0 auto; }
+
+@media(max-width:1050px) {
+  .al-tiles { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:680px) {
+  .al-tiles, .al-tiles.al-stage-tiles { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .al-tile { padding: 8px; }
+}
+
+.invoice-queue-toolbar,.invoice-queue-header {
+ display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;
+}
+.invoice-queue-toolbar {padding:0 .95rem .6rem}
+.invoice-queue-order + .invoice-queue-order {border-top:2px solid var(--line,#d5d9d6)}
+.invoice-queue-header {background:#f5f7f6;padding:.65rem .95rem}
+.invoice-queue-header small,.invoice-queue-line small {display:block;color:#545952}
+.invoice-queue-line {
+ display:grid;grid-template-columns:auto minmax(0,1fr) minmax(7rem,auto) auto;align-items:center;
+ gap:.75rem;padding:.7rem .95rem;border-top:1px solid var(--line,#e1e3df);
+}
+.invoice-queue-line:has(input:checked) {background:#edf6eb}
+.invoice-queue-line input {width:1.15rem;height:1.15rem;accent-color:#276530}
+.invoice-line-amount {font-variant-numeric:tabular-nums;text-align:right}
+.invoice-preview {display:grid;gap:.7rem}
+.invoice-preview dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:.3rem .9rem;margin:.65rem 0}
+.invoice-preview dd {margin:0}
+.invoice-preview .invoice-totals {width:max-content;max-width:100%;margin:.85rem 0 .85rem auto}
+.invoice-totals dd {text-align:right;font-variant-numeric:tabular-nums}
+.invoice-preview summary {cursor:pointer;font-weight:600}
+.invoice-mail-body {white-space:pre-line}
+@media(max-width:640px){
+ .invoice-queue-line {grid-template-columns:auto minmax(0,1fr) auto;gap:.45rem}
+ .invoice-queue-line .al-row-actions {grid-column:2/-1}
+}
+
+.al-test-orders {border-bottom:1px solid #e4e5dd}
+.al-test-orders h3, .al-real-orders-title {margin:0; padding:10px 18px; font-size:.875rem}

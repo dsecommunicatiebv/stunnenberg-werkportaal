@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111111">
+  <title>Mobiel zoeken · Stunnenberg</title>
+  <link rel="icon" href="assets/logo-stunnenberg.png">
+  <link rel="stylesheet" href="montage.css?v=gele-kopbalk">
+  <script defer src="montage-zoeken.js?v=1"></script>
+</head>
+<body>
+  <header class="mobile-header">
+    <a href="medewerkers.html"><img src="assets/logo-stunnenberg.png" alt="Stunnenberg"></a>
+    <span>MONTEURS</span>
+  </header>
+  <main id="mobile-app">
+    <a class="back" href="medewerkers.html">Medewerkersomgeving</a>
+    <h1>Mobiel zoeken</h1>
+    <p id="lookup-status" role="status" aria-live="polite"></p>
+    <form id="lookup-login" class="card" hidden>
+      <label class="field"><span>Gebruikersnaam</span><input name="username" autocomplete="username" required></label>
+      <label class="field"><span>Persoonlijke code</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" autocomplete="current-password" required></label>
+      <button class="primary">Inloggen</button>
+    </form>
+    <section id="lookup-panel" hidden>
+      <form id="lookup-search" class="card">
+        <label class="field"><span>Zoeken op</span><select name="kind"><option value="customers">Klantnaam, klantnummer of plaats</option><option value="order">Ordernummer</option></select></label>
+        <label class="field"><span>Zoekterm</span><input name="value" type="search" maxlength="100" required></label>
+        <button class="primary">Zoeken</button>
+      </form>
+      <div id="lookup-results"></div>
+      <button type="button" class="action" id="lookup-logout">Personeelsessie sluiten</button>
+    </section>
+  </main>
+</body>
+</html>

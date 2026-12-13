@@ -1,0 +1,208 @@
+/* Screen density for the portal and its standalone work views. */
+@media screen {
+  :root {
+    --screen-gap: 8px;
+    --screen-section-gap: 12px;
+    --screen-panel-padding: 10px;
+  }
+
+  #app .topbar {
+    height: auto;
+    min-height: 54px;
+    padding-block: 6px;
+    row-gap: 6px;
+  }
+
+  #app .main-wrap > main { padding-block: 12px 16px; }
+  #app .sidebar { padding-block-start: 14px; }
+  #app .workspace { margin-block: 14px; padding-block: 8px; }
+  #app .sidebar-bottom { padding-block-start: 12px; }
+  #app .nav { row-gap: 3px; }
+  #app .nav button { margin-block-end: 2px; }
+  #app .heading { margin-block-end: var(--screen-section-gap); row-gap: var(--screen-gap); }
+  #app .heading h1 { margin-block: 4px; line-height: 1.2; }
+  #app .heading h1::after { margin-block-start: 6px; }
+  #app .heading p { line-height: 1.45; }
+  #app .bottom-note { margin-block-start: var(--screen-section-gap); }
+
+  #overlay .drawer .drawer-head { padding-block: 6px 8px; }
+  #overlay .drawer .drawer-head h2 { margin-block: 4px 2px; line-height: 1.25; }
+  #overlay .drawer .drawer-body { padding-block: var(--screen-panel-padding) var(--screen-section-gap); }
+  #overlay .drawer .tabs { margin-block: 5px -8px; }
+  #overlay .drawer:has(#order-plan-form) .drawer-body { padding-block-end: 0; }
+
+  :is(#app, #overlay) :is(.panel-head, .table-tools, .al-search, .order-card, .purchase-panel) {
+    padding-block: var(--screen-panel-padding);
+  }
+  :is(#app, #overlay) :is(.description-panel, .box, .vehicle-option):not(.document *) {
+    padding-block: var(--screen-panel-padding);
+    margin-block-end: var(--screen-gap);
+  }
+  :is(#app, #overlay) :is(.form-grid, .purchase-page, .purchase-editor, .purchase-editor fieldset,
+    .phone-intake, .calculation-contact-destination, .cut-formats, .cut-rate-grid, .cut-inline-controls) {
+    row-gap: var(--screen-gap);
+  }
+  :is(#app, #overlay) :is(.actions, .kv):not(.document *) { margin-block-start: var(--screen-gap); }
+  :is(#app, #overlay) .label:not(.document *) { margin-block-end: 3px; }
+  :is(#app, #overlay) .note:not(.document *) { padding-block: 6px; margin-block: 8px; }
+  :is(#app, #overlay) .empty { padding-block: 16px; }
+  :is(#app, #overlay) .calc-line:not(.document *) { padding-block: 5px; }
+  :is(#app, #overlay) .calc-line.total:not(.document *) { padding-block: 8px 0; }
+  :is(#app, #overlay) .purchase-panel h2 { margin-block-end: 6px; }
+  :is(#app, #overlay) .purchase-heading h2 { margin-block-end: 0; }
+  :is(#app, #overlay) .purchase-editor fieldset { padding-block: var(--screen-gap); }
+  :is(#app, #overlay) :is(.purchase-count, .purchase-note) { margin-block: 5px; }
+
+  #app :is(.al-overview, .plan-toolbar, .plan-department-heading, .logistics-view-menu) {
+    margin-block-end: var(--screen-section-gap);
+  }
+  #app :is(.plan-toolbar, .plan-controls, .plan-metrics, .plan-calendar, .plan-calendar.montage-multi) {
+    row-gap: var(--screen-gap);
+  }
+  #app :is(.plan-day-head, .plan-metrics > div, .capacity, .logistics-day-guide > div) {
+    padding-block: var(--screen-gap);
+  }
+  #app .montage-multi .plan-day { min-height: 160px; }
+  #app .al-tile { min-height: 40px; padding-block: 5px; }
+
+  :is(#app, #overlay) table:not(.document *, .order-work-sheet *) :is(th, td) { padding-block: 6px; }
+  :is(#app, #overlay) :is(.al-table, .al-production-table, .logistics-queue) .subtext {
+    margin-block-start: 2px;
+  }
+  #overlay .cut-compact :is(.cut-material-block, .cut-material-block > .box) { padding-block: 7px; }
+  #overlay .cut-compact .cut-block-total { margin-block: 5px; }
+
+  .pc-dialog { padding-block: 12px; }
+  .pc-dialog :is(.pc-entry-list, .pc-options) { row-gap: var(--screen-gap); }
+  .pc-dialog .pc-heading { margin-block-end: var(--screen-gap); }
+  .pc-dialog .label { margin-block-end: 3px; }
+  .pc-dialog .actions { margin-block-start: 5px; }
+
+  .intake-header { padding-block: 8px; }
+  .intake-header img { height: 54px; }
+  .intake-main { padding-block: 16px; }
+  .intake-main .heading { margin-block-end: var(--screen-section-gap); }
+  .intake-main .heading h1 { margin-block: 4px; line-height: 1.25; }
+  .intake-main .heading h1::after { margin-block-start: 6px; }
+  .intake-main form { padding-block: 14px; }
+  .intake-main .label { margin-block: 6px 3px; }
+  .intake-main .actions { margin-block-start: var(--screen-section-gap); }
+  .intake-main .intake-footer { margin-block-start: var(--screen-section-gap); }
+  .intake-wizard progress { margin-block: 6px 12px; }
+  .intake-wizard :is(h2, .iw-hint) { margin-block-end: var(--screen-gap); }
+  .intake-wizard :is(.iw-grid, .iw-choices, .iw-paper-families) { row-gap: var(--screen-gap); }
+  .intake-wizard .iw-actions { margin-block-start: var(--screen-section-gap); }
+
+  .announcements-page { padding-block: 16px; }
+  .announcements-page :is(.announcements-nav, h1, h2) { margin-block-end: var(--screen-gap); }
+  .announcements-page .panel { padding-block: var(--screen-panel-padding); margin-block: var(--screen-gap); }
+  .announcements-page .announcements-body { margin-block: var(--screen-gap); }
+
+  .hr-header { padding-block: 8px; }
+  #hr-app { padding-block: 12px; }
+  .hr-login { margin-block: 14px; }
+  .hr-panel { padding-block: var(--screen-panel-padding); margin-block: var(--screen-gap); }
+  .hr-login label, .hr-actions { margin-block: var(--screen-gap); }
+  .hr-grid { row-gap: var(--screen-gap); }
+  #hr-app :is(th, td) { padding-block: 5px; }
+
+  .mobile-header { padding-block: 8px; }
+  .mobile-header img { height: 50px; }
+  #mobile-app { padding-block-start: 12px; }
+  #mobile-app :is(.card, .menu-card, .job, .notice) { padding-block: 10px; margin-block: var(--screen-gap); }
+  #mobile-app .menu-card { min-height: 60px; }
+  #mobile-app :is(.field, .order-choice) { margin-block: 7px; }
+  #mobile-app :is(h1, h2, h3) { margin-block-end: 6px; }
+}
+
+@media screen and (pointer: fine) {
+  #app .nav button { padding-block: 8px; }
+  #app .al-tiles-shortcuts .al-tile { min-height: 34px; }
+  :is(#app, #overlay) .btn:not(.document *), .pc-dialog .btn { padding-block: 5px; }
+  :is(#app, #overlay) .btn.small:not(.document *), .pc-dialog .btn.small { min-height: 24px; padding-block: 3px; }
+  .screen-back { padding-block: 5px; }
+  #overlay .drawer .tabs button { padding-block: 5px 7px; }
+  :is(#app, #overlay, .intake-main, .pc-dialog) :is(input, select).field:not(.document *) {
+    min-height: 30px;
+    height: auto;
+    padding-block: 4px;
+  }
+  :is(#app, #overlay, .intake-main, .pc-dialog) textarea.field:not(.document *) {
+    min-height: 52px;
+    padding-block: 5px;
+  }
+  #app .plan-segments button { padding-block: 6px; }
+  #app :is(.logistics-view-menu, .plan-toolbar) .btn { min-height: 30px; }
+  .intake-wizard :is(.iw-choice, .iw-paper-family, .iw-paper-weight) { padding-block: 7px; }
+  #hr-app .hr-btn { padding-block: 6px; }
+  #mobile-app :is(button, .action, input:not([type=checkbox]), select) { min-height: 36px; padding-block: 6px; }
+  #mobile-app .completion-submit { min-height: 44px; }
+}
+
+@media screen and (max-width: 760px) {
+  #app .sidebar { padding-block-start: 8px; }
+  #app .nav { margin-block-start: var(--screen-gap); }
+  #app .al-tile { min-height: 44px; }
+  .intake-wizard .iw-actions { padding-block-end: 6px; }
+}
+
+@media screen and (min-width: 761px) {
+  #overlay > .modal-backdrop:not(:has(.plan-completion)) {
+    justify-content: flex-start;
+  }
+
+  /* Give the drawer its usual width and use the sidebar offset when it fits. */
+  #overlay > .modal-backdrop:not(:has(.plan-completion))::before {
+    content: "";
+    flex: 0 1 var(--portal-menu-width, 228px);
+  }
+
+  #overlay > .modal-backdrop:not(:has(.plan-completion)) > .drawer {
+    flex: 0 0 auto;
+    max-inline-size: 100%;
+  }
+}
+
+@media screen {
+  :where(#app, #overlay, .intake-main, .announcements-page, .pc-dialog)
+  :is(.btn, .screen-back):where(:not(.primary, .orange, [aria-pressed="true"], [aria-current])),
+  :where(#hr-app) .hr-btn.hr-secondary,
+  :where(#mobile-app) :is(.action, .order-choice, .menu-card, .job):where(:not(.primary, [aria-pressed="true"])),
+  :where(#app) .al-tile:where(:not(:hover, [data-al-current="true"])) {
+    background-color: #edf2eb;
+    border-color: #c4cec0;
+  }
+
+  :is(#app, #overlay, #hr-app, #mobile-app, .intake-main, .announcements-page, .pc-dialog)
+  button:is([data-save-action], [data-next-action], [data-add-action], [data-phase-next]) {
+    background: var(--action-fill);
+    border-color: var(--action-border, var(--action-fill));
+    color: var(--action-ink);
+  }
+
+  :is(#app, #overlay, #hr-app, #mobile-app, .intake-main, .announcements-page, .pc-dialog)
+  button:is([data-save-action], [data-next-action], [data-add-action], [data-phase-next]):is(:hover, :focus-visible):not(:disabled) {
+    background: var(--action-hover);
+    border-color: var(--action-border, var(--action-hover));
+    color: var(--action-ink);
+  }
+
+  button:is([data-next-action], [data-phase-next]) {
+    --action-fill: #fac400;
+    --action-hover: #e7b500;
+    --action-ink: #171717;
+  }
+
+  button[data-add-action] {
+    --action-fill: #dcecf6;
+    --action-hover: #c8dff0;
+    --action-ink: #18384c;
+    --action-border: #8faec5;
+  }
+
+  button[data-save-action]:not([data-phase-next]) {
+    --action-fill: #204f3c;
+    --action-hover: #173c2c;
+    --action-ink: #fff;
+  }
+}

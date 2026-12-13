@@ -1,0 +1,43 @@
+.purchase-page { display:grid; gap:.9rem }
+.purchase-panel { padding:1rem; min-width:0 }
+.purchase-panel h2 { margin:0 0 .8rem; font-size:1.125rem }
+.purchase-panel h2 small { margin-left:.35rem; color:var(--muted,#555) }
+.purchase-note { margin:.15rem 0 .65rem; color:var(--muted,#555); line-height:1.5 }
+.purchase-search,.purchase-heading,.purchase-tools {
+ display:flex; align-items:end; gap:.7rem; flex-wrap:wrap;
+}
+.purchase-search label:first-child { flex:1 1 19rem }
+.purchase-search label:nth-child(2) { flex:0 1 12rem }
+.purchase-heading { justify-content:space-between; align-items:center; margin-bottom:.7rem }
+.purchase-heading h2 { margin:0 }
+.purchase-count { margin:.8rem 0 .35rem; color:var(--muted,#555) }
+.purchase-panel th { white-space:nowrap }
+.purchase-panel td { vertical-align:middle }
+.purchase-panel .purchase-edit-cell { width:1%; padding-inline:.25rem; white-space:nowrap }
+.purchase-panel .purchase-edit-button { padding-inline:.35rem }
+.purchase-editor { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem }
+.purchase-editor fieldset {
+ min-width:0; margin:0; padding:.8rem; border:1px solid var(--line,#dedede); border-radius:8px;
+ background:#f8faf9; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-content:start; gap:.65rem;
+}
+.purchase-editor legend { padding:0 .35rem; font-weight:700 }
+.purchase-editor .wide { grid-column:1/-1 }
+.purchase-editor .calc-check { align-self:center; margin:0 }
+.purchase-total {
+ padding:.55rem .65rem; background:#ebf3ec; border-radius:6px; font-weight:700;
+ display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap;
+}
+.purchase-tools { justify-content:end; align-items:center; margin-top:.7rem }
+.purchase-supplier {
+ display:grid; grid-template-columns:minmax(7rem,1fr) auto minmax(10rem,1fr) auto;
+ align-items:center; gap:.7rem; padding:.65rem 0; border-top:1px solid var(--line,#dedede);
+}
+@media(max-width:850px) {
+ .purchase-editor { grid-template-columns:1fr }
+ .purchase-supplier { grid-template-columns:1fr auto }
+}
+@media(max-width:470px) {
+ .purchase-editor fieldset { grid-template-columns:1fr }
+ .purchase-search label:first-child,.purchase-search label:nth-child(2) { flex-basis:100% }
+ .purchase-supplier { grid-template-columns:1fr }
+}

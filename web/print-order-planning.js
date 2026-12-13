@@ -1,8 +1,11 @@
 // Ordering details belong to the planning task; quoted calculation data stays unchanged.
 const PrintOrderPlanning=(()=>{
  const suppliers=[['probo','Probo'],['print.com','Print.com'],['Ro-Wi','Ro-Wi'],['Damen drukkers','Damen'],['Veldhuizen','Veldhuizen']];
- const is=(p,route=p.route)=>(['drukwerk','drij'].includes(String(route||'').toLowerCase())||p.purchaseExternal===true)&&(p.code==='prepress'||p.workCode==='prepress'||/^prepress$/i.test(p.action||''));
+ const isPrepress=p=>p.code||p.workCode?String(p.code||p.workCode).toLowerCase()==='prepress':/\bprepress\b/i.test(p.action||'');
+ const is=(p,route=p.route)=>isPrepress(p)&&(['drukwerk','drij'].includes(String(route||'').toLowerCase())||p.purchaseExternal===true);
  const destinations=new Map(),loading=new Map();
+ const productionOverride=(p,route=p.route)=>is(p,route)&&p.productionStartDate===p.date?'':p.productionStartDate||'';
+ const executionDate=p=>p.productionStartDate||(is(p)?p.date||'':'');
  const localData=()=>typeof db==='undefined'?{}:db;
  function customerNumber(p){const data=localData(),line=[...(data.orders||[]),...(data.requests||[])].find(l=>String(l.id)===String(p.lineId||p.sourceLineId||p.order)),header=(data.orderHeaders||[]).find(h=>String(h.orderNumber)===String(p.orderNumber));return Number(p.customerNumber||line?.customerNumber||header?.customerNumber)||0;}
  function addressText(a){return [a?.name,a?.contact,a?.street,[a?.postalCode,a?.city].filter(Boolean).join(' '),a?.country].filter(Boolean).join(' · ');}
@@ -13,12 +16,82 @@ const PrintOrderPlanning=(()=>{
  async function loadAddresses(n){if(destinations.has(n))return;if(!loading.has(n))loading.set(n,(async()=>{if(typeof Directory==='undefined')throw Error('Klantadressen zijn hier niet beschikbaar.');const data=await Directory.customer(n,{refresh:true});if(Number(data.customer.number)!==n)throw Error('Het klantnummer van het adres klopt niet.');destinations.set(n,addressChoices(data));})().finally(()=>loading.delete(n)));return loading.get(n);}
  function readDelivery(container,p={}){const box=container.querySelector?.('[data-purchase-delivery]');if(!box)return p;const value=k=>box.querySelector(`[data-op="${k}"],[name="${k}"]`)?.value||'';let snapshot=p.purchaseDeliveryAddress;try{snapshot=JSON.parse(box.dataset.purchaseSnapshot||'null')||snapshot;}catch{}return {...p,purchaseDeliveryAddress:snapshot,customerNumber:Number(box.dataset.customerNumber)||customerNumber(p),purchaseDeliveryMode:value('purchaseDeliveryMode')||'stunnenberg',purchaseDeliveryAddressId:value('purchaseDeliveryAddressId'),purchaseOtherAddress:value('purchaseOtherAddress')};}
  async function hydrate(root=document){for(const box of root.querySelectorAll?.('[data-purchase-delivery]')||[]){if(box.querySelector('[data-purchase-destination]')?.value!=='customer')continue;const n=Number(box.dataset.customerNumber);if(!n||destinations.has(n))continue;const before=readDelivery({querySelector:()=>box});try{await loadAddresses(n);if(box.isConnected===false||box.querySelector('[data-purchase-destination]')?.value!=='customer')continue;const selected=box.querySelector('[data-purchase-address-id]')?.value||before.purchaseDeliveryAddressId;const html=deliveryFields({...before,purchaseDeliveryAddressId:selected},box.dataset.purchaseMode),temp=document.createElement('div');temp.innerHTML=html;box.querySelector('[data-purchase-address-area]').innerHTML=temp.querySelector('[data-purchase-address-area]').innerHTML;}catch{if(box.isConnected!==false&&!box.querySelector('[data-purchase-address-id]'))box.querySelector('[data-purchase-address-area]').innerHTML='<p class="note" role="alert">Afleveradressen ophalen is niet gelukt. Open het planitem opnieuw of kies Anders en vul het adres in.</p>';}}}
- document.addEventListener('change',e=>{if(!e.target.matches?.('[data-purchase-destination]'))return;const box=e.target.closest('[data-purchase-delivery]'),p=readDelivery({querySelector:()=>box});box.outerHTML=deliveryFields(p,box.dataset.purchaseMode);hydrate();});
+ function syncExecutionDate(input){
+  const row=input?.closest?.('[data-op-key],#plan-edit');
+  const execution=row?.querySelector('[data-prepress-default-day]');
+  if(!execution)return;
+  const day=DateFields.iso(input.value);
+  if(!day&&input.value.trim())return;
+  if(!execution.value.trim()||DateFields.iso(execution.value)===execution.dataset.prepressDefaultDay){
+   execution.value=dateFieldValue(day,execution.dataset.calendarFormat);
+   execution.setCustomValidity('');
+  }
+  execution.dataset.prepressDefaultDay=day;
+ }
+ document.addEventListener('change',e=>{
+  if(e.target.matches?.('[data-op="date"],#plan-edit [name="date"]'))syncExecutionDate(e.target);
+  if(e.target.matches?.('[data-prepress-default-day]')&&!e.target.value.trim()){
+   e.target.value=dateFieldValue(e.target.dataset.prepressDefaultDay,e.target.dataset.calendarFormat);
+   e.target.setCustomValidity('');
+  }
+  if(!e.target.matches?.('[data-purchase-destination]'))return;const box=e.target.closest('[data-purchase-delivery]'),p=readDelivery({querySelector:()=>box});box.outerHTML=deliveryFields(p,box.dataset.purchaseMode);hydrate();});
  function defaults(c,line){return {purchaseExternal:!['drukwerk','drij'].includes(String(line.route||'').toLowerCase()),purchaseItem:c.description||line.printCalculation?.product||line.subject||'',purchaseSupplier:String(c.supplier||'').trim().toLowerCase()==='anders'?String(c.supplierOther||'').trim():String(c.supplier||'').trim(),purchaseExpectedDate:c.confirmedDate||c.expectedDate||''};}
  function fromLine(line){if(!line)return null;const external=line.clothCalculation||(line.displayCalculation?.mode==='external'?line.displayCalculation:null),components=line.printCalculation?.components||[];const c=external||components.find(c=>['print','purchase','finish'].includes(c.kind)&&String(c.supplier==='anders'?c.supplierOther:c.supplier||'').trim());if(!c)return null;const result=defaults({...c,description:c.description||line.subject||c.subject},line);return result.purchaseSupplier?result:null;}
- function fields(p,mode='op'){if(!is(p))return '';const attr=key=>mode==='op'?`data-op="${key}"`:`name="${key}"`,known=suppliers.some(([v])=>v.toLowerCase()===String(p.purchaseSupplier||'').toLowerCase()),extra=p.purchaseSupplier&&!known?[[p.purchaseSupplier,p.purchaseSupplier]]:[],selected=String(p.purchaseSupplier||'').toLowerCase();return `<section class="op-purchase box"><h4>Prepress · bestellen bij derden</h4><div class="op-purchase-grid"><label><span class="label">Wat wordt besteld</span><input class="field" ${attr('purchaseItem')} value="${esc(p.purchaseItem||p.subject||p.label||'')}" placeholder="Bijvoorbeeld brochures"></label><label><span class="label">Waar wordt besteld</span><select class="field" ${attr('purchaseSupplier')}><option value="">Kies leverancier</option>${[...suppliers,...extra].map(([v,l])=>`<option value="${esc(v)}" ${v.toLowerCase()===selected?'selected':''}>${esc(l)}</option>`).join('')}</select></label><label><span class="label">Verwachte aflevering</span><input class="field" ${attr('purchaseExpectedDate')} data-date inputmode="numeric" placeholder="dd-mm-jjjj" value="${DateFields.show(p.purchaseExpectedDate||'')}"></label></div>${deliveryFields(p,mode)}<p class="subtext">De gekozen medewerker bestelt. De werkdag hierboven is de geplande besteldag.</p></section>`;}
- function values(p,people=p.people||[]){const mode=p.purchaseDeliveryMode||'stunnenberg',address=destination(p);return {purchaseExternal:p.purchaseExternal===true,customerNumber:customerNumber(p),purchaseDeliveryMode:mode,purchaseDeliveryAddressId:mode==='customer'?String(p.purchaseDeliveryAddressId||''):'',purchaseDeliveryAddress:address?structuredClone(address):null,purchaseOtherAddress:mode==='other'?String(p.purchaseOtherAddress||'').trim():'',purchaseItem:String(p.purchaseItem||'').trim(),purchaseSupplier:String(p.purchaseSupplier||'').trim(),purchaseExpectedDate:p.purchaseExpectedDate||'',purchaseOrderedBy:people.join(', ')};}
- function errors(p){if(!is(p))return [];const mode=p.purchaseDeliveryMode||'stunnenberg';if(!['stunnenberg','customer','other'].includes(mode))return ['Kies waar de bestelling wordt afgeleverd.'];if(mode==='other'&&!String(p.purchaseOtherAddress||'').trim())return ['Vul het andere afleveradres in.'];if(mode==='customer'&&!destination(p))return ['Kies een volledig afleveradres van deze klant.'];if(!p.purchaseExpectedDate)return [];if(!/^\d{4}-\d{2}-\d{2}$/.test(p.purchaseExpectedDate)||!DateFields.iso(DateFields.show(p.purchaseExpectedDate)))return ['Vul een geldige verwachte afleverdatum in.'];if(p.date&&p.purchaseExpectedDate<p.date)return ['De verwachte aflevering ligt vóór de geplande besteldag.'];return [];}
- function summary(p){if(!is(p))return '';return ['Bestellen: '+(p.purchaseItem||p.subject||p.label||'drukwerk'),p.purchaseSupplier,p.purchaseExpectedDate?'levering '+DateFields.show(p.purchaseExpectedDate):'',p.purchaseDeliveryMode==='other'?p.purchaseOtherAddress:p.purchaseDeliveryMode==='customer'?addressText(p.purchaseDeliveryAddress):'Stunnenberg'].filter(Boolean).join(' · ');}
- return {is,defaults,fromLine,fields,values,errors,summary,customerNumber,addressChoices,destination,deliveryFields,readDelivery,hydrate};
+ const dateFieldValue=(value,format)=>format==='slash'?DateFields.input(value):DateFields.show(value);
+ function dateField(p,key,mode){
+  const attr=mode==='op'?'data-op':'name';
+  const execution=key==='productionStartDate';
+  const label=execution?'Uitvoeringsdatum':'Verwachte aflevering';
+  const value=execution?executionDate(p):p.purchaseExpectedDate||'';
+  const hint=execution?'title="Startdatum productie of datum waarop je de bestanden uploadt"':'';
+  const defaultDay=execution&&is(p)?`data-prepress-default-day="${DateFields.iso(p.date)}"`:'';
+  return `<label class="${execution?'op-prepress-execution':'op-prepress-expected'}"><span class="label">${label}</span><input class="field" ${attr}="${key}" ${hint} ${defaultDay} data-date ${mode==='op'?'data-calendar-format="slash"':''} inputmode="numeric" placeholder="${mode==='op'?'dd/mm/yyyy':'dd-mm-jjjj'}" value="${esc(dateFieldValue(value,mode==='op'?'slash':'dash'))}"></label>`;
+ }
+ function fields(p,mode='op'){
+  if(!is(p))return '';
+  const dates=mode==='op'?'':`<div class="op-prepress-dates">${dateField(p,'productionStartDate',mode)}${dateField(p,'purchaseExpectedDate',mode)}</div>`;
+  const attr=key=>mode==='op'?`data-op="${key}"`:`name="${key}"`;
+  const selected=String(p.purchaseSupplier||'').toLowerCase();
+  const known=suppliers.some(([value])=>value.toLowerCase()===selected);
+  const extra=p.purchaseSupplier&&!known?[[p.purchaseSupplier,p.purchaseSupplier]]:[];
+  const heading='<h4>Prepress · bestellen bij derden</h4>';
+  const description=`<label><span class="label">Wat wordt besteld</span><input class="field" ${attr('purchaseItem')} value="${esc(p.purchaseItem||p.subject||p.label||'')}" placeholder="Bijvoorbeeld brochures"></label>`;
+  const supplier=`<label><span class="label">Waar wordt besteld</span><select class="field" ${attr('purchaseSupplier')}><option value="">Kies leverancier</option>${[...suppliers,...extra].map(([value,label])=>`<option value="${esc(value)}" ${value.toLowerCase()===selected?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`;
+  const delivery=deliveryFields(p,mode);
+  if(mode==='op')return `<section class="op-purchase-description">${heading}${description}</section>
+    ${dateField(p,'productionStartDate',mode)}
+    <div class="op-purchase-supplier">${supplier}</div>
+    ${dateField(p,'purchaseExpectedDate',mode)}
+    <div class="op-purchase-destination">${delivery}</div>`;
+  return `<section class="op-purchase box">${heading}<div class="op-purchase-grid">${description}${supplier}</div>${dates}${delivery}</section>`;
+ }
+ function values(p,people=p.people||[]){
+  if(!is(p))return {};
+  const dates={productionStartDate:executionDate(p),purchaseExpectedDate:p.purchaseExpectedDate||''};
+  const mode=p.purchaseDeliveryMode||'stunnenberg',address=destination(p);return {...dates,purchaseExternal:p.purchaseExternal===true,customerNumber:customerNumber(p),purchaseDeliveryMode:mode,purchaseDeliveryAddressId:mode==='customer'?String(p.purchaseDeliveryAddressId||''):'',purchaseDeliveryAddress:address?structuredClone(address):null,purchaseOtherAddress:mode==='other'?String(p.purchaseOtherAddress||'').trim():'',purchaseItem:String(p.purchaseItem||'').trim(),purchaseSupplier:String(p.purchaseSupplier||'').trim(),purchaseOrderedBy:people.join(', ')};}
+ function errors(p,previous){
+  if(!is(p))return [];
+  const errors=[],start=executionDate(p),expected=p.purchaseExpectedDate;
+  // Older entries can still be edited on their existing day.
+  const requireDates=!previous||previous.date!==p.date||!!(productionOverride(p)||(previous.productionStartDate&&previous.purchaseExpectedDate));
+  const valid=date=>DateFields.iso(date)===date;
+  if((requireDates&&!start)||(start&&!valid(start)))errors.push('Vul een geldige uitvoeringsdatum in.');
+  else if(start&&p.date&&start<p.date)errors.push('De uitvoeringsdatum ligt vóór de geplande prepressdag.');
+  if((requireDates&&!expected)||(expected&&!valid(expected)))errors.push('Vul een geldige verwachte leverdatum in.');
+  else if(expected&&start&&valid(start)&&expected<start)errors.push('De verwachte levering ligt vóór de uitvoeringsdatum.');
+  else if(expected&&p.date&&expected<p.date)errors.push('De verwachte levering ligt vóór de geplande prepressdag.');
+  const mode=p.purchaseDeliveryMode||'stunnenberg';
+  if(!['stunnenberg','customer','other'].includes(mode))errors.push('Kies waar de bestelling wordt afgeleverd.');
+  if(mode==='other'&&!String(p.purchaseOtherAddress||'').trim())errors.push('Vul het andere afleveradres in.');
+  if(mode==='customer'&&!destination(p))errors.push('Kies een volledig afleveradres van deze klant.');
+  return errors;
+ }
+ function summary(p){
+  if(!isPrepress(p))return '';
+  const dates=[p.productionStartDate?'uitvoering '+DateFields.show(p.productionStartDate):'',p.purchaseExpectedDate?'verwachte levering '+DateFields.show(p.purchaseExpectedDate):''];
+  if(!is(p))return dates.filter(Boolean).join(' · ');
+  const delivery=p.purchaseDeliveryMode==='other'?p.purchaseOtherAddress:p.purchaseDeliveryMode==='customer'?addressText(p.purchaseDeliveryAddress):'Stunnenberg';
+  return ['Bestellen: '+(p.purchaseItem||p.subject||p.label||'drukwerk'),p.purchaseSupplier,...dates,delivery].filter(Boolean).join(' · ');
+ }
+ return {is,isPrepress,productionOverride,syncExecutionDate,defaults,fromLine,fields,values,errors,summary,customerNumber,addressChoices,destination,deliveryFields,readDelivery,hydrate};
 })();

@@ -5,39 +5,236 @@ const CloudStorage=(()=>{
  const html=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
  const stamp=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
  const recordKey=(kind,id)=>kind+'|'+id;
+ // Older display formatting can be present in the browser cache. Keep the
+ // confirmed values from central storage and retain pending workflow changes.
+ function restoreOrderFormatting(record,stored){
+  if(!record||!stored||stored.deleted||stored.data.central!==true||record.data.central!==true)return record;
+  const fields=record.kind==='orderHeaders'?['client','title']:record.kind==='orders'?['approvedSnapshot']:[];
+  if(!fields.length)return record;
+  const data={...record.data};
+  for(const field of fields){
+   if(Object.hasOwn(stored.data,field))data[field]=structuredClone(stored.data[field]);
+   else delete data[field];
+  }
+  return {...record,data};
+ }
  function managed(kind,data,source=db,id=data?.id){
  if(kind==='orders'||kind==='orderHeaders')return data?.central===true;
  if(kind==='plan')return data?.central===true||baseline.has(recordKey(kind,id))||(source.orders||[]).some(o=>o.central&&String(o.id)===String(data?.sourceLineId))||!!(source.requests||[]).find(r=>String(r.id)===String(data?.sourceLineId)&&Number(r.customerNumber)>0&&baseline.has(recordKey('requests',r.id)));
  if(kind==='orderPlanningSettings')return baseline.has(recordKey(kind,id))||(source.orderHeaders||[]).some(h=>h.central&&(h.routes||[]).some(route=>route+':'+h.orderNumber===id));
  return true;
  }
- function snapshot(source=db){const clean=typeof QuickCalculations==='undefined'?source:QuickCalculations.persistentSnapshot(source),records=new Map();for(const kind of kinds){const rows=arrays.has(kind)?(clean[kind]||[]).map(data=>[data.id,data]):Object.entries(clean[kind]||{});for(const [id,data] of rows)if(id&&data&&managed(kind,data,clean,id)){const value=structuredClone(data);if(kind==='plan')value.central=true;records.set(recordKey(kind,id),{id:String(id),kind,data:value,deleted:false});}}return records;}
+ function snapshot(source=db){const clean=typeof QuickCalculations==='undefined'?source:QuickCalculations.persistentSnapshot(source),records=new Map();for(const kind of kinds){const rows=arrays.has(kind)?(clean[kind]||[]).map(data=>[data.id,data]):Object.entries(clean[kind]||{});for(const [id,data] of rows)if(id&&data&&managed(kind,data,clean,id)){const value=structuredClone(data);if(kind==='plan')value.central=true;const key=recordKey(kind,id);records.set(key,restoreOrderFormatting({id:String(id),kind,data:value,deleted:false},baseline.get(key)));}}return records;}
  async function signature(record){return stamp({data:record.data,deleted:record.deleted});}
- async function api(action,payload){const path=action==='read'?'read?kind='+encodeURIComponent(payload.kind)+'&offset='+payload.offset:action;const r=await fetch('/api/cloud/'+path,{method:['write','create-order'].includes(action)?'POST':'GET',credentials:'same-origin',cache:'no-store',...(['write','create-order'].includes(action)?{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});const data=await r.json();if(!r.ok)throw Error(data.error||'Centrale opslag is niet bereikbaar.');return data;}
+ async function api(action,payload){const path=action==='read'?'read?kind='+encodeURIComponent(payload.kind)+'&offset='+payload.offset:action;const post=!['read','status','quote-link-updates'].includes(action);const r=await fetch('/api/cloud/'+path,{method:post?'POST':'GET',credentials:'same-origin',cache:'no-store',...(post?{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});const data=await r.json();if(!r.ok)throw Error(data.error||'Centrale opslag is niet bereikbaar.');return data;}
  async function remote(){const records=new Map();for(const kind of kinds){let offset=0,more=true;while(more){const result=await api('read',{kind,offset});for(const r of result.records)records.set(recordKey(kind,r.id),{...r,kind,hash:await signature(r)});more=result.more;offset+=50;}}return records;}
+ async function currentPlanning(){
+  const rows=new Map();
+  for(let offset=0;;offset+=50){
+   const page=await api('read',{kind:'plan',offset});
+   for(const record of page.records)rows.set(String(record.id),record);
+   if(!page.more)break;
+  }
+  const local=(db.plan||[]).filter(row=>!rows.has(String(row.id))&&!row.central);
+  return [...local,...[...rows.values()].filter(row=>!row.deleted).map(row=>row.data)];
+ }
  function storedMeta(){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
  function persistMeta(){const entries={};for(const [id,r] of baseline)entries[id]={revision:r.revision,hash:r.hash};localStorage.setItem(key,JSON.stringify({connected:true,entries,lastSave}));}
- function repaint(){if(typeof view!=='undefined'&&view==='Centrale opslag'&&typeof render==='function')render();else{for(const node of document.querySelectorAll?.('[data-cloud-banner]')||[])node.outerHTML=banner();}}
- function banner(){if(typeof clientMode!=='undefined'&&clientMode)return '';const message=mode==='off'?'Centrale opslag klaar om aan te sluiten':mode==='checking'?'Centrale opslag controleren…':mode==='error'?'Centrale opslag vraagt aandacht':busy?'Centraal opslaan…':'Aanvragen, calculaties, orders en planning centraal opgeslagen';return `<div class="cloud-banner" data-cloud-banner><span>${html(message)}${mode==='error'?' · '+html(error):''}</span><button type="button" class="textlink" data-cloud-open>${mode==='off'?'Aansluiten':'Bekijken'}</button></div>`;}
- function page(){const records=snapshot(),counts=Object.fromEntries(kinds.map(k=>[k,[...records.values()].filter(r=>r.kind===k).length]));return `<section class="heading"><div><h1>Centrale opslag.</h1><p>Aanvragen, calculaties, nieuwe orders en planning centraal bewaren.</p></div></section><section class="panel cloud-panel"><h2>${mode==='connected'?'Deze browser is aangesloten':mode==='error'?'Controle nodig':'Overstappen naar centrale opslag'}</h2><p>De bestaande browsergegevens blijven als kopie behouden. Iedere aanvraag, calculatieregel en klantmutatie wordt afzonderlijk opgeslagen. Een wijziging elders wordt niet stilzwijgend overschreven.</p><div class="kv">${[['Aanvragen / dossierkoppen',counts.dossiers],['Calculatieregels',counts.requests],['Klant-, contact- en adresmutaties',counts.customerRecords],['Factuur- en btw-instellingen',counts.billingFinance+counts.customerVatRates],['Centrale orders',counts.orderHeaders],['Centrale orderregels',counts.orders],['Centrale planningsregels',counts.plan]].map(([label,n])=>`<div><span>${label}</span><strong>${n}</strong></div>`).join('')}</div>${error?`<p class="note" role="alert">${html(error)}</p>`:''}<div class="actions"><button class="btn primary" data-cloud-upload ${busy?'disabled':''}>${mode==='connected'||mode==='error'?'Lokale wijzigingen opnieuw centraal opslaan':'Gegevens uit deze browser centraal bewaren'}</button><button class="btn" data-cloud-download ${busy?'disabled':''}>Centrale gegevens ophalen</button><button class="btn" data-cloud-backup>Lokale veiligheidskopie downloaden</button></div><p class="subtext">${lastSave?'Laatste centrale opslag: '+html(new Date(lastSave).toLocaleString('nl-NL')):''}</p><h3>Deze stap</h3><p>Aanvraagkoppen, calculatieregels, klantmutaties, factuurinstellingen en btw-keuzes. Nieuwe orders worden met één centraal nummer vastgelegd; hun planningsregels en leverafspraken worden eveneens centraal bewaard.</p><h3>Volgende stap</h3><p>Dagafwijkingen, stamgegevens, centrale offertenummering en het oorspronkelijke Access-orderarchief volgen nog. Nieuwe orders krijgen hun nummer centraal en bewaren hun regels en planning in Supabase. Oudere lokaal aangemaakte orders blijven in deze browser behouden en moeten afzonderlijk worden overgenomen. De Microsoft-login volgt na de configuratie door ICT.</p><p class="subtext">‘Bekijk als klant’ blijft een demo. Deze aansluiting verleent geen externe klanttoegang en verstuurt geen e-mail.</p></section>`;}
+ function repaint(){if(typeof view!=='undefined'&&view==='Centrale opslag'&&typeof render==='function')render();}
+ function page(){const records=snapshot(),counts=Object.fromEntries(kinds.map(k=>[k,[...records.values()].filter(r=>r.kind===k).length]));return `<section class="heading"><div><h1>Centrale opslag.</h1><p>Aanvragen, calculaties, nieuwe orders en planning centraal bewaren.</p></div></section><section class="panel cloud-panel"><h2>${mode==='connected'?'Deze browser is aangesloten':mode==='error'?'Controle nodig':'Overstappen naar centrale opslag'}</h2><p>De bestaande browsergegevens blijven als kopie behouden. Iedere aanvraag, calculatieregel en klantmutatie wordt afzonderlijk opgeslagen. Een wijziging elders wordt niet stilzwijgend overschreven.</p><div class="kv">${[['Aanvragen / dossierkoppen',counts.dossiers],['Calculatieregels',counts.requests],['Klant-, contact- en adresmutaties',counts.customerRecords],['Factuur- en btw-instellingen',counts.billingFinance+counts.customerVatRates],['Centrale orders',counts.orderHeaders],['Centrale orderregels',counts.orders],['Centrale planningsregels',counts.plan]].map(([label,n])=>`<div><span>${label}</span><strong>${n}</strong></div>`).join('')}</div>${error?`<p class="note" role="alert">${html(error)}</p>`:''}<div class="actions"><button class="btn primary" data-cloud-upload ${busy?'disabled':''} data-save-action>${mode==='connected'||mode==='error'?'Lokale wijzigingen opnieuw centraal opslaan':'Gegevens uit deze browser centraal bewaren'}</button><button class="btn" data-cloud-download ${busy?'disabled':''}>Centrale gegevens ophalen</button><button class="btn" data-cloud-backup>Lokale veiligheidskopie downloaden</button></div><p class="subtext">${lastSave?'Laatste centrale opslag: '+html(new Date(lastSave).toLocaleString('nl-NL')):''}</p><h3>Deze stap</h3><p>Aanvraagkoppen, calculatieregels, klantmutaties, factuurinstellingen en btw-keuzes. Nieuwe orders worden met één centraal nummer vastgelegd; hun planningsregels en leverafspraken worden eveneens centraal bewaard.</p><h3>Volgende stap</h3><p>Dagafwijkingen, stamgegevens, centrale offertenummering en het oorspronkelijke Access-orderarchief volgen nog. Nieuwe orders krijgen hun nummer centraal en bewaren hun regels en planning in Supabase. Oudere lokaal aangemaakte orders blijven in deze browser behouden en moeten afzonderlijk worden overgenomen. De Microsoft-login volgt na de configuratie door ICT.</p><p class="subtext">‘Bekijk als klant’ blijft een demo. Deze aansluiting verleent geen externe klanttoegang en verstuurt geen e-mail.</p></section>`;}
  function backup(){const value=JSON.stringify(db);if(!localStorage.getItem(backupKey))localStorage.setItem(backupKey,value);else if(localStorage.getItem(backupKey)!==value)localStorage.setItem(backupKey+'-latest',value);}
  function cache(){localStorage.setItem('dse-prototype-v1',JSON.stringify(typeof QuickCalculations==='undefined'?db:QuickCalculations.persistentSnapshot(db)));}
  function apply(records,fresh=false){const draft={...db},temporaryRequests=(db.requests||[]).filter(r=>r.standalonePurpose==='temporary'),temporaryDossiers=(db.dossiers||[]).filter(r=>r.standalonePurpose==='temporary');for(const kind of kinds){const rows=[...records.values()].filter(r=>r.kind===kind&&!r.deleted);if(arrays.has(kind)){const incoming=rows.map(r=>structuredClone(r.data)),keep=!fresh&&['orders','orderHeaders','plan'].includes(kind)?(db[kind]||[]).filter(r=>!managed(kind,r,draft)):[];if(keep.some(a=>incoming.some(b=>String(a.id)===String(b.id))))throw Error('Een lokaal order- of planningsnummer is centraal al in gebruik. Je lokale kopie is behouden.');draft[kind]=[...incoming,...keep];}else{const keep=!fresh&&kind==='orderPlanningSettings'?Object.fromEntries(Object.entries(db[kind]||{}).filter(([id,data])=>!managed(kind,data,draft,id))):{};draft[kind]={...keep,...Object.fromEntries(rows.map(r=>[r.id,structuredClone(r.data)]))};}}
+ if(typeof MapOptions!=='undefined')MapOptions.normalizeRecords(draft);
  draft.requests.push(...temporaryRequests.filter(r=>!draft.requests.some(x=>x.id===r.id)));draft.dossiers.push(...temporaryDossiers.filter(r=>!draft.dossiers.some(x=>x.id===r.id)));localStorage.setItem('dse-prototype-v1',JSON.stringify(typeof QuickCalculations==='undefined'?draft:QuickCalculations.persistentSnapshot(draft)));for(const kind of kinds)db[kind]=draft[kind];}
- async function mergeForUpload(local,cloud,meta){const merged=new Map(local),base=new Map();for(const [id,c] of cloud){const old=meta?.entries?.[id],l=local.get(id),lh=l?await signature(l):null;if(lh===c.hash){base.set(id,c);continue;}if(!old){if(l)throw Error('Een lokale en centrale versie verschillen. Download eerst je lokale veiligheidskopie en kies bewust voor centrale gegevens ophalen.');if(!c.deleted)merged.set(id,c);base.set(id,c);}else if(lh===old.hash){merged.set(id,c);base.set(id,c);}else{base.set(id,{...c,revision:old.revision,hash:old.hash});}}for(const id of Object.keys(meta?.entries||{}))if(!cloud.has(id))throw Error('Eerder opgeslagen centrale gegevens ontbreken. Je lokale kopie is behouden.');return {merged,base};}
+ async function mergeForUpload(local,cloud,meta){const merged=new Map(local),base=new Map();for(const [id,c] of cloud){if(c.kind==='requests'&&c.deleted&&typeof LegacyExamples!=='undefined'&&LegacyExamples.enabled&&LegacyExamples.archivedRequest(c.data)){merged.delete(id);base.set(id,c);continue;}const old=meta?.entries?.[id],l=restoreOrderFormatting(local.get(id),c),lh=l?await signature(l):null;if(l)merged.set(id,l);if(lh===c.hash){base.set(id,c);continue;}if(!old){if(l)throw Error('Een lokale en centrale versie verschillen. Download eerst je lokale veiligheidskopie en kies bewust voor centrale gegevens ophalen.');if(!c.deleted)merged.set(id,c);base.set(id,c);}else if(lh===old.hash){merged.set(id,c);base.set(id,c);}else{base.set(id,{...c,revision:old.revision,hash:old.hash});}}for(const id of Object.keys(meta?.entries||{}))if(!cloud.has(id))throw Error('Eerder opgeslagen centrale gegevens ontbreken. Je lokale kopie is behouden.');return {merged,base};}
  async function upload(){if(busy||clientMode)return;busy=true;error='';repaint();try{const local=snapshot(),localBefore=JSON.stringify([...local.values()]),meta=storedMeta(),cloud=await remote();if(JSON.stringify([...snapshot().values()])!==localBefore)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Klik opnieuw om de laatste versie over te nemen.');const {merged,base}=await mergeForUpload(local,cloud,meta);backup();apply(merged);baseline=base;mode='connected';persistMeta();}catch(e){mode='error';error=e.message;}finally{busy=false;repaint();}if(mode==='connected')await flush();}
  async function download(){if(busy||clientMode)return;if(snapshot().size&&!window.confirm('De centrale aanvragen en klantmutaties openen? De huidige gegevens worden eerst als lokale veiligheidskopie bewaard. Niet centraal opgeslagen wijzigingen blijven alleen in die kopie staan.'))return;busy=true;error='';repaint();try{const before=JSON.stringify([...snapshot().values()]),records=await remote();if(JSON.stringify([...snapshot().values()])!==before)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Klik opnieuw om de laatste versie te behouden.');if(![...records.values()].some(r=>!r.deleted)&&snapshot().size)throw Error('Er staan nog geen gegevens centraal. Kies eerst gegevens uit deze browser centraal bewaren.');backup();apply(records);baseline=records;mode='connected';lastSave=new Date().toISOString();persistMeta();}catch(e){mode='error';error=e.message;}finally{busy=false;repaint();if(typeof render==='function')render();}}
  async function flush(){if(busy||mode!=='connected'||clientMode)return;busy=true;repaint();try{for(let pass=0;pass<8;pass++){const current=snapshot(),changes=[];for(const [id,r] of current){const hash=await signature(r),old=baseline.get(id);if(!old||old.hash!==hash)changes.push({...r,hash,revision:old?.revision||0});}for(const [id,old] of baseline)if(!old.deleted&&!current.has(id))changes.push({...old,deleted:true,hash:await signature({...old,deleted:true})});if(!changes.length)break;changes.sort((a,b)=>kinds.indexOf(a.kind)-kinds.indexOf(b.kind));for(const r of changes){const response=await api('write',{kind:r.kind,id:r.id,data:r.data,deleted:r.deleted,revision:r.revision});const canonical=response.data?{...r,data:response.data}:r;canonical.hash=await signature(canonical);if(response.data){const live=snapshot().get(recordKey(r.kind,r.id));if(live&&await signature(live)===r.hash){if(arrays.has(r.kind)){const i=(db[r.kind]||[]).findIndex(x=>String(x.id)===r.id);if(i>=0)db[r.kind][i]=structuredClone(response.data);}else{db[r.kind]??={};db[r.kind][r.id]=structuredClone(response.data);}cache();}}baseline.set(recordKey(r.kind,r.id),{...canonical,revision:response.revision});lastSave=new Date().toISOString();persistMeta();}}
  }catch(e){mode='error';error=e.message;}finally{busy=false;repaint();}}
+ async function adoptCustomer(records){if(clientMode)throw Error('Alleen medewerkers kunnen klantgegevens overnemen.');for(const row of records||[]){if(row.kind!=='customerRecords'||!row.data?.customerNumber||!row.revision)continue;const record={...row,hash:await signature(row)};db.customerRecords??={};db.customerRecords[row.id]=structuredClone(row.data);baseline.set(recordKey('customerRecords',row.id),record);}cache();persistMeta();}
+ async function customerChange(kind,id,message){
+ if(!clientMode||!['requests','orders'].includes(kind))throw Error('Open het project vanuit je klantoverzicht.');
+ const local=(db[kind]||[]).find(r=>r.id===id);if(!local||!(kind==='orders'?customerOwnsOrder(local):Zonwering.matches(local)))throw Error('Dit project is niet beschikbaar.');
+ const text=String(message||'').trim();if(!text||text.length>4000)throw Error('Vul je aanpassing in (maximaal 4000 tekens).');
+ await idle();if(mode!=='connected')throw Error('Het verzoek is nog niet verzonden: de centrale opslag is niet verbonden. Neem contact op met Stunnenberg.');
+ const old=baseline.get(recordKey(kind,id));if(!old||old.deleted)throw Error('Dit project is nog niet centraal beschikbaar. Het verzoek is niet verzonden.');
+ const data=structuredClone(old.data),change={id:crypto.randomUUID(),message:text,createdAt:new Date().toISOString(),customerNumber:Zonwering.customerNumber(),status:'open'};data.customerChanges??=[];data.customerChanges.push(change);
+ const response=await api('write',{kind,id,data,deleted:false,revision:old.revision});const canonical={...old,data:response.data||data,revision:response.revision};canonical.hash=await signature(canonical);baseline.set(recordKey(kind,id),canonical);const index=db[kind].findIndex(r=>r.id===id);db[kind][index]=structuredClone(canonical.data);cache();lastSave=new Date().toISOString();persistMeta();return change;
+ }
  function saved(){if(mode!=='connected'||clientMode)return;if(!scheduled){scheduled=true;Promise.resolve().then(()=>{scheduled=false;flush();});}}
  async function boot(){const meta=storedMeta();if(typeof db==='undefined'||clientMode)return;if(!meta?.connected){if(typeof browserHadSavedData==='undefined'||browserHadSavedData)return;mode='checking';busy=true;repaint();try{const before=JSON.stringify([...snapshot().values()]),records=await remote();if(before!==JSON.stringify([...snapshot().values()]))throw Error('Er zijn intussen wijzigingen gemaakt. Open Centrale opslag om verder te gaan.');if(!records.size){mode='off';repaint();return;}backup();apply(records,true);baseline=records;mode='connected';persistMeta();if(typeof render==='function')render();}catch(e){mode='error';error=e.message;}finally{busy=false;}repaint();return;}mode='checking';busy=true;lastSave=meta.lastSave||'';repaint();try{const local=snapshot(),before=JSON.stringify([...local.values()]),cloud=await remote();if(JSON.stringify([...snapshot().values()])!==before)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Open Centrale opslag en klik opnieuw opslaan.');const {merged,base}=await mergeForUpload(local,cloud,meta);backup();apply(merged);baseline=base;mode='connected';persistMeta();if(typeof render==='function')render();busy=false;await flush();}catch(e){mode='error';error=e.message;}finally{busy=false;}repaint();}
  async function idle(){const start=Date.now();while(busy){if(Date.now()-start>25000)throw Error('De centrale opslag is nog bezig. Probeer opnieuw zodra opslaan klaar is.');await new Promise(resolve=>setTimeout(resolve,30));}}
  async function sync(){if(clientMode)throw Error('Alleen medewerkers kunnen centraal opslaan.');await idle();if(mode!=='connected')await upload();else await flush();await idle();if(mode!=='connected')throw Error(error||'Sluit eerst de centrale opslag aan.');return true;}
+ async function updateExistingOrder(kind,id,changes,expected){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een order wijzigen.');
+  const allowed=kind==='orders'?['subject','description','productSpecification','status','invoiceAdjustments','vehicleData','kenteken']:kind==='orderHeaders'?['expectedDeliveryDate','workflowHistory']:[];
+  if(!allowed.length||Object.keys(changes).some(key=>!allowed.includes(key)))throw Error('Deze ordervelden kunnen hier niet worden gewijzigd.');
+  if(Object.hasOwn(changes,'status')&&!['ordered','vervallen','zeroInvoice'].includes(changes.status))throw Error('Kies een geldige orderregelstatus.');
+  await idle();
+  const key=recordKey(kind,id),old=baseline.get(key);
+  if(mode!=='connected'||!old||old.deleted)throw Error('Haal eerst de actuele order op via Centrale opslag.');
+  busy=true;
+  try{
+   const local=restoreOrderFormatting(snapshot().get(key),old);
+   if(!local||await signature(local)!==old.hash||Object.keys(changes).some(field=>JSON.stringify(old.data[field])!==JSON.stringify(expected[field]))){
+    throw Error('De order is intussen gewijzigd. Open de actuele order opnieuw.');
+   }
+   if(Object.keys(changes).every(field=>JSON.stringify(old.data[field])===JSON.stringify(changes[field])))return;
+   const data={...old.data,...changes};
+   const response=await api('write',{kind,id,data,deleted:false,revision:old.revision});
+   const canonical={...old,data:response.data||data,revision:response.revision};
+   canonical.hash=await signature(canonical);
+   baseline.set(key,canonical);
+   const index=db[kind].findIndex(row=>String(row.id)===id);
+   if(index>=0){
+    const current=db[kind][index];
+    const updated={...canonical.data};
+    for(const [field,value] of Object.entries(current)){
+     if(!Object.hasOwn(changes,field)&&JSON.stringify(value)!==JSON.stringify(local.data[field]))updated[field]=value;
+    }
+    db[kind][index]=updated;
+   }
+   lastSave=new Date().toISOString();
+   try{cache();persistMeta();}
+   catch{throw Error('De wijziging staat centraal. De lokale kopie kon niet worden opgeslagen.');}
+  }finally{busy=false;repaint();}
+ }
+ async function acceptCentralRecords(records){
+  const updated=[];
+  for(const record of records){
+   const entry={...record,hash:await signature(record)},key=recordKey(record.kind,record.id);
+   updated.push([key,entry]);
+  }
+  const merged=snapshot();
+  for(const [key,entry] of updated)merged.set(key,entry);
+  apply(merged);
+  for(const [key,entry] of updated)baseline.set(key,entry);
+  lastSave=new Date().toISOString();persistMeta();
+ }
+ function newQuoteLink(){
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  return {token,url:'https://stunnenberg-offerte-akkoord.werkruimte-v-1901.chatgpt.site/#'+token};
+ }
+ async function issueQuoteLink(id,model,pdf,verify,token){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een klantlink maken.');
+  if(pdf.length>190000)throw Error('De offerte-pdf is te groot voor een persoonlijke link.');
+  await sync();
+  verify();
+  const target=OrderConversion.target(id);
+  const expected={header:target.dossier?baseline.get(recordKey('dossiers',target.id))?.revision:undefined,
+   lines:Object.fromEntries(target.rows.map(row=>[row.id,baseline.get(recordKey('requests',row.id))?.revision]))};
+  if(target.dossier&&!Number.isInteger(expected.header)||Object.values(expected.lines).some(x=>!Number.isInteger(x)))
+   throw Error('De offerte is nog niet centraal beschikbaar.');
+  let binary='';
+  for(let offset=0;offset<pdf.length;offset+=8192)binary+=String.fromCharCode(...pdf.subarray(offset,offset+8192));
+  const {token:issued}=await api('issue-quote-link',{sourceKey:target.sourceKey,expected,token,offer:{
+   number:String(model.number),title:model.title,version:Number(model.version)||1,pdf:btoa(binary)
+  }});
+  if(issued!==token)throw Error('De persoonlijke klantlink kon niet worden gemaakt.');
+ }
+ let checkingQuoteReplies=false;
+ async function refreshQuoteReplies(){
+  const visible=()=>!clientMode&&view==='Overzicht'&&!document.hidden&&!document.querySelector('#overlay .drawer');
+  if(checkingQuoteReplies||mode!=='connected'||busy||!visible())return;
+  checkingQuoteReplies=true;
+  try{
+   const result=await api('quote-link-updates');
+   if(busy||!visible()||!Array.isArray(result.records))return;
+   const local=snapshot();
+   const changed=result.records.filter(row=>{
+    const stored=baseline.get(recordKey(row.kind,row.id));
+    return stored&&!stored.deleted&&row.revision>stored.revision;
+   });
+   for(const row of changed){
+    const key=recordKey(row.kind,row.id);
+    if(!local.has(key)||await signature(local.get(key))!==baseline.get(key)?.hash)return;
+   }
+   if(changed.length&&!busy&&visible()){
+    const latest=snapshot();
+    if(changed.some(row=>{
+     const key=recordKey(row.kind,row.id);
+     return JSON.stringify(latest.get(key))!==JSON.stringify(local.get(key));
+    }))return;
+    await acceptCentralRecords(changed);
+    render();
+   }
+  }catch{/* Opening the workspace still reloads central records. */}
+  finally{checkingQuoteReplies=false;}
+ }
+ async function archiveRequest(id,resolve){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een aanvraag verwijderen.');
+  await sync();
+  const {group,lineIds}=resolve();
+  const groupRevision=group?baseline.get(recordKey('dossiers',id))?.revision:null;
+  const lines=Object.fromEntries(lineIds.map(lineId=>[lineId,baseline.get(recordKey('requests',lineId))?.revision]));
+  if(group&&!Number.isInteger(groupRevision)||Object.values(lines).some(revision=>!Number.isInteger(revision)))
+   throw Error('De aanvraag is nog niet centraal beschikbaar.');
+  busy=true;repaint();
+  try{
+   const result=await api('archive-request',{id,groupRevision,lines});
+   if(!result.ok||!Array.isArray(result.records))throw Error('Centrale opslag kon het verwijderen niet bevestigen.');
+   await acceptCentralRecords(result.records);
+  }finally{busy=false;repaint();}
+ }
+ async function addOrderLine(action,values){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een orderregel toevoegen.');
+  await sync();
+  const revision=baseline.get(recordKey('orderHeaders','order:'+values.orderNumber))?.revision;
+  if(!Number.isInteger(revision))throw Error('Neem deze order eerst centraal over.');
+  busy=true;repaint();
+  try{
+   const result=await api(action,{...values,revision});
+   if(!result.ok||!result.line||!Array.isArray(result.records))throw Error('De centrale opslag kon de orderregel niet bevestigen.');
+   await acceptCentralRecords(result.records);
+   return result.line;
+  }finally{busy=false;repaint();}
+ }
+ const addOrderRepair=values=>addOrderLine('add-order-repair',values);
+ const pasteOrderLine=values=>addOrderLine('paste-order-line',values);
+ async function registerInvoice(payload,checkSelection){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een factuur registreren.');
+  await sync();
+  checkSelection();
+  const expected={headers:{},lines:{}};
+  for(const item of payload.items){
+   expected.headers[item.order]=baseline.get(recordKey('orderHeaders','order:'+item.order))?.revision;
+   if(item.kind==='line')expected.lines[item.id]=baseline.get(recordKey('orders',item.id))?.revision;
+  }
+  if([...Object.values(expected.headers),...Object.values(expected.lines)].some(revision=>!Number.isInteger(revision)))throw Error('Sla de ordergegevens eerst centraal op.');
+  busy=true;repaint();
+  try{
+   const result=await api('register-invoice',{...payload,expected});
+   if(!result.ok||!Array.isArray(result.records))throw Error('De centrale registratie kon niet worden bevestigd.');
+   await acceptCentralRecords(result.records);
+   return result.number;
+  }finally{busy=false;repaint();}
+ }
+ async function registerCreditNotes(payload){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een creditfactuur registreren.');
+  await sync();
+  busy=true;repaint();
+  try{
+   const result=await api('register-credit-notes',payload);
+   if(!result.ok||!Array.isArray(result.records)||!Array.isArray(result.numbers))throw Error('De centrale registratie kon niet worden bevestigd.');
+   await acceptCentralRecords(result.records);
+   return result.numbers;
+  }finally{busy=false;repaint();}
+ }
  async function convertOrder(id,values={},expected){if(clientMode)throw Error('Alleen medewerkers kunnen een order maken.');await sync();const t=OrderConversion.target(id);if(typeof OrderPO!=='undefined'&&!OrderConversion.existing(t))OrderPO.assertCreate(t.record,values);const prior=OrderConversion.existing(t);if(prior?.central)return prior;if(expected&&expected!==JSON.stringify({record:t.record,rows:t.rows}))throw Error('De aanvraag is intussen gewijzigd. Open de ordercontrole opnieuw.');if(prior)throw Error('Deze bestaande order staat nog lokaal. Bewaar eerst een veiligheidskopie; deze order moet afzonderlijk worden overgenomen.');const versions={header:t.dossier?baseline.get(recordKey('dossiers',t.id))?.revision:undefined,lines:Object.fromEntries(t.rows.map(r=>[r.id,baseline.get(recordKey('requests',r.id))?.revision]))};if(Object.values(versions.lines).some(v=>!Number.isInteger(v)))throw Error('Sla de calculatieregels eerst centraal op.');const raw=String(values.due||'').trim(),due=raw?DateFields.iso(raw):'';if(raw&&!due)throw Error('Vul een geldige leverdatum in.');const floor=Math.max(600000,...(db.orderHeaders||[]).map(h=>/^6\d{5}$/.test(h.orderNumber)?Number(h.orderNumber):600000),...(db.orders||[]).map(o=>/^6\d{5}$/.test(o.orderNumber)?Number(o.orderNumber):600000));backup();busy=true;repaint();try{const result=await api('create-order',{sourceKey:t.sourceKey,expected:versions,values:{...values,due,numberFloor:floor}});if(!result.ok||!result.header||!Array.isArray(result.records))throw Error('De centrale orderreactie is onvolledig. Haal de centrale gegevens opnieuw op.');const merged=snapshot();for(const r of result.records)merged.set(recordKey(r.kind,r.id),{...r,hash:await signature(r)});try{apply(merged);}catch{throw Error('De order staat centraal, maar de lokale kopie kon niet worden bijgewerkt. Maak ruimte vrij en haal de centrale gegevens opnieuw op.');}for(const r of result.records)baseline.set(recordKey(r.kind,r.id),{...r,hash:await signature(r)});lastSave=new Date().toISOString();persistMeta();return result.header;}catch(e){mode='error';error=e.message;throw e;}finally{busy=false;repaint();}}
  function nextPlanId(){const values=new Uint32Array(2);crypto.getRandomValues(values);return 1000000000000+(values[0]%1000000)*4294967296+values[1];}
  function downloadBackup(){const data=JSON.stringify({eersteKopie:JSON.parse(localStorage.getItem(backupKey)||JSON.stringify(db)),laatsteKopie:JSON.parse(localStorage.getItem(backupKey+'-latest')||localStorage.getItem(backupKey)||JSON.stringify(db))}),url=URL.createObjectURL(new Blob([data],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='Stunnenberg-lokale-veiligheidskopie.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- document.addEventListener('click',e=>{const b=e.target.closest?.('[data-cloud-open],[data-cloud-upload],[data-cloud-download],[data-cloud-backup]');if(!b||clientMode)return;if(b.hasAttribute('data-cloud-open')){if(typeof closeModal==='function'){closeModal();if(document.querySelector?.('.modal-backdrop'))return;}view='Centrale opslag';render();}if(b.hasAttribute('data-cloud-upload'))upload();if(b.hasAttribute('data-cloud-download'))download();if(b.hasAttribute('data-cloud-backup'))downloadBackup();});
+ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-cloud-upload],[data-cloud-download],[data-cloud-backup]');if(!b||clientMode)return;if(b.hasAttribute('data-cloud-upload'))upload();if(b.hasAttribute('data-cloud-download'))download();if(b.hasAttribute('data-cloud-backup'))downloadBackup();});
  if(typeof window!=='undefined')window.addEventListener?.('beforeunload',e=>{if(mode==='connected'&&busy||mode==='error'){e.preventDefault();e.returnValue='';}});
+ if(typeof window!=='undefined'){
+  window.setInterval?.(refreshQuoteReplies,30000);
+  window.addEventListener?.('focus',refreshQuoteReplies);
+ }
  document.addEventListener('DOMContentLoaded',boot);
- return {page,banner,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ function archivedWork(){
+  if(clientMode)return [];
+  return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id)
+   .map(({kind,data})=>({kind,data:structuredClone(data)}));
+ }
+ return {archivedWork,archiveRequest,newQuoteLink,issueQuoteLink,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,currentPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();

@@ -2,6 +2,7 @@
   "name": "stunnenberg-werkportaal",
   "private": true,
   "scripts": {
+    "postinstall": "node scripts/prepare-pdf-assets.mjs",
     "dev": "node scripts/dev-server.mjs",
     "build": "node scripts/build-worker.mjs",
     "start": "node server.mjs",
@@ -9,7 +10,9 @@
     "test:azure": "node --test tests/azure-adapter.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.119.2"
+    "@supabase/supabase-js": "2.119.2",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.6.205"
   },
   "engines": {
     "node": "24.x"

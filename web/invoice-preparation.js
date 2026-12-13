@@ -1,0 +1,433 @@
+const InvoicePreparation=(()=>{
+ const selected=new Set();
+ const bcc='administratie@stunnenberg.nl';
+ const attachments=[
+  {name:'Leveringsvoorwaarden',path:'assets/documents/Stunnenberg_leveringsvoorwaarden.pdf'},
+  {name:'Tips & tricks',path:'assets/documents/TT_Stunnenberg_beletteringen.pdf'}
+ ];
+ const str=v=>String(v??'').trim();
+ const completeAddress=address=>['name','street','postalCode','city','country'].every(key=>str(address[key]));
+ const email=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+ const formatMoney=cents=>new Intl.NumberFormat('nl-NL',{style:'currency',currency:'EUR'}).format(cents/100);
+ const euro=v=>str(v)===''||!Number.isFinite(Number(v))?null:Math.round(Number(v)*100);
+ function group(rows){
+  const orders=new Map();
+  for(const row of rows){
+   if(!orders.has(row.id))orders.set(row.id,[]);
+   orders.get(row.id).push(row);
+  }
+  return orders;
+ }
+ const unique=values=>[...new Set(values)];
+ const invoiceLabel='Nummerreeks nog te koppelen';
+
+ const billable=line=>!['zeroinvoice','0-factuur','nulfactuur'].includes(str(line.status).toLowerCase());
+ function lineAmount(line){
+  return euro(line.price??line.printResult?.final);
+ }
+
+ function selectionFrom(rows){
+  return rows.filter(r=>selected.has(r.key)&&selectable(r));
+ }
+
+ const payer=(row,line=row.lines[0])=>line.commissionPayer||(typeof BillingSetup==='undefined'?null:BillingSetup.payer(row.head,line));
+ function payerGroup(row){
+  const target=payer(row);
+  return (row.commission?'provisie:':'factuur:')+(target?BillingSetup.payerKey(target):Number(row.head?.customerNumber));
+ }
+ function selectable(row){
+  return !row.planningOnly&&row.head?.central===true&&row.lines.some(billable)&&(payer(row)&&!payer(row).default||!ActionLists.poState(row).missing);
+ }
+
+ function selectionMessage(rows){
+  const n=selectionFrom(rows).reduce((total,r)=>total+r.lines.length,0);
+  return n?n+(n===1?' regel geselecteerd':' regels geselecteerd'):'Vink de regels aan die samen op één factuur komen.';
+ }
+
+ function payerSections(rows){
+  const sections=new Map();
+  for(const row of rows){
+   const key=payerGroup(row);
+   if(!sections.has(key))sections.set(key,[]);
+   sections.get(key).push(row);
+  }
+  return [...sections.values()].sort((a,b)=>payerLabel(a[0]).localeCompare(payerLabel(b[0]),'nl'));
+ }
+ function payerLabel(row){
+  const target=payer(row);
+  return [target?.name||row.head?.client||row.client||'Onbekende factuurontvanger',target?.addressLabel,row.commission?'Provisie':''].filter(Boolean).join(' · ');
+ }
+ function queue(rows,all,actions,orderActions){
+  const available=all.filter(r=>r.stage==='invoice');
+  for(const key of selected)if(!available.some(r=>r.key===key&&selectable(r)))selected.delete(key);
+  if(rows.length&&typeof Directory!=='undefined')void Promise.resolve().then(()=>checkVisible(rows));
+  return `<div class="invoice-queue">
+   <div class="invoice-queue-toolbar">
+    <p data-invoice-selection role="status">${esc(selectionMessage(available))}</p>
+    <button class="btn primary" type="button" data-invoice-prepare ${selectionFrom(available).length?'':'disabled'}>Factuur voorbereiden</button>
+   </div>
+   ${payerSections(rows).map(section=>`<section class="invoice-queue-recipient">
+    <h3>Factuur aan ${esc(payerLabel(section[0]))}</h3>
+    ${[...group(section)].map(([id,order])=>{
+     const first=order[0],name=first.head?.client||first.client;
+     return `<section class="invoice-queue-order" aria-label="Order ${esc(id)}">
+      <div class="invoice-queue-header"><div><strong>Order ${esc(id)} · ${esc(name)}</strong><small>${esc(first.head?.title||first.title)}</small></div>${orderActions(first)}</div>
+      ${order.map(row=>{
+       const warnings=rowWarnings(row,null);
+       return `<div class="invoice-queue-line">
+        <input type="checkbox" data-invoice-line value="${esc(row.key)}" aria-label="Regel ${esc(row.reference)} selecteren" ${selected.has(row.key)?'checked':''} ${selectable(row)?'':'disabled'}>
+        <div><strong>${esc(row.lines[0].subject||row.title)}</strong><small>${esc(row.reference)}${row.route?' · '+esc(row.route):''}${payer(row)?.name?' · Factuur aan '+esc(payer(row).name):''}</small>
+         <small class="al-due" data-invoice-check="${esc(row.key)}" ${warnings.length?'':'hidden'}>${esc(warnings.join(' · '))}</small></div>
+        <span class="invoice-line-amount">${amountText(row)}</span>
+        <div class="al-row-actions">${actions(row)}</div>
+       </div>`;
+      }).join('')}
+     </section>`;
+    }).join('')}
+   </section>`).join('')||'<p class="empty">Geen gereedgemelde orderregels in deze lijst.</p>'}
+  </div>`;
+ }
+
+ function billingHeader(row){
+  const original=row.head,target=payer(row);
+  return !target||target.default?original:{...original,customerNumber:target.customerNumber,client:target.name,
+   invoiceId:target.invoiceId,invoiceAddress:null,po:target.po,
+   workflowHistory:(original?.workflowHistory||[]).filter(event=>event.action!=='orderInvoiceAddressChanged')};
+ }
+ function poMissing(row,head,customer){
+  const target=payer(row);
+  if(target&&!target.default){
+   const sameCustomer=Number(row.head?.customerNumber)===Number(head?.customerNumber);
+   return (customer?.poRequired===true||sameCustomer&&row.head?.poRequired===true)&&!filled(target.po||(sameCustomer?row.head.po:''));
+  }
+  return head&&customer&&typeof OrderAddresses!=='undefined'?
+   OrderAddresses.poDetails(head,row.lines,customer).missing:ActionLists.poState(row).missing;
+ }
+ function rowWarnings(row,data){
+  if(row.planningOnly||!row.head?.central)return ['Ordergegevens aanvullen'];
+  const head=billingHeader(row),warnings=[];
+  if(typeof BillingSetup!=='undefined'&&row.lines.some(line=>BillingSetup.payerNeedsReview(row.head,line)))warnings.push('Factuurontvanger bevestigen');
+  if(poMissing(row,head,data?.customer))warnings.push('Verplicht PO-nummer ontbreekt');
+  if(!Number(head.customerNumber))warnings.push('Klantnummer ontbreekt');
+  if(row.lines.some(line=>lineAmount(line)===null))warnings.push('Regelbedrag ontbreekt');
+  if(data){
+   const address=billing(head,data);
+   if(!address)warnings.push('Factuuradres ontbreekt of moet worden gekozen');
+   else if(!completeAddress(address))warnings.push('Factuuradres is onvolledig');
+   if(address&&!email(str(address.invoiceEmail||address.mailAddress)))warnings.push('Factuurmailadres ontbreekt of is ongeldig');
+  }
+  return warnings;
+ }
+ async function checkVisible(rows){
+  if(clientMode)return;
+  const byKey=new Map(rows.map(row=>[row.key,row]));
+  const values=Array.from(document.querySelectorAll?.('[data-invoice-check]')||[]).flatMap(node=>{
+   const row=byKey.get(node.dataset.invoiceCheck);
+   return row?.head?.central&&!row.planningOnly?[[node,row]]:[];
+  });
+  const customers=new Map();
+  for(const [node,row] of values){
+   const number=Number(billingHeader(row).customerNumber);
+   if(!number)continue;
+   if(!customers.has(number))customers.set(number,[]);
+   customers.get(number).push([node,row]);
+  }
+  const grouped=[...customers];
+  for(let i=0;i<grouped.length;i+=6){
+   await Promise.all(grouped.slice(i,i+6).map(async([number,entries])=>{
+    if(!entries.some(([node])=>node.isConnected))return;
+    const data=await Directory.customer(number).catch(()=>null);
+    for(const [node,row] of entries){
+     if(!node.isConnected||clientMode)continue;
+     const warnings=rowWarnings(row,data);
+     if(!data)warnings.push('Factuurgegevens konden niet worden gecontroleerd');
+     node.textContent=warnings.join(' · ');
+     node.hidden=!warnings.length;
+    }
+   }));
+  }
+ }
+
+ function amountText(row){
+  const amount=row.planningOnly?null:lineAmount(row.lines[0]);
+  return amount===null?'Bedrag onbekend':formatMoney(amount);
+ }
+
+ function billing(head,data){
+  const number=Number(head.customerNumber);
+  if(!data||Number(data.customer?.number)!==number)return null;
+  if(typeof OrderAddresses!=='undefined')return OrderAddresses.billingDetails(head,data).address;
+  const addresses=(data.billing||[]).filter(b=>!b.blocked&&Number(b.customerNumber)===number);
+  const explicit=str(head.invoiceId||head.invoiceAddress?.id);
+  if(explicit)return addresses.find(b=>str(b.id)===explicit)||null;
+  const defaults=addresses.filter(b=>b.default);
+  if(defaults.length===1)return defaults[0];
+  if(addresses.length===1)return addresses[0];
+  if(addresses.length)return null;
+  const address=data.customer.invoiceAddress;
+  return address&&!address.blocked?address:null;
+ }
+
+ const filled=value=>{
+  const text=typeof value==='string'||typeof value==='number'?str(value):'';
+  return /^(?:0|—|-)$/.test(text)?'':text;
+ };
+ function invoiceDetails(line){
+  const metadata=[
+   ['Kenteken',['kenteken','plate','vehiclePlate']],['Chassisnummer',['chassisnummer','chassinummer','vin']],
+   ['Meldcode',['meldcode']],['Voertuignummer',['voertuignummer','vehicleNumber']],['Berijder',['berijder','driver','driverName']],
+   ['Leasemaatschappij',['leasemaatschappij','leaseMaatschappij','leaseCompany']],['Contractnummer',['contractnummer','contractNumber']]
+  ];
+  const details=[],vehicleSources=[line.vehicleData,line,line.vehicleSpecs,line.customerInput?.vehicleSpecs].filter(Boolean);
+  const guarantee=filled(line.garantieperiode??line.guaranteeYears);
+  if(guarantee&&(['-1','1','true'].includes(str(line.glasfolie_janee).toLowerCase())||line.type==='glasfolies'))details.push('Garantieperiode folie: '+guarantee+' jaar');
+  for(const [label,keys] of metadata){
+   const explicit=line.vehicleData&&Object.hasOwn(line.vehicleData,keys[0]);
+   const value=explicit?filled(line.vehicleData[keys[0]]):vehicleSources.flatMap(source=>keys.map(key=>filled(source[key]))).find(Boolean);
+   if(value)details.push(label+' '+value);
+  }
+  const execution=filled(line.uitvoeringsdatum??line.executionDate??line.executedAt);
+  if(execution)details.push('Uitvoeringsdatum '+DateFields.show(execution.length>=10?execution.slice(0,10):execution));
+  return details;
+ }
+ function invoiceAdjustments(line){
+  const rows=Array.isArray(line.invoiceAdjustments)?line.invoiceAdjustments:null;
+  if(rows)return rows.filter(a=>a&&['debit','credit'].includes(a.kind)&&str(a.description)&&Number.isSafeInteger(a.cents)&&a.cents>0);
+  const legacy=euro(line.creditbedrag),description=str(line.creditomschrijving);
+  return legacy&&description?[{kind:legacy<0?'credit':'debit',description,cents:Math.abs(legacy)}]:[];
+ }
+ async function prepare(rows,load,resolveTax){
+  rows=rows.map(row=>({...row,lines:row.lines.filter(billable)})).filter(row=>row.lines.length);
+  if(!rows.length)throw Error('Selecteer minstens één orderregel.');
+  if(typeof BillingSetup!=='undefined'&&unique(rows.map(payerGroup)).length>1)throw Error('Kies één factuurontvanger per factuur.');
+  const heads=[...group(rows)].map(([id,order])=>[id,billingHeader(order[0])]);
+  const customers=unique(heads.map(([,head])=>Number(head.customerNumber)||0));
+  if(customers.length>1)throw Error('Selecteer alleen orderregels van dezelfde klant voor één factuur.');
+  const errors=new Set(),details=new Map();
+  if(typeof BillingSetup!=='undefined')for(const row of rows)for(const line of row.lines){
+   if(BillingSetup.payerNeedsReview(row.head,line))errors.add('Regel '+line.id+': bevestig eerst de factuurontvanger via Factuur- en bevestigingsgegevens.');
+  }
+  const number=customers[0];
+  const data=number?await load(heads[0][1]).catch(()=>null):null;
+  if(!data)errors.add(number?'Actuele klant- en factuurgegevens konden niet worden opgehaald.':'Koppel de order aan een klantnummer.');
+  for(const [id,head] of heads){
+   const orderRows=rows.filter(row=>row.id===id);
+   if(poMissing({...orderRows[0],lines:orderRows.flatMap(row=>row.lines)},head,data?.customer))errors.add('Order '+id+': GeenPO nummer bekend!!!');
+   const address=billing(head,data);
+   const tax=address?resolveTax({...head,invoiceId:str(address.id),invoiceAddress:address}):null;
+   if(data&&!address)errors.add('Order '+id+': kies een geldig factuuradres.');
+   if(address){
+    if(!completeAddress(address))errors.add('Order '+id+': vul de factuurnaam en het volledige adres in.');
+    if(!email(str(address.invoiceEmail||address.mailAddress)))errors.add('Order '+id+': vul een geldig factuurmailadres in.');
+    if(!tax||!CustomerVAT.isComplete(tax))errors.add('Order '+id+': vul het btw-tarief en de btw-regeling in.');
+   }
+   details.set(id,{address,tax});
+  }
+
+  const identities=unique([...details.values()].filter(d=>d.address).map(({address:a})=>JSON.stringify(
+   [a.id,a.name,a.street,a.postalCode,a.city,a.country,a.invoiceEmail||a.mailAddress,a.paymentDays,a.vatNumber].map(str)
+  )));
+  if(identities.length>1)throw Error('De geselecteerde orders hebben verschillende factuurgegevens. Maak voor elk factuuradres een aparte factuur.');
+
+  const lines=rows.flatMap(r=>r.lines.map(line=>{
+   const {tax}=details.get(r.id);
+   const amount=lineAmount(line);
+   const delivered=str(line.deliveredAt||line.fulfilledAt||r.head.deliveredAt||r.head.fulfilledAt||line.productionCompletedAt||r.head.productionCompletedAt||r.tasks?.map(task=>task.doneDate).filter(Boolean).sort().at(-1));
+   const quantity=Number(line.qty);
+   if(amount===null)errors.add('Regel '+line.id+': de afgesproken verkoopprijs ontbreekt.');
+   if(!str(line.subject))errors.add('Regel '+line.id+': de omschrijving ontbreekt.');
+   if(!delivered)errors.add('Regel '+line.id+': controleer de leverdatum.');
+   if(!(quantity>0))errors.add('Regel '+line.id+': controleer aantal of omvang.');
+   const bullets=invoiceDetails(line),adjustments=invoiceAdjustments(line);
+   let delta=0;
+   for(const entry of adjustments){
+    const sign=entry.kind==='credit'?-1:1;
+    delta+=sign*entry.cents;
+    const operation=sign<0?'−':'+';
+    bullets.push(amount===null?entry.description+': '+operation+' '+formatMoney(entry.cents):
+     entry.description+': '+formatMoney(amount)+' '+operation+' '+formatMoney(entry.cents));
+   }
+   return {order:r.id,line,delivered,details:bullets,amount:amount===null?null:amount+delta,quantity:quantity>0?quantity:null,tax:tax&&CustomerVAT.isComplete(tax)?tax:null};
+  }));
+
+  const complete=lines.every(l=>l.amount!==null);
+  const subtotal=lines.reduce((sum,l)=>sum+(l.amount??0),0);
+  const buckets=new Map();
+  for(const line of lines){
+   if(!line.tax||line.amount===null)continue;
+   const {rate,rule}=line.tax,key=JSON.stringify([rate,rule?.vatCode||rule?.code||rule?.id||'']);
+   const bucket=buckets.get(key)||{rate,label:rule?.description,subtotal:0};
+   bucket.subtotal+=line.amount;
+   buckets.set(key,bucket);
+  }
+  const vat=[...buckets.values()].map(b=>({...b,value:Math.round(b.subtotal*b.rate/100)}));
+  const total=complete&&lines.every(l=>l.tax)?subtotal+vat.reduce((sum,b)=>sum+b.value,0):null;
+  return {lines,subtotal,vat,total,complete,address:details.get(rows[0].id).address,payer:payer(rows[0]),rows,errors:[...errors]};
+ }
+
+ function preview(proposal){
+  const a=proposal.address||{},recipient=str(a.invoiceEmail||a.mailAddress);
+  const customerNumber=proposal.payer?.customerNumber??proposal.rows?.[0]?.head?.customerNumber;
+  const cc=typeof CustomerRecords==='undefined'?'':CustomerRecords.mailCc(customerNumber,recipient);
+  const body='Beste '+(str(a.contact)||str(a.name)||'klant')+',\n\nIn de bijlage vindt u onze factuur voor de uitgevoerde werkzaamheden. Ook ontvangt u onze leveringsvoorwaarden en tips & tricks. Heeft u vragen over de factuur? Neem dan gerust contact op met onze administratie.\n\nMet vriendelijke groet,\nStunnenberg';
+  const live=typeof BillingSetup!=='undefined'&&!!proposal.rows;
+  const isCredit=proposal.rows?.[0].commission;
+  const commissions=live&&!isCredit?[...group(proposal.rows)].flatMap(([order,rows])=>{
+   const target=BillingSetup.latest(rows[0].head).commission;
+   const base=proposal.lines.filter(line=>line.order===order).reduce((sum,line)=>sum+(line.amount??0),0);
+   return target&&base>0?[{order,target,base,history:BillingSetup.commissionHistory(rows[0].head)}]:[];
+  }):[];
+  showModal('Factuur voorbereiden',`<div class="invoice-preview">
+   ${proposal.errors.length?`<section class="box" aria-label="Ontbrekende factuurgegevens"><h3>Nog te controleren</h3><ul>${proposal.errors.map(error=>'<li>'+esc(error)+'</li>').join('')}</ul></section>`:'<p>De factuurgegevens van de selectie zijn gecontroleerd.</p>'}
+   <section class="box invoice-document">
+    <h3>${isCredit?'Voorbeeld creditfactuur':'Voorbeeldfactuur'}</h3>
+    <dl><dt>Factuurnummer</dt><dd>${live?'Invullen bij registratie':invoiceLabel}</dd>
+    <dt>Aan</dt><dd>${esc([a.name,a.street,[a.postalCode,a.city].filter(Boolean).join(' '),a.country].filter(Boolean).join(', ')||'Factuuradres ontbreekt')}</dd>
+    ${a.paymentDays!==''&&a.paymentDays!=null?`<dt>Betaaltermijn</dt><dd>${esc(a.paymentDays)} dagen</dd>`:''}</dl>
+    <div class="table-scroll"><table class="al-table"><thead><tr><th>Volgnr.</th><th>Aantal</th><th>Regelomschrijving</th><th>Regelbedrag excl. btw</th></tr></thead><tbody>
+     ${proposal.lines.map(({line,quantity,amount,details},index)=>`<tr><td>${index+1}</td><td>${quantity===null?'—':esc(quantity.toLocaleString('nl-NL'))}</td>
+      <td>${esc(line.subject)}${details.length?`<ul class="invoice-line-details">${details.map(detail=>`<li>${esc(detail)}</li>`).join('')}</ul>`:''}</td>
+      <td>${amount===null?'—':formatMoney(amount)}</td></tr>`).join('')}
+    </tbody></table></div>
+    <dl class="invoice-totals"><dt>${proposal.complete?'Totaal excl. btw':'Bekend subtotaal excl. btw'}</dt><dd>${formatMoney(proposal.subtotal)}</dd>
+    ${proposal.total===null?'':proposal.vat.map(v=>`<dt>${esc(CustomerVAT.displayLabel(v.rate,v.label))}</dt><dd>${formatMoney(v.value)}</dd>`).join('')+`<dt>Totaal incl. btw</dt><dd><strong>${formatMoney(proposal.total)}</strong></dd>`}</dl>
+    <footer><small>Stunnenberg<br>is een activiteit van<br><strong>DSE Communicatie bv</strong><br>Einsteinweg 8 · 6662 PW Elst · Btw NL8516.35.283.B01 · KvK 55275990</small></footer>
+   </section>
+   <p><strong>Factuurmailadres</strong> ${esc(recipient||'—')}</p>
+   <details class="box"><summary>Voorbeeld factuurmail</summary>
+    <dl><dt>Aan</dt><dd>${esc(recipient||'Factuurmailadres ontbreekt')}</dd>${cc?`<dt>CC</dt><dd>${esc(cc)}</dd>`:''}<dt>Bcc</dt><dd>${bcc}</dd>
+    <dt>Onderwerp</dt><dd>Uw factuur van Stunnenberg · [factuurnummer]</dd>
+    <dt>Bijlagen</dt><dd>Factuur-pdf${attachments.map(d=>` · <a href="${d.path}" target="_blank" rel="noopener">${d.name}</a>`).join('')}</dd></dl>
+    <p class="invoice-mail-body">${esc(body)}</p>
+    ${!isCredit&&proposal.total>0&&typeof InvoicePaymentMail!=='undefined'?InvoicePaymentMail.form({
+     recipient,cc,contact:str(a.contact)||str(a.name)
+    }):''}
+   </details>
+   ${live?`<form id="portal-invoice-register" class="box">
+    <h3>Factuur registreren</h3>
+    <p>Gebruik het factuurnummer uit je factuurprogramma.</p>
+    <label><span class="label">Factuurnummer</span><input class="field" name="number" required maxlength="40"></label>
+    ${commissions.map(({order,target,base,history})=>`<fieldset><legend>Provisie · order ${esc(order)}</legend>
+     <label class="calc-check"><input type="checkbox" name="commissionOrder" value="${esc(order)}"> Maak provisie voor ${esc(target.name)} aan · ${esc(target.rate)}% over ${formatMoney(base)} excl. btw = ${formatMoney(Math.round(base*target.rate/100))}</label>
+     ${history?`<p>Eerdere provisie voor deze order</p><ul>${history}</ul>`:''}</fieldset>`).join('')}
+    <label class="calc-check"><input type="checkbox" name="sent"> Factuur al verzonden</label>
+    <label class="calc-check"><input type="checkbox" name="booked"> Al doorgeboekt naar Yuki</label>
+    <label><span class="label">Yuki-boekingsreferentie</span><input class="field" name="yukiReference" maxlength="100"></label>
+    <p class="op-save-error" role="alert" data-invoice-registration-error hidden></p>
+    <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Factuur registreren</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
+   </form>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
+    <div class="form-grid"><label><span class="label">Factuurnummer voor deze preview</span><input class="field" type="text" maxlength="40" data-commission-invoice></label>
+    <label><span class="label">Provisiepercentage</span><input class="field" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" data-commission-percent></label>
+    <label><span class="label">Order voor provisieregel</span><select class="field" data-commission-order>${unique(proposal.lines.map(l=>l.order)).map(order=>'<option>'+esc(order)+'</option>').join('')}</select></label></div>
+    <p data-commission-description aria-live="polite">Creditfactuur behorend bij onze factuur [factuurnummer]</p>
+    <p data-commission-amount></p>
+    <p class="subtext">Interne orderregel voor het overzicht. De provisie telt niet mee op de factuur van de klant.</p>
+   </details>
+   <div class="actions"><button class="btn primary" type="button" disabled aria-describedby="invoice-action-status">Factuuractie starten</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
+   <p id="invoice-action-status" class="subtext">Nummering, factuurmail en doorboeken naar Yuki moeten worden gekoppeld voordat je de factuuractie kunt starten.</p>`}
+  </div>`);
+ }
+
+ function commissionText(invoiceNumber,subtotal,percent){
+  const description='Creditfactuur behorend bij onze factuur '+(str(invoiceNumber)||'[factuurnummer]');
+  const rate=Number(percent);
+  if(!Number.isFinite(rate)||rate<=0||rate>100)return description;
+  const amount=subtotal===''?'[factuurtotaal]':(Number(subtotal)/100).toLocaleString('nl-NL',{
+   minimumFractionDigits:2,maximumFractionDigits:2
+  }).replace(/,00$/,',=');
+  return description+', '+rate.toLocaleString('nl-NL')+'% over '+amount+' (ex btw)';
+ }
+
+ let preparing=false;
+ document.addEventListener('change',event=>{
+  if(clientMode||!event.target.matches?.('[data-invoice-line]'))return;
+  const box=event.target,rows=ActionLists.derive(db).filter(r=>r.stage==='invoice');
+  const row=rows.find(r=>r.key===box.value);
+  if(box.checked&&row&&selectable(row))selected.add(box.value);
+  else selected.delete(box.value);
+  document.querySelector('[data-invoice-selection]').textContent=selectionMessage(rows);
+  document.querySelector('[data-invoice-prepare]').disabled=!selectionFrom(rows).length;
+ });
+ document.addEventListener('input',event=>{
+  const panel=event.target.closest?.('[data-invoice-commission]');
+  if(!panel)return;
+  const percent=panel.querySelector('[data-commission-percent]');
+  const rate=percent.validity.valid?percent.value:'';
+  const subtotal=panel.dataset.total;
+  panel.querySelector('[data-commission-description]').textContent=commissionText(
+   panel.querySelector('[data-commission-invoice]').value,subtotal,rate
+  );
+  panel.querySelector('[data-commission-amount]').textContent=rate&&subtotal!==''?
+   'Provisiebedrag '+formatMoney(Math.round(Number(subtotal)*Number(rate)/100)):'';
+
+ });
+ const snapshot=()=>selectionFrom(ActionLists.derive(db).filter(row=>row.stage==='invoice'));
+ let registration;
+ document.addEventListener('click',async event=>{
+  const candidate=event.target.closest?.('[data-invoice-payer-group]');
+  const choose=candidate?.dataset?.invoicePayerGroup?candidate:null;
+  const button=choose||event.target.closest?.('[data-invoice-prepare]');
+  if(clientMode||!button||button.disabled||preparing)return;
+  const groups=new Map();
+  for(const row of snapshot()){
+   const key=payerGroup(row);
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(row);
+  }
+  if(!choose&&groups.size>1){
+   showModal('Kies factuurontvanger', `<div class="actions">${[...groups].map(([key,rows])=>
+    `<button type="button" class="btn" data-invoice-payer-group="${esc(key)}">${esc(payer(rows[0])?.name||rows[0].client)}${payer(rows[0])?.addressLabel?' · '+esc(payer(rows[0]).addressLabel):''} · ${rows[0].commission?'Provisie':'Factuur'} · ${rows.length} regels</button>`).join('')}</div>`);
+   return;
+  }
+  const key=choose?.dataset.invoicePayerGroup||groups.keys().next().value;
+  const planned=groups.get(key)||[],stamp=JSON.stringify(planned);
+  const current=()=>snapshot().filter(row=>payerGroup(row)===key);
+  const label=button.textContent;
+  preparing=true;
+  button.disabled=true;
+  button.textContent='Factuurgegevens controleren…';
+  try{
+   const proposal=await prepare(planned,async head=>{
+    if(!await CustomerVAT.ensure(head,{fresh:true}))return null;
+    return Directory.customer(Number(head.customerNumber));
+   },head=>CustomerVAT.resolve(head));
+   if(stamp!==JSON.stringify(current()))throw Error('De orderregels of selectie zijn gewijzigd. Bereid de factuur opnieuw voor.');
+   if(button.isConnected){registration={proposal,current,stamp};preview(proposal);}
+  }catch(error){toast(error.message);}
+  finally{
+   preparing=false;
+   button.textContent=label;
+   button.disabled=!snapshot().length;
+  }
+ });
+
+ document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(form.id!=='portal-invoice-register'||clientMode)return;
+  event.preventDefault();
+  const {proposal,current,stamp}=registration||{};
+  if(!proposal||proposal.errors.length||preparing)return;
+  const button=form.querySelector('[type=submit]'),error=form.querySelector('[data-invoice-registration-error]');
+  const fields=new FormData(form),address=proposal.address;
+  const payload={number:str(fields.get('number')),recipient:{customerNumber:Number(proposal.payer.customerNumber),
+   invoiceId:str(address.id),name:address.name,invoiceEmail:address.invoiceEmail||address.mailAddress},
+   items:proposal.rows.flatMap(row=>row.lines.map(line=>({kind:row.commission?'commission':'line',order:row.id,id:line.id}))),
+   taxLines:Object.fromEntries(proposal.lines.map(({line,tax})=>[line.id,{rate:tax.rate,code:tax.rule?.vatCode||tax.rule?.code||tax.rule?.id||''}])),
+   commissionOrders:fields.getAll('commissionOrder'),sent:fields.has('sent'),booked:fields.has('booked'),
+   yukiReference:fields.has('booked')?str(fields.get('yukiReference')):''};
+  preparing=true;
+  button.disabled=true;
+  error.hidden=true;
+  try{
+   const number=await CloudStorage.registerInvoice(payload,()=>{
+    if(stamp!==JSON.stringify(current()))throw Error('De selectie is gewijzigd. Bereid de factuur opnieuw voor.');
+   });
+   for(const row of proposal.rows)selected.delete(row.key);
+   if(form.isConnected){closeModal();ActionLists.openStage('invoice');}
+   toast('Factuur '+number+' centraal geregistreerd.');
+  }catch(reason){error.hidden=false;error.textContent=reason.message;}
+  finally{preparing=false;button.disabled=false;}
+ });
+
+ return {queue,prepare,selectable,commissionText,preview,rowWarnings};
+})();

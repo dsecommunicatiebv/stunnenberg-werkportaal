@@ -1,0 +1,15 @@
+body:has(.announcements-page) { margin: 0; background: #f4f4f4; }
+.announcements-page { max-width: 55rem; margin: 0 auto; padding: clamp(1rem,4vw,2.75rem); }
+.announcements-nav, .announcements-meta { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.announcements-nav { margin-bottom: 1.5rem; }
+.announcements-nav a { color: #202020; text-decoration: underline; }
+.announcements-page h1 { margin: 0 0 1rem; }
+.announcements-page h2 { margin: 0 0 .7rem; font-size: 1.15rem; }
+.announcements-page .panel { padding: 1rem; margin: 1rem 0; }
+.announcements-page form { display: grid; gap: .7rem; }
+.announcements-page .announcements-compose-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.announcements-meta { color: #555; font-size: .9rem; }
+.announcements-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .8rem 0; }
+.announcements-pinned { border-left: 4px solid #dbaf00; }
+.announcements-login { max-width: 27rem; }
+.announcements-page a:focus-visible, .announcements-page button:focus-visible { outline: 2px solid #5b4600; outline-offset: 2px; }

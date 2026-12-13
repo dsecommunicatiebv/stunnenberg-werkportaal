@@ -19,14 +19,15 @@
 .quote-letter .quote-items th:last-child{width:110px;text-align:right}
 .quote-letter .quote-items td{vertical-align:top;padding:7px 0 12px;border:0;color:#191919;font:13px/1.45 Arial,Helvetica,sans-serif;white-space:normal}
 .quote-letter .quote-items .quote-line-number{width:24px;padding-right:6px}
-.quote-letter .quote-line-title{display:block;font-weight:700;margin-bottom:3px}
+.quote-letter .quote-line-title{display:block;font-weight:700;margin-bottom:3px;white-space:pre-wrap;overflow-wrap:anywhere}
 .quote-letter .quote-items .quote-description{padding-right:18px}
 .quote-letter .quote-items p{font:13px/1.45 Arial,Helvetica,sans-serif;color:#191919;white-space:pre-wrap;margin:3px 0 7px}
 .quote-letter .quote-line-price{width:110px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap!important}
-.quote-letter .quote-specifications{font-size:12px;line-height:1.4}
-.quote-letter .quote-spec{margin:2px 0}
-.quote-letter .quote-spec span{display:inline;color:#444;font-size:12px;margin:0 5px 0 0}
-.quote-letter .quote-spec strong{font-size:12px;font-weight:400}
+.quote-letter .quote-specifications,.quote-letter .quote-items p.quote-structured-specifications{font-size:11px;line-height:1.4}
+.quote-letter .quote-specifications+.quote-specifications{margin-top:5px}
+.quote-letter .quote-spec{margin:1px 0}
+.quote-letter .quote-spec span{display:inline;color:#444;margin:0 5px 0 0}
+.quote-letter .quote-spec strong{font-weight:400}
 .quote-letter .quote-amount-summary{border-top:1px solid #222;padding-top:9px;margin:0 0 16px;text-align:right;break-inside:avoid}
 .quote-letter .quote-amount-summary>div{display:flex;justify-content:flex-end;gap:24px;margin:4px 0;font-size:13px}
 .quote-letter .quote-amount-summary strong{min-width:110px;font-weight:400;font-variant-numeric:tabular-nums}
@@ -35,14 +36,14 @@
 .quote-letter .quote-conditions p{font-size:11px;line-height:1.4;margin:4px 0}
 .quote-letter .quote-prototype{color:#777;font-size:10px!important}
 .quote-letter .quote-footer{display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;gap:16px;color:#fff;background:linear-gradient(105deg,#ffb52c,#ffa21e);padding:20px 26px 17px 34px;clip-path:polygon(0 20%,3% 0,100% 0,100% 80%,97% 100%,0 100%);font:11px/1.4 Arial,Helvetica,sans-serif;margin-top:auto}
-.quote-letter .quote-footer strong{font-weight:400}
+.quote-letter .quote-footer strong{font-weight:700}
 .drawer:has(.quote-letter){width:min(1040px,100%)}
 .quote-print-page{margin:0;background:#eee;color:#191919;padding:20px;font-family:Arial,Helvetica,sans-serif}
 .quote-print-page .quote-letter{max-width:210mm;margin:0 auto;min-height:285mm}
 .quote-print-actions{max-width:210mm;margin:0 auto 12px;text-align:right}
 .quote-print-actions button{padding:9px 14px;background:#ffa21e;border:0;font-weight:700;cursor:pointer}
 @media(max-width:600px){.quote-letter-content{padding:20px 16px}.quote-letter .quote-letterhead{margin-bottom:24px}.quote-letter .quote-logo{width:155px}.quote-letter .quote-items th:last-child,.quote-letter .quote-line-price{width:95px}.quote-letter .quote-items .quote-description{padding-right:10px}.quote-letter .quote-footer{grid-template-columns:1fr 1fr;gap:12px;padding:20px 16px}.quote-print-page{padding:0}}
-@page{size:A4;margin:12mm 12mm 37mm;@bottom-right{content:'Pagina ' counter(page) ' van ' counter(pages);font:8pt Arial;color:#333}}
+@page{size:A4;margin:12mm;@bottom-right{content:'Pagina ' counter(page) ' van ' counter(pages);font:8pt Arial;color:#333}}
 @media print{
  html,body.quote-print-page{background:#fff;margin:0;padding:0}
  .quote-print-actions{display:none}
@@ -50,7 +51,7 @@
  .quote-letter-content{padding:0}
  .quote-letter .quote-letterhead{margin-bottom:10mm}
  .quote-letter .quote-recipient{margin-bottom:12mm}
- .quote-letter .quote-footer{position:fixed;bottom:-31mm;left:-12mm;right:-12mm;min-height:29mm;height:auto;margin:0;padding:5mm 12mm 4mm;font-size:7pt;line-height:1.3;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .quote-letter .quote-footer{break-inside:avoid;margin:7mm 0 0;padding:4mm;font-size:7pt;line-height:1.3;print-color-adjust:exact;-webkit-print-color-adjust:exact}
  .quote-letter .quote-items thead{display:table-header-group}
  .quote-letter .quote-items tr,.quote-letter .quote-amount-summary,.quote-letter .quote-conditions{break-inside:avoid}
 }

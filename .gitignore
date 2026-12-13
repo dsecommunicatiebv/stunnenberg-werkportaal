@@ -7,3 +7,5 @@ dist-azure/
 .env
 .env.*
 !.env.example
+
+/web/vendor/

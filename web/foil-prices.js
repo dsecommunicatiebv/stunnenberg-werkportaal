@@ -7,6 +7,7 @@ const FoilPrices=(()=>{
  const code=(supplier,value)=>aliases[String(supplier)]?.[normalize(value)]||normalize(value);
  const supplierId=v=>String(v??'').trim();
  function match(material,groups=AccessCatalog.cutPriceGroups||[]){
+  if(material.supplierVariant)return {status:'artikelprijs',candidates:[]};
   const supplier=supplierId(material.supplierId),group=code(supplier,material.group);
   if(!supplier||!group)return {status:'ontbreekt',candidates:[]};
   const candidates=groups.filter(g=>supplierId(g.supplierId)===supplier&&code(supplier,g.group)===group);
@@ -15,7 +16,7 @@ const FoilPrices=(()=>{
  }
  function apply(master={}){
   for(const m of AccessCatalog.materials){
-   if(m.kind!=='snijfolie'||!['147','186'].includes(supplierId(m.supplierId)))continue;
+   if(m.kind!=='snijfolie'||m.supplierVariant||!['147','186'].includes(supplierId(m.supplierId)))continue;
    const found=match(m);m.priceGroupStatus=found.status;
    if(!found.record){delete m.priceGroupKey;delete m.priceGroupAlias;m.priceId=null;m.linked=false;const own=master.tables?.foils?.[m.ref]||{};if(!Object.hasOwn(own,'price'))m.price=null;if(!Object.hasOwn(own,'markup'))m.markup=null;continue;}
    const g=found.record;m.priceId=String(g.id);m.priceGroupKey=supplierId(g.supplierId)+'|'+normalize(g.group);m.linked=true;m.priceGroupAlias=!!found.alias;
@@ -29,7 +30,7 @@ const FoilPrices=(()=>{
   }
  }
  const status=()=>{
-  const rows=AccessCatalog.materials.filter(m=>m.kind==='snijfolie'&&['147','186'].includes(supplierId(m.supplierId)));
+  const rows=AccessCatalog.materials.filter(m=>m.kind==='snijfolie'&&!m.supplierVariant&&['147','186'].includes(supplierId(m.supplierId)));
   return ['186','147'].map(id=>({supplierId:id,supplier:id==='186'?'Vink VTS':'Nauta Sign',total:rows.filter(m=>m.supplierId===id).length,linked:rows.filter(m=>m.supplierId===id&&m.priceGroupStatus==='gekoppeld').length,review:rows.filter(m=>m.supplierId===id&&m.priceGroupStatus!=='gekoppeld')}));
  };
  return {normalize,match,apply,status};

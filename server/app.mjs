@@ -1,14 +1,52 @@
-import {createWorker} from '../worker/index.mjs';
+import {realpath,opendir,mkdir,lstat} from 'node:fs/promises';
+import {resolve,relative,isAbsolute,sep} from 'node:path';
+import {createLogisticsStore} from './logistics-store.mjs';
+import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
 const json=(error,status)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json'}});
 const page=body=>new Response('<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Stunnenberg werkportaal</title><style>body{font:18px system-ui;margin:3rem auto;max-width:40rem;padding:1rem;background:#f6f6f3}a,button{display:inline-block;padding:1rem;background:#ffcc00;color:black;border:0;border-radius:8px;font:inherit}h1{font-size:2rem}</style><h1>Stunnenberg werkportaal</h1>'+body+'</html>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
-export function createApp(config,{auth,assets={},data={},worker=createWorker(assets,data)}={}){
+export function projectReader(directory){
+ if(!directory)return undefined;
+ return async (parts,{countOnly=false}={})=>{
+  const root=await realpath(directory),path=await realpath(resolve(root,...parts)),rel=relative(root,path);
+  if((!rel&&parts.length)||isAbsolute(rel)||rel==='..'||rel.startsWith('..'+sep))throw Object.assign(Error('Map niet gevonden'),{code:'ENOENT'});
+  const entries=[];
+  let truncated=false,fileCount=0;
+  for await(const row of await opendir(path)){
+   if(!row.isDirectory()&&!row.isFile())continue;
+   if(row.isFile())fileCount++;
+   if(countOnly)continue;
+   if(entries.length===500)truncated=true;
+   else entries.push({name:row.name,directory:row.isDirectory()});
+  }
+  if(countOnly)return {fileCount,fileCountExact:true};
+  entries.sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name,'nl'));
+  return {entries,truncated,fileCount,fileCountExact:true};
+ };
+}
+export function projectCreator(directory){
+ if(!directory)return undefined;
+ return async parts=>{
+  const root=await realpath(directory);
+  let current=root;
+  async function directoryAt(parent,part){
+   const path=resolve(parent,part),rel=relative(root,path);
+   if(!rel||isAbsolute(rel)||rel==='..'||rel.startsWith('..'+sep))throw Error('Ongeldige projectlocatie');
+   try{await mkdir(path);}catch(error){if(error.code!=='EEXIST')throw error;}
+   if(!(await lstat(path)).isDirectory())throw Error('De projectlocatie is geen map.');
+   return path;
+  }
+  for(const part of parts)current=await directoryAt(current,part);
+  for(const folder of orderProjectSubfolders)await directoryAt(current,folder);
+ };
+}
+export function createApp(config,{auth,assets={},data={},worker=createWorker(assets,{...data,projectFolders:projectReader(config.projectsDir),createProjectFolders:projectCreator(config.projectsDir)})}={}){
+ const workerEnv={...config.workerEnv,LOGISTICS_STORE:createLogisticsStore(config)};
  return async request=>{
   let result,cookies=[];
   try{
    const url=new URL(request.url);
    if(url.pathname==='/healthz')result=new Response('ok');
-   else if(false)
-  result=json('Ongeldige host.',400);
+   else if(url.origin!==config.origin)result=json('Ongeldige host.',400);
    else if(!['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'].includes(request.method))result=json('Verkeerde methode.',405);
    else if(!['GET','HEAD','OPTIONS'].includes(request.method)&&request.headers.get('origin')!==config.origin)result=json('Niet toegestaan.',403);
    else if(url.pathname==='/login'&&request.method==='GET'){
@@ -25,7 +63,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
       const headers=new Headers(request.headers);
       for(const key of [...headers.keys()])if(/^(oai-authenticated-|x-ms-client-|x-forwarded-|forwarded$|authorization$)/i.test(key))headers.delete(key);
       headers.set('oai-authenticated-user-id',session.user.id);headers.set('oai-authenticated-user-email',session.user.email.toLowerCase());
-      result=await worker.fetch(new Request(request,{headers}),config.workerEnv);
+      result=await worker.fetch(new Request(request,{headers}),workerEnv);
      }
     }
    }

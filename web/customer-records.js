@@ -1,24 +1,287 @@
 // Per-tab customer maintenance in this browser; source exports are not changed.
 const CustomerRecords=(()=>{
- const schemas={company:[['name','Bedrijfsnaam','required'],['searchName','Zoeknaam'],['phone','Bedrijfstelefoon'],['mobile','Mobiel'],['email','Bedrijfs-e-mail','email'],['street','Adres en huisnummer'],['postalCode','Postcode'],['city','Plaats'],['country','Land'],['poRequired','PO nodig (Ja/Nee)','check'],['printDiscountEnabled','Staffelkorting drukwerk toepassen','check'],['printFixedMarkup','Interne opslag bij kortingsstaffel (%)','percent'],['printLimit1','Korting schijf 1 t/m (€)','amount'],['printDiscount1','Korting schijf 1 (%)','percent'],['printLimit2','Korting schijf 2 t/m (€)','amount'],['printDiscount2','Korting schijf 2 (%)','percent'],['printLimit3','Korting schijf 3 t/m (€)','amount'],['printDiscount3','Korting schijf 3 (%)','percent'],['printDiscount4','Korting boven hoogste schijf (%)','percent']],contacts:[['name','Naam contactpersoon','required'],['role','Functie'],['phone','Werktelefoon'],['mobile','Mobiel'],['email','E-mail','email'],['default','Standaardcontactpersoon','check'],['invoiceContact','Factuurcontact','check']],addresses:[['name','Bedrijf / locatie','required'],['contact','Contactpersoon ter plaatse'],['street','Adres en huisnummer'],['postalCode','Postcode'],['city','Plaats'],['country','Land'],['phone','Telefoon'],['mobile','Mobiel'],['email','E-mail','email'],['detail','Aanvullende informatie'],['default','Standaardadres','check']],colors:[['code','Kleurcode / waarde','required'],['description','Omschrijving'],['notes','Opmerking'],['ink','PMS / inkt','check'],['foil','Snijfolie','check'],['paint','Verf / RAL','check']],billing:[['name','Factuurnaam','required'],['contact','Contactpersoon'],['street','Factuuradres en huisnummer'],['postalCode','Postcode'],['city','Plaats'],['country','Land'],['invoiceEmail','E-mail factuur','email'],['mailAddress','E-mail voor verzending','email'],['administrationEmail','E-mail administratie','email'],['invoiceCc','CC e-mail'],['invoicePhone','Telefoon factuur'],['administrationPhone','Telefoon administratie'],['paymentDays','Betalingstermijn (dagen)','number']]};
- const labels={company:'Klantgegevens',contacts:'Contactpersonen',addresses:'Adressen',colors:'Kleuren',billing:'Factuurgegevens'},panels=new Map(),forms=new WeakMap();
+ const companyIdentity=[['name','Bedrijfsnaam','required'],['searchName','Zoeknaam']];
+ const companyContact=[['phone','Bedrijfstelefoon'],['email','Bedrijfs-e-mail','email']];
+ const companyMail=[['ccEmail','CC-mail','email'],['ccEmailByDefault','Standaard in CC bij klantmails','check']];
+ const companySettings=[['poRequired','PO nodig','check'],['printDiscountEnabled','Staffelkorting drukwerk','check'],['printFixedMarkup','Interne opslag (%)','percent']];
+ const companyTiers=[1,2,3].map(tier=>[
+  ['printLimit'+tier,'Korting schijf '+tier+' t/m (€)','amount'],
+  ['printDiscount'+tier,'Korting schijf '+tier+' (%)','percent']
+ ]);
+ companyTiers.push([['printDiscount4','Korting boven hoogste schijf (%)','percent']]);
+ const contactRows=[
+  [['name','Naam contactpersoon','required'],['default','Standaardcontact','check']],
+  [['email','E-mail','email'],['role','Functie']],
+  [['phone','Werktelefoon'],['mobile','Mobiel'],['invoiceContact','Factuurcontact','check']]
+ ];
+ const addressFields=[['street','Adres en huisnummer'],['postalCode','Postcode'],['city','Plaats'],['country','Land']];
+ const addressIdentity=[['name','Bedrijf / locatie','required'],['contact','Contactpersoon ter plaatse']];
+ const addressContact=[['phone','Telefoon'],['email','E-mail','email'],['default','Standaardadres','check']];
+ const companyAddressId='company-address';
+ const billingIdentity=[['name','Factuurnaam','required'],['contact','Contactpersoon']];
+ const billingAddress=[['street','Factuuradres en huisnummer'],...addressFields.slice(1)];
+ const billingEmails=[['invoiceEmail','E-mail factuur','email'],['administrationEmail','E-mail administratie','email'],['invoiceCc','CC e-mail']];
+ const billingDetails=[['invoicePhone','Telefoon factuur'],['administrationPhone','Telefoon administratie'] ];
+ const paymentTerm=[['paymentDays','Betalingstermijn (dagen)','number']];
+ const schemas={
+  company:[...companyIdentity,...companyContact,...companyMail,...companySettings,...companyTiers.flat()],
+  companyAddress:addressFields,contacts:contactRows.flat(),addresses:[...addressIdentity,...addressFields,...addressContact],colors:[['code','Kleurcode / waarde','required'],['description','Omschrijving'],['notes','Opmerking'],['ink','PMS / inkt','check'],['foil','Snijfolie','check'],['paint','Verf / RAL','check']],billing:[...billingIdentity,...billingAddress,...billingEmails,...billingDetails,...paymentTerm]};
+ const labels={company:'Klantgegevens',companyAddress:'Bedrijfsadres',contacts:'Contactpersonen',addresses:'Adressen',colors:'Kleuren',billing:'Factuurgegevens'},panels=new Map(),forms=new WeakMap();
  const database=()=>{try{return db;}catch{try{return JSON.parse(localStorage.getItem('dse-prototype-v1')||'{}');}catch{return {};}}};
  const scope=(number,kind,id)=>Number(number)+':'+kind+':'+String(id||'default');
- function apply(data){const result=structuredClone(data),n=Number(result.customer.number),saved=database().customerRecords||{};Object.assign(result.customer,saved[scope(n,'company')]?.values||{});for(const kind of ['contacts','addresses','colors','billing']){result[kind]??=[];for(const entry of Object.values(saved).filter(v=>v.customerNumber===n&&v.kind===kind)){let row=result[kind].find(x=>String(x.id)===entry.id);if(!row&&kind==='billing'&&!entry.id&&!result.billing.length){result.customer.invoiceAddress={...result.customer.invoiceAddress,...entry.values};continue;}if(!row&&entry.created){row={id:entry.id,customerNumber:n};result[kind].push(row);}if(row)Object.assign(row,entry.values);}}return result;}
- function poRequired(number,fallback=false){const values=database().customerRecords?.[scope(number,'company')]?.values;return values&&Object.prototype.hasOwnProperty.call(values,'poRequired')?values.poRequired===true:fallback===true;}
- const source=(data,kind,id)=>kind==='company'?data.customer:kind==='billing'&&!(data.billing||[]).length?{id:'',customerNumber:data.customer.number,name:data.customer.name,paymentDays:data.customer.paymentDays,...data.customer.invoiceAddress}:((data[kind]||[]).find(x=>String(x.id)===String(id))||(data[kind]||[]).find(x=>x.default)||(data[kind]||[])[0]);
- function editor(raw,kind,id='',created=false){const data=apply(raw),n=Number(data.customer.number),record=created?{id,customerNumber:n,country:'Nederland',paymentDays:14}:source(data,kind,id);if(record&&kind==='company'&&typeof PrintPricing!=='undefined')Object.assign(record,{...PrintPricing.defaults(n),...record});if(!record)return `<h3>${labels[kind]}</h3><p>Nog geen gegevens.</p><button type="button" class="btn" data-record-add="${kind}">+ Toevoegen</button>`;const recordId=kind==='company'?'':String(record.id||''),key=scope(n,kind,recordId);panels.set(key,{data,kind,id:recordId,n,created});const rows=kind==='contacts'?[...(data.contacts||[])].sort((a,b)=>String(a.name).localeCompare(String(b.name),'nl',{sensitivity:'base'})):data[kind]||[];
- return `<section data-record-editor="${esc(key)}" data-dirty="no"><h3>${labels[kind]}</h3>${kind!=='company'&&rows.length?`<label><span class="label">${kind==='billing'?'Factuuradres kiezen':'Kies een record'}</span><select class="field" data-record-select="${kind}" data-current-id="${esc(recordId)}">${rows.map(row=>`<option value="${esc(row.id)}" ${String(row.id)===recordId?'selected':''}>${esc(row.name||row.code||row.description||row.id)}</option>`).join('')}</select></label>`:''}<div class="form-grid">${schemas[kind].map(([name,label,type])=>type==='check'?`<label class="calc-check"><input type="checkbox" data-record-field="${name}" ${record[name]?'checked':''}> ${label}</label>`:`<label><span class="label">${label}${type==='required'?' *':''}</span><input class="field" data-record-field="${name}" value="${esc(record[name]??'')}" ${type==='email'?'type="email"':type==='number'?'inputmode="numeric"':''} maxlength="500"></label>`).join('')}</div>${kind==='billing'?(typeof BillingFinance!=='undefined'?BillingFinance.editor(data.customer,recordId?record:null,{showSave:false}):'')+(typeof CustomerVAT!=='undefined'?CustomerVAT.field(data.customer,recordId?record:null):''):''}<div class="note" data-record-error hidden role="alert"></div><div class="actions"><button type="button" class="btn primary" data-record-save="${esc(key)}">Opslaan</button>${['contacts','addresses','colors'].includes(kind)?`<button type="button" class="btn" data-record-add="${kind}">+ Toevoegen</button>`:''}<span data-record-status role="status">Opgeslagen gegevens</span></div></section>`;
+ function apply(data){
+  const result=structuredClone(data),n=Number(result.customer.number),saved=database().customerRecords||{};
+  Object.assign(result.customer,saved[scope(n,'company')]?.values||{});
+  if(result.customer.primaryAddressHidden)for(const [name] of addressFields)result.customer[name]='';
+  for(const kind of ['contacts','addresses','colors','billing']){
+   result[kind]??=[];
+   const entries=Object.values(saved).filter(v=>v.customerNumber===n&&v.kind===kind);
+   const removed=new Set(entries.filter(entry=>entry.deleted).map(entry=>entry.id));
+   result[kind]=result[kind].filter(row=>!removed.has(String(row.id)));
+   if(kind==='billing'&&removed.has(''))delete result.customer.invoiceAddress;
+   for(const entry of entries){
+    if(entry.deleted)continue;
+    let row=result[kind].find(x=>String(x.id)===entry.id);
+    if(!row&&kind==='billing'&&!entry.id&&!result.billing.length){
+     result.customer.invoiceAddress={...result.customer.invoiceAddress,...entry.values};
+     continue;
+    }
+    if(!row&&entry.created){row={id:entry.id,customerNumber:n};result[kind].push(row);}
+    if(row)Object.assign(row,entry.values);
+   }
+  }
+  return result;
  }
- function render(form,raw){const data=apply(raw);forms.set(form,data);form.querySelector('[data-directory-overview]').innerHTML=`<p class="subtext"><strong>${esc(data.customer.name)} · ${data.customer.number}</strong></p>`;for(const kind of ['company','addresses','colors'])form.querySelector('[data-directory-'+kind+']').innerHTML=editor(data,kind);form.querySelector('[data-directory-panel="contacts"]').innerHTML=editor(data,'contacts');form.querySelector('[data-directory-billing]').innerHTML=editor(data,'billing');}
+ function poRequired(number,fallback=false){const values=database().customerRecords?.[scope(number,'company')]?.values;return values&&Object.prototype.hasOwnProperty.call(values,'poRequired')?values.poRequired===true:fallback===true;}
+ const validCc=value=>value.length<=254&&/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(value);
+ function mailCc(number,to='',data=database()){
+  const record=data.customerRecords?.[scope(number,'company')];
+  if(record?.deleted||record?.values?.ccEmailByDefault!==true)return '';
+  const cc=String(record.values.ccEmail||'').trim();
+  return validCc(cc)&&cc.toLowerCase()!==String(to).trim().toLowerCase()?cc:'';
+ }
+ const isCompany=kind=>kind==='company'||kind==='companyAddress';
+ const source=(data,kind,id)=>isCompany(kind)?data.customer:kind==='billing'&&!(data.billing||[]).length?{id:'',customerNumber:data.customer.number,name:data.customer.name,paymentDays:data.customer.paymentDays,...data.customer.invoiceAddress}:((data[kind]||[]).find(x=>String(x.id)===String(id))||(data[kind]||[]).find(x=>x.default)||(data[kind]||[])[0]);
+ function fields(record,entries){return entries.map(([name,label,type])=>type==='check'?`<label class="calc-check"><input type="checkbox" data-record-field="${name}" ${record[name]?'checked':''}> ${label}</label>`:`<label><span class="label">${label}${type==='required'?' *':''}</span><input class="field" data-record-field="${name}" value="${esc(record[name]??'')}" ${type==='email'?'type="email"':type==='number'?'inputmode="numeric"':''} maxlength="500"></label>`).join('');}
+ function companyFields(record){
+  const row=entries=>`<div class="customer-company-row">${fields(record,entries)}</div>`;
+  return `<div class="customer-company-fields">
+   ${row(companyIdentity)}
+   <div class="customer-company-row customer-company-contact">
+    ${fields(record,companyContact)}
+    <div class="customer-company-cc">
+     <div class="customer-company-cc-caption">
+      <label class="label" for="customer-company-cc-email">CC-mail</label>
+      <label class="calc-check" title="Standaard in CC bij klantmails">
+       <input type="checkbox" data-record-field="ccEmailByDefault" aria-label="Standaard in CC bij klantmails" ${record.ccEmailByDefault?'checked':''}> Standaard
+      </label>
+     </div>
+     <input class="field" id="customer-company-cc-email" type="email" data-record-field="ccEmail" maxlength="254" value="${esc(record.ccEmail??'')}">
+    </div>
+   </div>
+   <div class="customer-company-settings">${fields(record,companySettings)}</div>
+   <fieldset class="customer-discount-tiers">
+    <legend>Kortingsschijven drukwerk</legend>
+    ${companyTiers.map(row).join('')}
+   </fieldset>
+  </div>`;
+ }
+ function hasAddress(record){return !!(record?.street||record?.postalCode||record?.city);}
+ function updateCounts(form,data){
+  const counts={
+   contacts:data?.contacts?.length||0,
+   addresses:(data?.addresses?.length||0)+Number(hasAddress(data?.customer)),
+   billing:data?.billing?.length||Number(hasAddress(data?.customer?.invoiceAddress))
+  };
+  for(const [kind,count] of Object.entries(counts)){
+   const badge=form.querySelector('[data-directory-count="'+kind+'"]');
+   if(badge)badge.textContent=count;
+  }
+ }
+ const pickerLabels={billing:'Factuuradres kiezen',addresses:'Adres kiezen',contacts:'Kies een record'};
+ function addButton(kind){
+  return `<button type="button" class="btn" data-record-add="${kind}" data-add-action>+ Toevoegen</button>`;
+ }
+ function recordPicker(kind,rows,recordId){
+  if(!rows.length&&!pickerLabels[kind])return '';
+  const options=rows.map(row=>`<option value="${esc(row.id)}" ${String(row.id)===recordId?'selected':''}>${esc(kind==='addresses'&&row.id!==companyAddressId?[row.name||row.id,row.street,row.city].filter(Boolean).join(' · '):row.name||row.code||row.description||row.id)}</option>`).join('');
+  const newRecord=rows.some(row=>String(row.id)===recordId)?'':`<option value="${esc(recordId)}" selected>${recordId?'Nieuw record':'Geen records'}</option>`;
+  const label=`<label><span class="label">${pickerLabels[kind]||'Kies een record'}</span><select class="field" data-record-select="${kind}" data-current-id="${esc(recordId)}" ${rows.length?'':'disabled'}>${newRecord}${options}</select></label>`;
+  return pickerLabels[kind]?`<div class="customer-record-picker">${label}${addButton(kind)}</div>`:label;
+ }
+ function contactFields(record,picker){
+  return `<div class="customer-contact-fields">
+   <div class="customer-contact-row customer-contact-identity">${picker}${fields(record,contactRows[0])}</div>
+   <div class="customer-contact-row customer-company-row">${fields(record,contactRows[1])}</div>
+   <div class="customer-contact-row customer-contact-phone">${fields(record,contactRows[2])}</div>
+  </div>`;
+ }
+ function addressEditorFields(record,picker,kind){
+  return `<div class="customer-address-fields">
+   ${picker}
+   ${kind==='addresses'?'<div class="customer-address-identity">'+fields(record,addressIdentity)+'</div>':''}
+   <div class="customer-address-line">${fields(record,addressFields)}</div>
+   ${kind==='addresses'?'<div class="customer-address-contact">'+fields(record,addressContact)+'</div>':''}
+  </div>`;
+ }
+ function billingFields(record,picker,customer,billing){
+  const invoiceEmail=String(record.invoiceEmail||'').trim()||String(record.mailAddress||'').trim();
+  return `<div class="customer-billing-fields">
+   ${picker}
+   <div class="customer-company-row">${fields(record,billingIdentity)}</div>
+   <div class="customer-address-line">${fields(record,billingAddress)}</div>
+   <div class="customer-billing-row">${fields({...record,invoiceEmail},billingEmails)}</div>
+   <div class="customer-company-row">${fields(record,billingDetails)}</div>
+   <div class="customer-billing-row customer-billing-tax">
+    ${fields(record,paymentTerm)}
+    ${typeof CustomerVAT!=='undefined'?CustomerVAT.field(customer,billing):''}
+    ${typeof BillingFinance!=='undefined'?BillingFinance.vatNumberField(customer,billing):''}
+   </div>
+  </div>`;
+ }
+ function editor(raw,kind,id='',created=false){const data=apply(raw),n=Number(data.customer.number),record=created?{id,customerNumber:n,country:'Nederland',paymentDays:14}:source(data,kind,id);if(record&&kind==='company'&&typeof PrintPricing!=='undefined')Object.assign(record,{...PrintPricing.defaults(n),...record});if(!record)return `<h3>${labels[kind]}</h3>${kind==='contacts'?recordPicker(kind,[],''):'<p>Nog geen gegevens.</p>'+addButton(kind)}`;const recordId=isCompany(kind)?'':String(record.id||''),key=scope(n,kind,recordId);panels.set(key,{data,kind,id:recordId,n,created});const rows=kind==='contacts'?[...(data.contacts||[])].sort((a,b)=>String(a.name).localeCompare(String(b.name),'nl',{sensitivity:'base'})):data[kind]||[];
+ const addressPanel=kind==='addresses'||kind==='companyAddress';
+ const addressRows=addressPanel?[...data.addresses,{id:companyAddressId,name:'Bedrijfsadres'}]:[];
+ const pickerRows=kind==='billing'&&!rows.length&&!created&&(hasAddress(record)||record.invoiceEmail||record.mailAddress)
+  ?[{id:'',name:'Standaardfactuuradres'}]:rows;
+ const picker=addressPanel
+  ?recordPicker('addresses',addressRows,kind==='companyAddress'?companyAddressId:recordId)
+  :isCompany(kind)?'':recordPicker(kind,pickerRows,recordId);
+ const removable=addressPanel||kind==='contacts'||kind==='billing';
+ const canRemove=removable&&!created&&(recordId||hasAddress(record)||kind==='billing'&&(record.invoiceEmail||record.mailAddress));
+ const body=addressPanel?addressEditorFields(record,picker,kind):kind==='contacts'?contactFields(record,picker)
+  :kind==='billing'?billingFields(record,picker,data.customer,recordId?record:null)
+  :picker+(kind==='company'?companyFields(record):`<div class="form-grid">${fields(record,schemas[kind])}</div>`);
+ return `<section data-record-editor="${esc(key)}" data-dirty="no" ${kind==='billing'?`data-billing-id="${esc(recordId)}"`:''}><h3>${labels[kind]}</h3>${body}${kind==='billing'&&typeof BillingFinance!=='undefined'?BillingFinance.editor(data.customer,recordId?record:null,{showSave:false}):''}<div class="note" data-record-error hidden role="alert"></div><div class="actions ${addressPanel?'customer-address-actions':''}"><button type="button" class="btn primary" data-record-save="${esc(key)}" data-save-action>Opslaan</button>${kind==='colors'?addButton(kind):''}${addressPanel?'<button type="button" class="btn" data-record-copy-to-billing>Overnemen naar Factuurgegevens</button>':''}${removable?`<button type="button" class="btn" data-record-remove ${canRemove?'':'disabled'}>× Verwijderen</button>`:''}${kind==='company'?`<button type="button" class="btn" data-customer-activity>${record.inactive?'Klant opnieuw activeren':'Klant inactief zetten'}</button><span data-customer-activity-status>${record.inactive?'Klant is inactief':''}</span>`:''}<span data-record-status role="status">Opgeslagen gegevens</span></div></section>`;
+ }
+ function render(form,raw){const data=apply(raw);forms.set(form,data);updateCounts(form,data);form.querySelector('[data-directory-overview]').innerHTML=`<p class="subtext"><strong>${esc(data.customer.name)} · ${data.customer.number}</strong></p>`;for(const kind of ['company','colors'])form.querySelector('[data-directory-'+kind+']').innerHTML=editor(data,kind);form.querySelector('[data-directory-addresses]').innerHTML=editor(data,data.addresses.length?'addresses':'companyAddress');form.querySelector('[data-directory-panel="contacts"]').innerHTML=editor(data,'contacts');form.querySelector('[data-directory-billing]').innerHTML=editor(data,'billing');}
  function allowLeave(form){const dirty=[...(form?.querySelectorAll?.('[data-record-editor][data-dirty="yes"]')||[])];if(!dirty.length)return true;if(typeof window==='undefined'||!window.confirm?.('Er zijn niet-opgeslagen wijzigingen. Wil je deze laten vervallen en verdergaan?'))return false;for(const panel of dirty){for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.checked=input.defaultChecked;else input.value=input.defaultValue;}panel.dataset.dirty='no';const status=panel.querySelector('[data-record-status]');if(status)status.textContent='Wijzigingen vervallen';}return true;}
- function savePanel(panel,key){if(typeof clientMode!=='undefined'&&clientMode||panel.isConnected===false)return;const context=panels.get(key);if(!context)return;const {n,kind,id,created,data}=context,values={},error=panel.querySelector('[data-record-error]');try{for(const [name,label,type] of schemas[kind]){const el=panel.querySelector('[data-record-field="'+name+'"]');let value=type==='check'?el.checked:String(el.value||'').trim();if(type==='required'&&!value)throw Error('Vul '+label+' in.');if(type==='email'&&value&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw Error('Controleer '+label+'.');if(type==='number'){if(!/^\d+$/.test(value)||Number(value)>365)throw Error('Vul een betalingstermijn van 0 t/m 365 dagen in.');value=Number(value);}if(['percent','amount'].includes(type)){value=Number(value.replace(',','.'));if(!Number.isFinite(value)||value<0||type==='percent'&&value>100)throw Error('Controleer '+label+'.');}values[name]=value;}if(kind==='company'&&typeof PrintPricing!=='undefined')PrintPricing.validateCustomer(values);if(kind==='colors'&&!values.ink&&!values.foil&&!values.paint)throw Error('Kies PMS, snijfolie en/of verf.');const before=structuredClone(database().customerRecords||null),beforeFinance=structuredClone(database().billingFinance||null);db.customerRecords??={};db.customerRecords[key]={customerNumber:n,kind,id,created:created||!!db.customerRecords[key]?.created,values,updatedAt:new Date().toISOString()};if(values.default)for(const row of data[kind]||[])if(String(row.id)!==id){const other=scope(n,kind,row.id),prior=db.customerRecords[other];db.customerRecords[other]={...prior,customerNumber:n,kind,id:String(row.id),created:prior?.created||false,values:{...prior?.values,default:false}};}
- if(kind==='billing'&&typeof BillingFinance!=='undefined'){const v={};for(const name of ['chamberNumber','vatNumber','iban','bankAccount']){const input=panel.querySelector('[data-finance-field="'+name+'"]');v[name]=String(input?.value||'').trim();if(name==='iban')v[name]=v[name].replace(/\s/g,'').toUpperCase();if(v[name].length>(name==='iban'?34:100)){if(before===null)delete db.customerRecords;else db.customerRecords=before;throw Error('Controleer '+name+': de invoer is te lang.');}}db.billingFinance??={};db.billingFinance['customer:'+n+':invoice:'+(id||'default')]={...v,customerNumber:n,invoiceId:id,updatedAt:new Date().toISOString()};}
- let ok=false;try{ok=save()!==false;}catch{}if(!ok){if(before===null)delete db.customerRecords;else db.customerRecords=before;if(beforeFinance===null)delete db.billingFinance;else db.billingFinance=beforeFinance;throw Error('Opslaan is niet gelukt. Je invoer blijft hier staan.');}panel.dataset.dirty='no';for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.defaultChecked=input.checked;else input.defaultValue=input.value;}error.hidden=true;panel.querySelector('[data-record-status]').textContent='Opgeslagen';const refreshed=apply(data),form=panel.closest('#customer-browser-form');if(form)forms.set(form,refreshed);panels.set(key,{...context,data:refreshed,created:false});toast(labels[kind]+' opgeslagen.');}catch(e){error.hidden=false;error.textContent=e.message;}}
- document.addEventListener('input',e=>{const panel=e.target.closest?.('[data-record-editor]');if(panel){panel.dataset.dirty='yes';panel.querySelector('[data-record-status]').textContent='Niet opgeslagen';}});
- document.addEventListener('change',e=>{if(typeof clientMode!=='undefined'&&clientMode)return;const kind=e.target.dataset?.recordSelect;if(!kind){const panel=e.target.closest?.('[data-record-editor]');if(panel&&e.target.matches?.('[data-record-field]')){panel.dataset.dirty='yes';panel.querySelector('[data-record-status]').textContent='Niet opgeslagen';}return;}const form=e.target.closest('#customer-browser-form');if(!allowLeave(form)){e.target.value=e.target.dataset.currentId;return;}const panel=e.target.closest('[data-record-editor]'),data=forms.get(form);if(data)panel.outerHTML=editor(data,kind,e.target.value);});
- document.addEventListener('click',e=>{if(typeof clientMode!=='undefined'&&clientMode)return;const b=e.target.closest?.('[data-record-save],[data-record-add]');if(!b)return;e.preventDefault();if(b.dataset.recordSave)savePanel(b.closest('[data-record-editor]'),b.dataset.recordSave);else if(b.dataset.recordAdd){const form=b.closest('#customer-browser-form');if(!allowLeave(form))return;const kind=b.dataset.recordAdd,data=forms.get(form),container=kind==='contacts'?form.querySelector('[data-directory-panel="contacts"]'):form.querySelector('[data-directory-'+kind+']');if(data)container.innerHTML=editor(data,kind,'local:'+crypto.randomUUID(),true);}});
+ function savePanel(panel,key){if(typeof clientMode!=='undefined'&&clientMode||panel.isConnected===false)return;const context=panels.get(key);if(!context)return;const {n,kind,id,created,data}=context,values={},error=panel.querySelector('[data-record-error]');try{for(const [name,label,type] of schemas[kind]){const el=panel.querySelector('[data-record-field="'+name+'"]');let value=type==='check'?el.checked:String(el.value||'').trim();if(type==='required'&&!value)throw Error('Vul '+label+' in.');if(type==='email'&&value&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))throw Error('Controleer '+label+'.');if(type==='number'){if(!/^\d+$/.test(value)||Number(value)>365)throw Error('Vul een betalingstermijn van 0 t/m 365 dagen in.');value=Number(value);}if(['percent','amount'].includes(type)){value=Number(value.replace(',','.'));if(!Number.isFinite(value)||value<0||type==='percent'&&value>100)throw Error('Controleer '+label+'.');}values[name]=value;}
+ if(kind==='billing'&&!values.invoiceEmail)values.mailAddress='';
+ if(kind==='company'&&(values.ccEmail||values.ccEmailByDefault)&&!validCc(values.ccEmail))throw Error('Vul één geldig CC-mailadres in.');
+ if(kind==='companyAddress')values.primaryAddressHidden=false;
+ const finance=kind==='billing'&&typeof BillingFinance!=='undefined'?BillingFinance.readFields(panel):null;
+ if(kind==='company'&&typeof PrintPricing!=='undefined')PrintPricing.validateCustomer(values);if(kind==='colors'&&!values.ink&&!values.foil&&!values.paint)throw Error('Kies PMS, snijfolie en/of verf.');const before=structuredClone(database().customerRecords||null),beforeFinance=structuredClone(database().billingFinance||null);db.customerRecords??={};const storageKind=isCompany(kind)?'company':kind,storageKey=scope(n,storageKind,id),previous=db.customerRecords[storageKey];
+ db.customerRecords[storageKey]={...previous,customerNumber:n,kind:storageKind,id,deleted:false,created:created||!!previous?.created,values:{...previous?.values,...values},updatedAt:new Date().toISOString()};if(values.default)for(const row of data[kind]||[])if(String(row.id)!==id){const other=scope(n,kind,row.id),prior=db.customerRecords[other];db.customerRecords[other]={...prior,customerNumber:n,kind,id:String(row.id),created:prior?.created||false,values:{...prior?.values,default:false}};}
+ if(finance){
+  db.billingFinance??={};
+  db.billingFinance['customer:'+n+':invoice:'+(id||'default')]={...finance,customerNumber:n,invoiceId:id,updatedAt:new Date().toISOString()};
+ }
+ let ok=false;try{ok=save()!==false;}catch{}if(!ok){if(before===null)delete db.customerRecords;else db.customerRecords=before;if(beforeFinance===null)delete db.billingFinance;else db.billingFinance=beforeFinance;throw Error('Opslaan is niet gelukt. Je invoer blijft hier staan.');}panel.dataset.dirty='no';for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.defaultChecked=input.checked;else input.defaultValue=input.value;}error.hidden=true;panel.querySelector('[data-record-status]').textContent='Opgeslagen';const refreshed=apply(data),form=panel.closest('#customer-browser-form');if(form){forms.set(form,refreshed);updateCounts(form,refreshed);}panels.set(key,{...context,data:refreshed,created:false});if(kind==='addresses'){
+  const picker=panel.querySelector('[data-record-select="addresses"]');
+  const selected=picker?.selectedOptions?.[0];
+  if(selected)selected.textContent=[values.name,values.street,values.city].filter(Boolean).join(' · ');
+ }
+ if(['billing','addresses','contacts'].includes(kind)&&created&&panel.parentElement){
+  const container=panel.parentElement;
+  panel.outerHTML=editor(refreshed,kind,id);
+  container.querySelector('[data-record-status]').textContent='Opgeslagen';
+ }
+ toast(labels[kind]+' opgeslagen.');}catch(e){error.hidden=false;error.textContent=e.message;}}
+ function updateDirty(input){
+  if(!input.matches?.('input'))return;
+  const panel=input.closest('[data-record-editor]');
+  if(!panel)return;
+  const dirty=[...panel.querySelectorAll('input')].some(field=>field.type==='checkbox'
+   ?field.checked!==field.defaultChecked
+   :field.value!==field.defaultValue);
+  const state=dirty?'yes':'no';
+  if(panel.dataset.dirty===state)return;
+  panel.dataset.dirty=state;
+  panel.querySelector('[data-record-status]').textContent=dirty?'Niet opgeslagen':'Opgeslagen gegevens';
+ }
+ document.addEventListener('input',e=>updateDirty(e.target));
+ document.addEventListener('change',e=>{if(typeof clientMode!=='undefined'&&clientMode)return;const kind=e.target.dataset?.recordSelect;if(!kind){updateDirty(e.target);return;}const form=e.target.closest('#customer-browser-form');if(!allowLeave(form)){e.target.value=e.target.dataset.currentId;return;}const panel=e.target.closest('[data-record-editor]'),data=forms.get(form);if(data)panel.outerHTML=kind==='addresses'&&e.target.value===companyAddressId?editor(data,'companyAddress'):editor(data,kind,e.target.value);});
+ function copyToBilling(panel,form){
+  const context=panels.get(panel.dataset.recordEditor);
+  const billing=form.querySelector('[data-directory-billing] [data-record-editor]');
+  if(!context||!billing||!allowLeave(billing.parentElement))return;
+  const customer=apply(context.data).customer;
+  const read=name=>panel.querySelector('[data-record-field="'+name+'"]')?.value.trim();
+  const address=Object.fromEntries(addressFields.map(([name])=>[name,read(name)]));
+  if(!hasAddress(address)){
+   const error=panel.querySelector('[data-record-error]');
+   error.textContent='Vul eerst een adres in om over te nemen.';
+   error.hidden=false;
+   return;
+  }
+  panel.querySelector('[data-record-error]').hidden=true;
+  const values={
+   name:read('name')||customer.name,
+   contact:read('contact'),
+   invoicePhone:read('phone')|| (context.kind==='companyAddress'?customer.phone:undefined),
+   invoiceEmail:read('email')|| (context.kind==='companyAddress'?customer.email:undefined)
+  };
+  for(const [name,value] of Object.entries({...values,...address})){
+   if(value===undefined||value===''&&!Object.hasOwn(address,name))continue;
+   const input=billing.querySelector('[data-record-field="'+name+'"]');
+   input.value=value;
+   updateDirty(input);
+  }
+  Directory.switchTab(form,'billing',{preserveChanges:true});
+  billing.querySelector('[data-record-field="name"]').focus();
+ }
+ function writeRecord(key,record){
+  const before=db.customerRecords?.[key];
+  db.customerRecords??={};
+  db.customerRecords[key]={...record,updatedAt:new Date().toISOString()};
+  try{if(save()!==false)return true;}catch{}
+  if(before)db.customerRecords[key]=before;
+  else delete db.customerRecords[key];
+  return false;
+ }
+ function recordError(panel,message){
+  const error=panel.querySelector('[data-record-error]');
+  error.textContent=message;
+  error.hidden=false;
+ }
+ function removeRecord(panel,form){
+  const context=panels.get(panel.dataset.recordEditor);
+  if(!context||context.created)return;
+  const {n,kind,id,data}=context;
+  const subjects={contacts:'contactpersoon',addresses:'adres',companyAddress:'bedrijfsadres',billing:'factuurontvanger'};
+  const subject=subjects[kind],record=source(apply(data),kind,id);
+  if(!subject||!record||!id&&!hasAddress(record)&&!record.invoiceEmail&&!record.mailAddress)return;
+  if(!window.confirm?.('Wil je dit record verwijderen uit de klantgegevens? Het gaat om het geselecteerde item: '+subject+'.'))return;
+  const storageKind=isCompany(kind)?'company':kind,key=scope(n,storageKind,id);
+  const previous=database().customerRecords?.[key];
+  const change={...previous,customerNumber:n,kind:storageKind,id};
+  if(kind==='companyAddress')change.values={...previous?.values,primaryAddressHidden:true};
+  else change.deleted=true;
+  if(!writeRecord(key,change)){
+   recordError(panel,'Verwijderen is niet gelukt.');
+   return;
+  }
+  const refreshed=apply(data);
+  forms.set(form,refreshed);
+  updateCounts(form,refreshed);
+  const nextKind=storageKind==='addresses'&&!refreshed.addresses.length?'companyAddress':kind;
+  panel.outerHTML=editor(refreshed,nextKind);
+  toast('Verwijderd uit de klantgegevens.');
+ }
+ function inactive(number){return database().customerRecords?.[scope(number,'company')]?.values?.inactive===true;}
+ function toggleActivity(panel,button){
+  const key=panel.dataset.recordEditor,context=panels.get(key);
+  if(!context||context.kind!=='company')return;
+  const {n}=context,previous=database().customerRecords?.[key],next=!inactive(n);
+  if(next&&!window.confirm?.('Wil je deze klant inactief zetten? De klanthistorie blijft beschikbaar.'))return;
+  if(!writeRecord(key,{...previous,customerNumber:n,kind:'company',id:'',values:{...previous?.values,inactive:next}})){
+   recordError(panel,'Klantstatus aanpassen is niet gelukt.');
+   return;
+  }
+  panel.querySelector('[data-record-error]').hidden=true;
+  button.textContent=next?'Klant opnieuw activeren':'Klant inactief zetten';
+  panel.querySelector('[data-customer-activity-status]').textContent=next?'Klant is inactief':'';
+  toast(next?'Klant is inactief.':'Klant is weer actief.');
+ }
+ document.addEventListener('click',e=>{if(typeof clientMode!=='undefined'&&clientMode)return;const b=e.target.closest?.('[data-record-save],[data-record-add],[data-record-copy-to-billing],[data-record-remove],[data-customer-activity]');if(!b)return;e.preventDefault();if('recordCopyToBilling' in b.dataset){
+  copyToBilling(b.closest('[data-record-editor]'),b.closest('#customer-browser-form'));
+ }else if('customerActivity' in b.dataset){
+  toggleActivity(b.closest('[data-record-editor]'),b);
+ }else if('recordRemove' in b.dataset){
+  removeRecord(b.closest('[data-record-editor]'),b.closest('#customer-browser-form'));
+ }else if(b.dataset.recordSave)savePanel(b.closest('[data-record-editor]'),b.dataset.recordSave);else if(b.dataset.recordAdd){const form=b.closest('#customer-browser-form');if(!allowLeave(form))return;const kind=b.dataset.recordAdd,data=forms.get(form),container=kind==='contacts'?form.querySelector('[data-directory-panel="contacts"]'):form.querySelector('[data-directory-'+kind+']');if(data&&container)container.innerHTML=editor(data,kind,'local:'+crypto.randomUUID(),true);}});
  if(typeof window!=='undefined')window.addEventListener?.('beforeunload',e=>{if(document.querySelector?.('[data-record-editor][data-dirty="yes"]')){e.preventDefault();e.returnValue='';}});
- function search(customers,q){const result=new Map(customers.map(c=>[Number(c.number),{...c,...database().customerRecords?.[scope(c.number,'company')]?.values}]));for(const entry of Object.values(database().customerRecords||{}))if(entry.kind==='company'&&[entry.customerNumber,entry.values.name,entry.values.searchName].join(' ').toLocaleLowerCase('nl-NL').includes(q.toLocaleLowerCase('nl-NL')))result.set(entry.customerNumber,{...result.get(entry.customerNumber),number:entry.customerNumber,...entry.values});return [...result.values()];}
- return {search,apply,render,editor,allowLeave,poRequired};
+ function search(customers,q,{includeInactive=false}={}){const result=new Map(customers.map(c=>[Number(c.number),{...c,...database().customerRecords?.[scope(c.number,'company')]?.values}]));for(const entry of Object.values(database().customerRecords||{}))if(entry.kind==='company'&&[entry.customerNumber,entry.values.name,entry.values.searchName].join(' ').toLocaleLowerCase('nl-NL').includes(q.toLocaleLowerCase('nl-NL')))result.set(entry.customerNumber,{...result.get(entry.customerNumber),number:entry.customerNumber,...entry.values});return [...result.values()].filter(c=>includeInactive||!c.inactive);}
+ return {search,apply,render,editor,allowLeave,poRequired,mailCc,updateCounts,inactive};
 })();
