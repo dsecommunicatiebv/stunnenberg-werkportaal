@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
 
-const kinds=['orders','planning'];
+const kinds=['orders','planning','billing'];
 const noCache={'Content-Type':'application/json','Cache-Control':'private, no-store'};
 
 export function createOrderArchive(config,fetcher=fetch){

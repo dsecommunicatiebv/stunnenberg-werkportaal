@@ -104,7 +104,7 @@ const InvoicePreparation=(()=>{
    OrderAddresses.poDetails(head,row.lines,customer).missing:ActionLists.poState(row).missing;
  }
  function rowWarnings(row,data){
-  if(row.planningOnly||!row.head?.central&&!row.accessBilling)return ['Ordergegevens aanvullen'];
+  if(row.planningOnly||!row.head?.central&&!row.accessBilling)return [row.accessInvoiceStatus?.message||'Ordergegevens aanvullen'];
   const head=billingHeader(row),warnings=[];
   if(typeof BillingSetup!=='undefined'&&row.lines.some(line=>BillingSetup.payerNeedsReview(row.head,line)))warnings.push('Factuurontvanger bevestigen');
   if(poMissing(row,head,data?.customer))warnings.push('Verplicht PO-nummer ontbreekt');
@@ -179,6 +179,9 @@ const InvoicePreparation=(()=>{
    ['Leasemaatschappij',['leasemaatschappij','leaseMaatschappij','leaseCompany']],['Contractnummer',['contractnummer','contractNumber']]
   ];
   const details=[],vehicleSources=[line.vehicleData,line,line.vehicleSpecs,line.customerInput?.vehicleSpecs].filter(Boolean);
+  if(Number.isFinite(line.invoiceLayoutHours)&&line.invoiceLayoutHours>0){
+   details.push('Opmaakuren '+line.invoiceLayoutHours.toLocaleString('nl-NL',{maximumFractionDigits:2})+' uur');
+  }
   const guarantee=filled(line.garantieperiode??line.guaranteeYears);
   if(guarantee&&(['-1','1','true'].includes(str(line.glasfolie_janee).toLowerCase())||line.type==='glasfolies'))details.push('Garantieperiode folie: '+guarantee+' jaar');
   for(const [label,keys] of metadata){
@@ -216,7 +219,7 @@ const InvoicePreparation=(()=>{
    const address=billing(head,data);
    let tax=address?resolveTax({...head,invoiceId:str(address.id),invoiceAddress:address}):null;
    const source=head.accessInvoiceSource;
-   if(address&&source&&(!tax||!CustomerVAT.isComplete(tax))&&str(address.id)===str(source.invoiceId)){
+   if(address&&source&&(!tax||!CustomerVAT.isComplete(tax))&&(!source.invoiceId||str(address.id)===str(source.invoiceId))){
     const rule=typeof VATCatalog==='undefined'?null:VATCatalog.find(source.vatCode);
     if(rule&&rule.rate===source.vatPercentage)tax={rate:rule.rate,rule,source:'Vastgelegd op de order in MDB 102'};
    }
@@ -369,8 +372,69 @@ const InvoicePreparation=(()=>{
 
  });
  const snapshot=()=>selectionFrom(ActionLists.derive(db).filter(row=>row.stage==='invoice'));
+ const accessRow=key=>ActionLists.derive(db).find(row=>row.stage==='invoice'&&row.accessBilling&&row.key===key);
+ function editAccessLine(row){
+  const line=row.lines[0];
+  const amount=Number.isFinite(line.price)?line.price.toFixed(2).replace('.',','):'';
+  const hours=Number.isFinite(line.invoiceLayoutHours)?String(line.invoiceLayoutHours).replace('.',','):'';
+  showModal('Factuurregel aanpassen',`<form id="access-invoice-line-edit" data-key="${esc(row.key)}">
+   <div class="form-grid">
+    <label class="wide"><span class="label">Omschrijving op de factuur</span>
+     <textarea class="field" name="subject" required maxlength="500" rows="3">${esc(line.subject)}</textarea></label>
+    <label><span class="label">Opmaakuren</span><input class="field" name="hours" inputmode="decimal" value="${esc(hours)}"></label>
+    <label><span class="label">Aantal</span><input class="field" name="quantity" inputmode="decimal" value="${esc(Number(line.qty)>0?String(line.qty).replace('.',','):'')}"></label>
+    <label><span class="label">Regelbedrag excl. btw</span><input class="field" name="amount" inputmode="decimal" value="${esc(amount)}"></label>
+   </div>
+   <p class="subtext">Opmaakuren verschijnen op het concept. Pas het regelbedrag aan als de afgesproken prijs verandert.</p>
+   <p class="note" role="alert" data-access-invoice-error hidden></p>
+   <div class="actions"><button type="submit" class="btn primary" data-save-action>Factuurregel opslaan</button>
+    <button type="button" class="btn" data-action="close">Annuleren</button></div>
+  </form>`,row.reference);
+ }
+ function draftNumber(value,label,max){
+  const input=str(value);
+  if(!input)return null;
+  const result=Number(input.replace(',','.'));
+  if(!/^\d+(?:[.,]\d{1,2})?$/.test(input)||!Number.isFinite(result)||result<=0||result>max){
+   throw Error('Vul een geldig '+label+' in.');
+  }
+  return result;
+ }
+ document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(form.id!=='access-invoice-line-edit'||clientMode)return;
+  event.preventDefault();
+  const error=form.querySelector('[data-access-invoice-error]'),button=form.querySelector('[type=submit]');
+  if(button.disabled)return;
+  button.disabled=true;
+  error.hidden=true;
+  try{
+   const row=accessRow(form.dataset.key);
+   const task=(db.plan||[]).find(item=>String(item.id)===String(row?.accessPlanId));
+   if(!task||!task.done||!row)throw Error('De regel staat niet meer klaar om te factureren.');
+   const values=new FormData(form),subject=str(values.get('subject'));
+   if(!subject||subject.length>500)throw Error('Vul de factuuromschrijving in.');
+   const hours=draftNumber(values.get('hours'),'aantal opmaakuren',1000);
+   const quantity=draftNumber(values.get('quantity'),'aantal',10000000);
+   const amount=draftNumber(values.get('amount'),'regelbedrag',1000000);
+   const amountCents=amount===null||amount===task.accessInvoiceSource.price?null:Math.round(amount*100);
+   await CloudStorage.saveAccessPlanning({...task,accessInvoiceDraft:{subject,hours,quantity,amountCents}});
+   closeModal();
+   render();
+   toast('Factuurregel opgeslagen.');
+  }catch(reason){
+   error.textContent=reason.message;
+   error.hidden=false;
+  }finally{button.disabled=false;}
+ });
  let registration;
  document.addEventListener('click',async event=>{
+  const edit=event.target.closest?.('[data-invoice-edit-access]');
+  if(edit&&!clientMode){
+   const row=accessRow(edit.dataset.invoiceEditAccess);
+   if(row)editAccessLine(row);
+   return;
+  }
   const candidate=event.target.closest?.('[data-invoice-payer-group]');
   const choose=candidate?.dataset?.invoicePayerGroup?candidate:null;
   const button=choose||event.target.closest?.('[data-invoice-prepare]');

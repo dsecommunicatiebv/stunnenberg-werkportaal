@@ -1,0 +1,72 @@
+const archiveUrl='https://archive.invalid/';
+const statuses=new Set(['factuur','invoiced','gefactureerd','0-factuur','nulfactuur','zeroinvoice']);
+const cancelled=new Set(['vervallen','geannuleerd','verwijderd','cancelled','canceled','deleted','verloren']);
+const text=value=>String(value??'').trim();
+const status=value=>text(value).toLowerCase();
+const hasInvoice=value=>/^[1-9]\d*$/.test(text(value));
+
+function purchaseOrder(header){
+ const own=text(header.po);
+ if(own&&!/^(?:0|—|-)$/u.test(own))return own;
+ const matches=[...text(header.reference).matchAll(/\bPO\s*(?:[- ]?(?:nummer|nr\.?)\s*)?[:#=]?\s*(\d{4,})\b/gi)];
+ const unique=[...new Set(matches.map(match=>match[1]))];
+ return unique.length===1?unique[0]:'';
+}
+
+export function resolveAccessInvoiceSource(task,groups,billing){
+ const id=text(task.orderregelid);
+ const key=text(task.accessArchiveKey);
+ const group=groups.get(key);
+ if(!id||task.sourceLineId!==key+':orderregel:'+id||!group||group.missingHead
+    ||group.number!==text(task.orderNumber)||group.customerNumber!==Number(task.customerNumber)){
+  return {state:'unmatched',message:'Controleer de koppeling met de orderkop en orderregel in MDB 102.'};
+ }
+ const line=group.lines.find(entry=>String(entry.order?.sourceOrderregelId)===id)?.order;
+ const header=group.sources[0];
+ if(!line||!header||line.sourceOrderId!==group.orderId||
+    line.sourceOrderNumber!=='0'&&line.sourceOrderNumber!==group.number){
+  return {state:'unmatched',message:'Controleer de koppeling met de orderkop en orderregel in MDB 102.'};
+ }
+ if(hasInvoice(line.invoice)||statuses.has(status(line.status))||statuses.has(status(header.status))){
+  return {state:'invoiced'};
+ }
+ if(cancelled.has(status(line.status))||cancelled.has(status(header.status)))return {state:'cancelled'};
+ if(hasInvoice(header.invoice)&&!group.lines.some(entry=>String(entry.order?.invoice)===String(header.invoice))){
+  return {state:'unmatched',message:'Controleer aan welke regel het bestaande Access-factuurnummer is gekoppeld.'};
+ }
+
+ const [invoiceId,vatCode,vatPercentage,waitingForPO]=billing[key]||[];
+ const subject=text(line.subject);
+ const fixedService=Number(line.qty)===0&&/^(opmaak|dtp)\b/i.test(subject)&&/\bprijs\s+dtp\b/i.test(subject);
+ const quantity=Number(line.qty)>0?Number(line.qty):fixedService?1:null;
+ return {state:'linked',source:{
+  planId:task.id,archiveKey:key,sourceOrderId:group.orderId,sourceLineId:line.sourceOrderregelId,
+  orderNumber:group.number,customerNumber:group.customerNumber,client:group.client,title:group.description,
+  subject,route:group.route,price:Number.isFinite(line.price)&&line.price>0?line.price:null,quantity,
+  billingUnit:fixedService?'DTP-opdracht':'',sourceOplage:line.qty,po:purchaseOrder(header),poRequired:waitingForPO===true,
+  invoiceId:invoiceId||'',vatCode:vatCode||'',vatPercentage:vatPercentage??null,
+  previousInvoices:[...new Set(group.lines.map(entry=>entry.order?.invoice).filter(hasInvoice).map(String))]
+ }};
+}
+
+export function createAccessInvoiceLookup(orderArchive){
+ let lookup;
+ function load(kind,token){
+  return orderArchive(kind,new Request(archiveUrl),token).then(response=>{
+   if(!response.ok)throw Error('Access-gegevens ophalen mislukt.');
+   return response.json();
+  });
+ }
+ return async function lookupAccessInvoice(task,token){
+  if(!lookup){
+   lookup=Promise.all([load('orders',token),load('billing',token)]).then(([orders,billing])=>{
+    if(!Array.isArray(orders.groups)||!billing.records||orders.source!=='MDB 102'||billing.source!=='MDB 102'){
+     throw Error('Ongeldige Access-gegevens.');
+    }
+    return {groups:new Map(orders.groups.map(group=>[group.key,group])),billing:billing.records};
+   }).catch(error=>{lookup=null;throw error;});
+  }
+  const {groups,billing}=await lookup;
+  return resolveAccessInvoiceSource(task,groups,billing);
+ };
+}

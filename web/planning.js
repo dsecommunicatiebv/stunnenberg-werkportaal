@@ -448,7 +448,7 @@ async function savePlanEdit(form,data,p,submitter){
  let target=p;
  if(isCopy){
   target=structuredClone(p);
-  for(const key of ['foilLayout','montageReports','mobileStatus','mobileRest'])delete target[key];
+  for(const key of ['foilLayout','montageReports','mobileStatus','mobileRest','accessInvoiceDraft'])delete target[key];
   target.id=typeof CloudStorage!=='undefined'?CloudStorage.nextPlanId():Math.max(...db.plan.map(p=>p.id))+1;
   Object.assign(target,{sort:Math.max(...db.plan.map(p=>p.sort))+1,worked:0,logs:[],done:false,priorityRank:null,priorityNote:'',overtimeHours:0});
   db.plan.push(target);
