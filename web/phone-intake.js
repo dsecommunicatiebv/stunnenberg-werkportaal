@@ -209,9 +209,12 @@ const PhoneIntake=(()=>{
   const d=Dossiers.get(form.dataset.dossier)||db.requests.find(r=>r.id===form.dataset.dossier);
   if(!d)throw Error('De aanvraag is niet meer beschikbaar.');
   const c=selected.customer,b=selected.billing?.find(b=>b.default&&!b.blocked)||selected.billing?.find(b=>!b.blocked);
+  const invoice=b||c.invoiceAddress||null;
+  if(!ProspectFlow.isRegistered(c.number))throw Error('Kies een klant met een eigen klantnummer.');
+  if(!ProspectFlow.completeInvoice(invoice))throw Error(ProspectFlow.invoiceWarning+' Dat kan in Relatiegegevens.');
   d.prospectOrigin??={client:d.client,contact:structuredClone(d.prospectContact||{}),sourceId:d.id};
   Object.assign(d,{client:c.name,customerNumber:c.number,isProspect:false,poRequired:c.poRequired===true,
-   invoiceId:b?.id||'',invoiceAddress:b||c.invoiceAddress||null,prospectConvertedAt:new Date().toISOString(),
+   invoiceId:b?.id||'',invoiceAddress:invoice,prospectConvertedAt:new Date().toISOString(),
    contactName:form.elements.contactName.value,contactPhone:form.elements.contactPhone.value,contactEmail:form.elements.contactEmail.value,
    customerAddress:{name:c.name,street:c.street,postalCode:c.postalCode,city:c.city,country:c.country}});
   for(const r of Dossiers.lines(d.id)){
