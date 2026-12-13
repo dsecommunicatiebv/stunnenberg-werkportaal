@@ -138,7 +138,19 @@ export function createWorker(assets={},options={}){
   return json(details);
  }
  async function yearCardsRoute(request,env){const u=new URL(request.url);if(!request.headers.get('oai-authenticated-user-id')||request.headers.get('oai-authenticated-user-email')?.toLowerCase()!==OWNER_EMAIL)return json({error:'Jaaroverzichten zijn alleen beschikbaar voor de interne beheerder.'},403);if(request.method!=='GET')return json({error:'Alleen lezen is toegestaan.'},405);if(request.headers.get('origin')&&request.headers.get('origin')!==u.origin)return json({error:'Niet toegestaan.'},403);let activeCapacity;try{activeCapacity=await currentCapacity(request,env);}catch{return json({error:'Actuele personeelsgegevens kunnen niet worden opgehaald.'},503);}const archive=options.yearCards;if(!archive)return json({error:'Jaarkaarten ontbreken.'},503);const id=u.searchParams.get('personId'),year=u.searchParams.get('year');if(!id&&!year)return json({importDate:archive.importDate,people:archive.people.map(p=>({id:p.id,name:p.name,start:activeCapacity?.people.find(x=>x.id===p.id)?.start||'',years:p.cards.map(c=>c.year)})).concat((activeCapacity?.people||[]).filter(p=>!archive.people.some(a=>a.id===p.id)).map(p=>({id:p.id,name:p.name,start:p.start||'',years:[]})))});if(!id||!/^20\d\d$/.test(year||''))return json({error:'Kies een geldige medewerker en jaar.'},400);const people=id==='all'?archive.people:archive.people.filter(p=>p.id===id),cards=people.flatMap(p=>p.cards.filter(c=>c.year===Number(year)).map(c=>({...c,personId:p.id,name:p.name,file:p.file,start:activeCapacity?.people.find(x=>x.id===p.id)?.start||''})));if(!cards.length)return json({error:'Geen aangeleverde jaarkaart voor deze selectie.'},404);return json({source:archive.source,importDate:archive.importDate,cards});}
- async function currentCapacity(request,env){if(!env.PERSONNEL_GATEWAY_KEY)return options.capacity;const response=await personnelCall(env,'rosters',request.headers.get('oai-authenticated-user-id'));if(response.status!==200||!Array.isArray(response.data.people))throw Error('Actuele personeelsroosters kunnen niet worden opgehaald.');return {...options.capacity,people:response.data.people};}
+ async function currentCapacity(request,env){
+  if(env.LOAD_CENTRAL_ROSTERS){
+   try{
+    const people=await env.LOAD_CENTRAL_ROSTERS();
+    if(Array.isArray(people))return {...options.capacity,people};
+   }catch{}
+   throw Error('Actuele personeelsroosters kunnen niet worden opgehaald.');
+  }
+  if(!env.PERSONNEL_GATEWAY_KEY)return options.capacity;
+  const response=await personnelCall(env,'rosters',request.headers.get('oai-authenticated-user-id'));
+  if(response.status!==200||!Array.isArray(response.data.people))throw Error('Actuele personeelsroosters kunnen niet worden opgehaald.');
+  return {...options.capacity,people:response.data.people};
+ }
  async function intakeStaff(request,env){
   const id=request.headers.get('oai-authenticated-user-id');
   if(!id||request.headers.get('oai-authenticated-user-email')?.toLowerCase()!==OWNER_EMAIL)
