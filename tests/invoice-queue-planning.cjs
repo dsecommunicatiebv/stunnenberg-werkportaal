@@ -87,7 +87,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
  const needsDate=await invoice.prepare([noDelivery],async()=>({customer:{number:5555},billing:[address]}),()=>({rate:null}));
  assert.equal(needsDate.errors.length,0);
  invoice.preview(needsDate);
- assert.match(modal,/data-date inputmode="numeric" placeholder="dd-mm-jjjj" name="delivery-0" required/);
+ assert.match(modal,/data-date data-calendar-open-on-click aria-haspopup="dialog" inputmode="numeric" placeholder="dd-mm-jjjj" name="delivery-0" required/);
  invoice.preview(proposal);
  assert.doesNotMatch(modal,/<h[234][^>]*>(Afzender|Conceptfactuur)</);
  assert.match(modal,/aria-label="Factuurvoorvertoning"/);

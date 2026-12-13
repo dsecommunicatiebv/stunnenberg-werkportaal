@@ -414,7 +414,7 @@ const InvoicePreparation=(()=>{
     <p>Controleer de factuur en bevestig de leverdatum. Bij definitief maken krijgt de factuur een Werkportaalnummer.</p>
     <div class="form-grid">${proposal.lines.map(({order,line,quantity,delivered,deliveryLabel},index)=>`
      <label><span class="label">Leverdatum · order ${esc(order)} · regel ${esc(line.id)}</span>
-     <input class="field" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" name="delivery-${index}" required
+     <input class="field" type="text" data-date data-calendar-open-on-click aria-haspopup="dialog" inputmode="numeric" placeholder="dd-mm-jjjj" name="delivery-${index}" required
       value="${deliveryLabel==='Geleverd'?esc(DateFields.show(delivered.slice(0,10))):''}">
      ${line.invoicePricingMode==='hourly'&&quantity!==null&&Number.isSafeInteger(line.invoiceHourlyRateCents)?
       `<span class="subtext">Opmaak: ${esc(quantity.toLocaleString('nl-NL'))} uur × ${formatMoney(line.invoiceHourlyRateCents)} per uur</span>`:''}</label>`).join('')}</div>
@@ -575,10 +575,13 @@ const InvoicePreparation=(()=>{
    number:line.order,title:line.title,po:line.po,reference:line.customerReference,contact:line.orderContact
   }])).values()];
   const lines=invoice.lines.map(line=>({...line,layoutWork:['uur','opdracht'].includes(line.unit),volume:line.volume??line.quantity}));
+  const canMail=WorkInvoiceMail.validRecipient(invoice);
   showModal('Factuur '+invoice.number,`${invoiceDocument({...invoice,orders,lines})}
-   <div class="actions"><button type="button" class="btn primary" data-work-invoice-print>Afdrukken / opslaan als pdf</button>
+   <div class="actions">${canMail?'<button type="button" class="btn primary" data-work-invoice-mail-open aria-expanded="false" aria-controls="work-invoice-mail">Factuur mailen</button>':''}
+    <button type="button" class="btn" data-work-invoice-print>Afdrukken / opslaan als pdf</button>
     <button type="button" class="btn" data-work-invoices>Werkportaalfacturen</button>
-    <button type="button" class="btn" data-action="close">Sluiten</button></div>`);
+    <button type="button" class="btn" data-action="close">Sluiten</button></div>
+   ${WorkInvoiceMail.form(invoice)}`);
  }
  async function showWorkInvoiceList(){
   const invoices=await workInvoiceRequest();
@@ -589,10 +592,11 @@ const InvoicePreparation=(()=>{
    '<p>Er zijn nog geen facturen definitief gemaakt in het Werkportaal.</p>');
  }
  document.addEventListener('click',async event=>{
-  const documentAction=event.target.closest?.('[data-work-invoices],[data-work-invoice-number],[data-work-invoice-print]');
+  const documentAction=event.target.closest?.('[data-work-invoices],[data-work-invoice-number],[data-work-invoice-print],[data-work-invoice-mail-open]');
   if(documentAction&&!clientMode){
    try{
     if(documentAction.hasAttribute('data-work-invoice-print'))window.print();
+    else if(documentAction.hasAttribute('data-work-invoice-mail-open'))WorkInvoiceMail.open(documentAction);
     else if(documentAction.dataset.workInvoiceNumber)showIssuedInvoice(await workInvoiceRequest('?number='+encodeURIComponent(documentAction.dataset.workInvoiceNumber)));
     else await showWorkInvoiceList();
    }catch(error){toast(error.message);}
