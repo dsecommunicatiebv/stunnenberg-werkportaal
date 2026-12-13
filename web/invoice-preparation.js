@@ -326,7 +326,9 @@ const InvoicePreparation=(()=>{
     <label><span class="label">Yuki-boekingsreferentie</span><input class="field" name="yukiReference" maxlength="100"></label>
     <p class="op-save-error" role="alert" data-invoice-registration-error hidden></p>
     <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Factuur registreren</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
-   </form>`:accessPreview?`<p class="subtext">Concept op basis van MDB 102 · order ${esc(proposal.rows[0].id)} · PO ${esc(proposal.rows[0].head.po)}.</p>
+   </form>`:accessPreview?`<p class="subtext">Concept op basis van MDB 102</p>
+   ${[...group(proposal.rows)].map(([number,[row]])=>`<p>Order ${esc(number)}${row.head.po?' · PO '+esc(row.head.po):''}
+    ${row.head.accessInvoiceSource.customerReference?' · klantreferentie '+esc(row.head.accessInvoiceSource.customerReference):''}</p>`).join('')}
    <button class="btn" type="button" data-action="close">Sluiten</button>`:`<details class="box" data-invoice-commission data-total="${proposal.complete?esc(proposal.subtotal):''}"><summary>Provisie voor tussenpersoon</summary>
     <div class="form-grid"><label><span class="label">Factuurnummer voor deze preview</span><input class="field" type="text" maxlength="40" data-commission-invoice></label>
     <label><span class="label">Provisiepercentage</span><input class="field" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" data-commission-percent></label>

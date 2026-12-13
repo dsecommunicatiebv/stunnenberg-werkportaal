@@ -50,31 +50,41 @@ export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={},la
   orderNumber:group.number,customerNumber:group.customerNumber,client:group.client,title:group.description,
   subject,route:group.route,price:Number.isFinite(line.price)&&line.price>0?line.price:null,quantity,
   billingUnit:fixedService?'DTP-opdracht':'',hourlyRateCents,calculatedLayoutHours,
-  sourceOplage:line.qty,po:purchaseOrder(header),poRequired:waitingForPO===true,
+  sourceOplage:line.qty,po:purchaseOrder(header),customerReference:text(header.reference),poRequired:waitingForPO===true,
   invoiceId:invoiceId||'',vatCode:vatCode||'',vatPercentage:vatPercentage??null,
   previousInvoices:[...new Set(group.lines.map(entry=>entry.order?.invoice).filter(hasInvoice).map(String))]
  }};
 }
 
 export function createAccessInvoiceLookup(orderArchive){
- let lookup;
- function load(kind,token){
-  return orderArchive(kind,new Request(archiveUrl),token).then(response=>{
-   if(!response.ok)throw Error('Access-gegevens ophalen mislukt.');
-   return response.json();
-  });
+ let orderIndex,billingIndex;
+ async function load(kind,token){
+  const response=await orderArchive(kind,new Request(archiveUrl),token);
+  if(!response.ok)throw Error('Access-gegevens ophalen mislukt.');
+  const result=await response.json();
+  if(result.source!=='MDB 102')throw Error('Ongeldige Access-gegevens.');
+  return result;
  }
- return async function lookupAccessInvoice(task,token){
-  if(!lookup){
-   lookup=Promise.all([load('orders',token),load('billing',token)]).then(([orders,billing])=>{
-    if(!Array.isArray(orders.groups)||!billing.records||orders.source!=='MDB 102'||billing.source!=='MDB 102'){
-     throw Error('Ongeldige Access-gegevens.');
-    }
-    return {groups:new Map(orders.groups.map(group=>[group.key,group])),billing:billing.records,
-     layoutRates:billing.layoutRates,layoutHours:billing.layoutHours};
-   }).catch(error=>{lookup=null;throw error;});
+ function groups(token){
+  if(!orderIndex){
+   orderIndex=load('orders',token).then(orders=>new Map(orders.groups.map(group=>[group.key,group])))
+    .catch(error=>{orderIndex=null;throw error;});
   }
-  const {groups,billing,layoutRates,layoutHours}=await lookup;
-  return resolveAccessInvoiceSource(task,groups,billing,layoutRates,layoutHours);
- };
+  return orderIndex;
+ }
+ function billing(token){
+  if(!billingIndex){
+   billingIndex=load('billing',token).then(result=>{
+    if(!result.records)throw Error('Ongeldige Access-factuurgegevens.');
+    return result;
+   }).catch(error=>{billingIndex=null;throw error;});
+  }
+  return billingIndex;
+ }
+ async function lookupAccessInvoice(task,token){
+  const [orders,metadata]=await Promise.all([groups(token),billing(token)]);
+  return resolveAccessInvoiceSource(task,orders,metadata.records,metadata.layoutRates,metadata.layoutHours);
+ }
+ lookupAccessInvoice.findOrder=async (key,token)=>(await groups(token)).get(key);
+ return lookupAccessInvoice;
 }

@@ -1,6 +1,6 @@
-// Access history uses its own read-only archive and never enters the active planning.
+// Historical orders use the archived MDB data and separately stored order edits.
 const AccessOrders=(()=>{
- let promise=null,data=null,error='',planning=null;
+ let promise=null,data=null,error='',planning=null,editsError='';
  async function read(kind='orders'){
   const url='/api/orders/archive'+(kind==='orders'?'':'?kind='+kind);
   const response=await fetch(url,{credentials:'same-origin',cache:'no-store'});
@@ -8,15 +8,27 @@ const AccessOrders=(()=>{
   if(!response.ok)throw Error(archive.error||'Historisch archief ophalen mislukt.');
   return archive;
  }
+ async function orderEdits(values){
+  const response=await fetch('/api/orders/archive/edits',{credentials:'same-origin',cache:'no-store',
+   ...(values?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}:{})});
+  const result=await response.json();
+  if(!response.ok)throw Error(result.error||'Ordergegevens opslaan mislukt.');
+  return result;
+ }
+ function applyEdit(group,edit){
+  return edit?{...group,description:edit.description,accessEdit:edit}:group;
+ }
  function ensure(){
   if(clientMode)return Promise.resolve();
   if(promise)return promise;
-  promise=read().then(archive=>{
+  editsError='';
+  promise=Promise.all([read(),orderEdits().catch(reason=>{editsError=reason.message;return {edits:[]};})]).then(([archive,changes])=>{
    if(!Array.isArray(archive.groups)||!archive.report)throw Error('Orderexport heeft een ongeldig formaat.');
    for(const group of archive.groups){
     if(archive.source==='MDB 102')group.sources.push(...group.lines.map(line=>line.order));
    }
-   data=archive;error='';
+   const edits=new Map(changes.edits.map(edit=>[edit.key,edit]));
+   data={...archive,groups:archive.groups.map(group=>applyEdit(group,edits.get(group.key)))};error='';
   }).catch(reason=>{error=reason.message||'Orderexport ophalen mislukt.';})
    .finally(()=>{if(!clientMode&&view==='Orders zoeken')render();});
   return promise;
@@ -79,6 +91,46 @@ const AccessOrders=(()=>{
  function historyLinks(){
   return data?.source==='MDB 102'?'<button type="button" class="textlink" data-history-unlinked>Planningsregels zonder gekoppelde orderregel</button>':'';
  }
+ function editOrder(group){
+  if(!group.key.startsWith('access:102:')||group.missingHead)return '';
+  if(editsError)return `<p class="note" role="alert">${esc(editsError)} <button type="button" class="textlink" data-orders-reload>Opnieuw proberen</button></p>`;
+  const header=group.sources[0]||{};
+  const refs=[...new Set([...String(header.reference||'').matchAll(/\bPO\s*(?:[- ]?(?:nummer|nr\.?)\s*)?[:#=]?\s*(\d{4,})\b/gi)].map(match=>match[1]))];
+  const originalPo=String(header.po||'').trim();
+  const po=group.accessEdit?.po??(originalPo&&!/^(?:0|—|-)$/u.test(originalPo)?originalPo:refs.length===1?refs[0]:'');
+  const reference=group.accessEdit?.customerReference??header.reference??'';
+  return `<form id="access-order-edit" class="box" data-key="${esc(group.key)}" data-revision="${group.accessEdit?.revision||0}">
+   <h3>Ordergegevens wijzigen</h3>
+   <div class="form-grid">
+    <label class="wide"><span class="label">Orderomschrijving</span><input class="field" name="description" maxlength="500" value="${esc(group.description)}"></label>
+    <label><span class="label">PO-nummer</span><input class="field" name="po" maxlength="150" value="${esc(po)}"></label>
+    <label><span class="label">Klantreferentie</span><textarea class="field" name="customerReference" maxlength="1000" rows="2">${esc(reference)}</textarea></label>
+   </div>
+   <p role="status" data-access-order-status hidden></p>
+   <button type="submit" class="btn primary" data-save-action>Ordergegevens opslaan</button>
+  </form>`;
+ }
+ document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(clientMode||form.id!=='access-order-edit')return;
+  event.preventDefault();
+  const button=form.querySelector('[type=submit]'),status=form.querySelector('[data-access-order-status]');
+  if(button.disabled)return;
+  button.disabled=true;status.hidden=true;
+  try{
+   const fields=new FormData(form);
+   const edit=await orderEdits({key:form.dataset.key,revision:Number(form.dataset.revision),
+    po:fields.get('po'),description:fields.get('description'),customerReference:fields.get('customerReference')});
+   data.groups=data.groups.map(group=>group.key===edit.key?applyEdit(group,edit):group);
+   form.dataset.revision=String(edit.revision);
+   status.textContent='Ordergegevens opgeslagen.';
+   status.hidden=false;
+   if(view==='Orders zoeken')render();
+  }catch(reason){
+   status.textContent=reason.message;
+   status.hidden=false;
+  }finally{button.disabled=false;}
+ });
  document.addEventListener('click',event=>{
   if(clientMode)return;
   if(event.target.closest?.('[data-orders-reload]')){promise=null;data=null;error='';ensure();render();return;}
@@ -92,5 +144,5 @@ const AccessOrders=(()=>{
   const container=button?.closest('[data-history-plan-results]');
   if(container)void showPlanning(container.closest('[data-history-key]').dataset.historyKey||null,container);
  });
- return {ensure,groups,loadError,planningSection,historyLinks};
+ return {ensure,groups,loadError,planningSection,historyLinks,editOrder};
 })();
