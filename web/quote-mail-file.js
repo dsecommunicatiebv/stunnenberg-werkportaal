@@ -164,7 +164,7 @@ const QuoteMailFile=(()=>{
   content.push('Content-Type: text/html; charset=UTF-8','Content-Transfer-Encoding: base64','',fold(encode(html)));
   if(signature)content.push('--'+related,'Content-Type: image/png','Content-Transfer-Encoding: base64',
    'Content-ID: <stunnenberg-signature>','Content-Disposition: inline','',fold(base64(signature)),'--'+related+'--');
-  for(const file of attachments)content.push('--'+boundary,'Content-Type: application/pdf; name="'+file.name+'"',
+  for(const file of attachments)content.push('--'+boundary,'Content-Type: '+(file.type==='application/xml'?'application/xml':'application/pdf')+'; name="'+file.name+'"',
    'Content-Transfer-Encoding: base64','Content-Disposition: attachment; filename="'+file.name+'"','',fold(base64(file.data)));
   content.push('--'+boundary+'--','');
   return content.join('\r\n');

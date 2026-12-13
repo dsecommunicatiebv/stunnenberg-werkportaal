@@ -391,7 +391,7 @@ const InvoicePreparation=(()=>{
    <details class="box"><summary>Voorbeeld factuurmail</summary>
     <dl><dt>Aan</dt><dd>${esc(recipient||'Factuurmailadres ontbreekt')}</dd>${cc?`<dt>CC</dt><dd>${esc(cc)}</dd>`:''}<dt>Bcc</dt><dd>${bcc}</dd>
     <dt>Onderwerp</dt><dd>Uw factuur van Stunnenberg · [factuurnummer]</dd>
-    <dt>Bijlagen</dt><dd>Factuur-pdf${attachments.map(d=>` · <a href="${d.path}" target="_blank" rel="noopener">${d.name}</a>`).join('')}</dd></dl>
+    <dt>Bijlagen</dt><dd>Factuur-pdf${accessPreview?' · XML-factuur (UBL 2.1)':''}${attachments.map(d=>` · <a href="${d.path}" target="_blank" rel="noopener">${d.name}</a>`).join('')}</dd></dl>
     <p class="invoice-mail-body">${esc(body)}</p>
     ${!accessPreview&&!isCredit&&proposal.total>0&&typeof InvoicePaymentMail!=='undefined'?InvoicePaymentMail.form({
      recipient,cc,contact:str(a.contact)||str(a.name)
@@ -581,7 +581,7 @@ const InvoicePreparation=(()=>{
     <button type="button" class="btn" data-work-invoice-print>Afdrukken / opslaan als pdf</button>
     <button type="button" class="btn" data-work-invoices>Werkportaalfacturen</button>
     <button type="button" class="btn" data-action="close">Sluiten</button></div>
-   ${WorkInvoiceMail.form(invoice)}`);
+   ${WorkInvoiceMail.form(invoice,attachments)}`);
  }
  async function showWorkInvoiceList(){
   const invoices=await workInvoiceRequest();
