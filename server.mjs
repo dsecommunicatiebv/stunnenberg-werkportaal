@@ -3,9 +3,18 @@ import { loadConfig } from './server/config.mjs';
 import { createAuth } from './server/auth.mjs';
 import { createApp } from './server/app.mjs';
 import { loadFiles } from './server/files.mjs';
+import { mergeCustomerDirectories, publishedCustomerDirectory } from './server/customer-directory.mjs';
 
 const config = loadConfig();
 const files = await loadFiles(import.meta.dirname, config.privateDir);
+try {
+  const directory = await publishedCustomerDirectory(config);
+  files.data.directory = mergeCustomerDirectories(files.data.directory, directory);
+  console.info('Loaded published customer directory:', directory.customers.length);
+} catch {
+  console.warn('Published customer directory unavailable; using local customer directory.');
+}
+
 
 const app = createApp(config, {
   ...files,
