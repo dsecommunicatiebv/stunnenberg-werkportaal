@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nummerproef 2027 · Stunnenberg Werkportaal</title>
+  <link rel="icon" href="assets/logo-stunnenberg.png" type="image/png">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f6f5ef; color: #203c34; font: 1rem/1.5 system-ui, sans-serif; }
+    a { color: #203c34; text-underline-offset: .2em; }
+    a:focus-visible { outline: 3px solid #204f41; outline-offset: 3px; }
+    .page { width: min(100% - 2rem, 70rem); margin: 0 auto; padding: 1.75rem 0 3rem; }
+    .page-header { padding: .5rem 0 1.5rem; border-bottom: 1px solid #dfe3d8; }
+    h1 { margin: .8rem 0 .4rem; font-size: clamp(1.9rem, 5vw, 2.8rem); line-height: 1.15; }
+    .page-header p { margin: 0; }
+    .jump-links { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1.15rem; }
+    .jump-links a { border: 1px solid #d7ddce; border-radius: .4rem; background: #fff; padding: .35rem .7rem; font-weight: 600; }
+    .number-route { margin-top: 1.8rem; scroll-margin-top: 1rem; }
+    h2 { margin: 0 0 .65rem; font-size: 1.35rem; }
+    .documents { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
+    .number-card { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 14.5rem; padding: 1rem 1rem .85rem; background: #fff; border: 1px solid #e0e3db; border-radius: .45rem; color: #191919; font: .9rem/1.45 Arial, sans-serif; }
+    .card-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-bottom: .65rem; border-bottom: 1px solid #e6e8e2; color: #40594e; font-weight: 700; }
+    .sample { color: #554604; background: #fff1bd; border-radius: .22rem; padding: .14rem .42rem; font-size: .73rem; font-weight: 700; }
+    .card-logo { align-self: flex-end; height: auto; margin: .58rem 0 .35rem; }
+    .card-date { margin: 0 0 .26rem; font-size: .83rem; }
+    h3 { margin: 0; font-size: 1.03rem; line-height: 1.25; }
+    h3 strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .card-meta { margin: .28rem 0 0; font-size: .8rem; color: #555; }
+    .card-content { margin: .6rem 0 0; }
+    .order h3 { margin-top: 1.2rem; font-size: 1.16rem; }
+    .order .card-content { margin-top: .55rem; }
+    .card-order-details { border-top: 1px solid #e6e8e2; display: grid; grid-template-columns: auto 1fr; gap: .35rem .7rem; padding-top: .6rem; margin: .7rem 0 0; font-size: .82rem; }
+    .card-order-details dd { margin: 0; font-weight: 700; }
+    .invoice { padding-bottom: 0; }
+    .invoice-foot { margin: auto -1rem 0; padding: .32rem 1rem; background: #f6a526; color: #272019; font-size: .74rem; border-radius: 0 0 .4rem .4rem; }
+    .invoice .card-meta { margin-bottom: .8rem; }
+    @media (max-width: 48rem) {
+      .documents { grid-template-columns: 1fr; gap: .6rem; }
+      .number-card { min-height: 0; }
+    }
+    @media print {
+      body { background: white; }
+      .back, .jump-links { display: none; }
+      .page { width: 100%; padding: 0; }
+      .number-route { break-inside: avoid; }
+      .sample, .invoice-foot { print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+<main class="page">
+  <header class="page-header">
+    <a class="back" href="/">Terug naar het Werkportaal</a>
+    <h1>Nummerproef 2027</h1>
+    <p>Zo staan de nieuwe nummers op een offerte, order en factuur. Alle negen zijn voorbeelden.</p>
+    <nav class="jump-links" aria-label="Kies werksoort">
+      <a href="#belettering">B · Belettering</a>
+      <a href="#drukwerk">D · Drukwerk</a>
+      <a href="#combi">C · Combi</a>
+    </nav>
+  </header>
+  <section id="belettering" class="number-route" aria-labelledby="belettering-title">
+    <h2 id="belettering-title">Belettering</h2>
+    <div class="documents">
+    <article class="number-card offer">
+      <header class="card-top"><span>Offerte</span><span class="sample">Voorbeeld</span></header>
+      <img class="card-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg" width="96">
+      <p class="card-date">Elst, 04-01-2027</p>
+      <h3>offerte: <strong>Boff-27-0001</strong></h3>
+      <p class="card-meta">Versie 1</p>
+      <p class="card-content">Bedrijfswagen beletteren</p>
+    </article>
+    <article class="number-card order">
+      <header class="card-top"><span>Order</span><span class="sample">Voorbeeld</span></header>
+      <h3>Order <strong>Bord-27-0001</strong></h3>
+      <p class="card-content">Bedrijfswagen beletteren</p>
+      <dl class="card-order-details">
+        <dt>Offertenummer</dt><dd>Boff-27-0001</dd>
+        <dt>Verwachte levering</dt><dd>18-01-2027</dd>
+      </dl>
+    </article>
+    <article class="number-card invoice">
+      <header class="card-top"><span>Factuur</span><span class="sample">Voorbeeld</span></header>
+      <img class="card-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg" width="96">
+      <p class="card-date">Elst, 18-01-2027</p>
+      <h3>factuur: <strong>Bfac-27-0001</strong></h3>
+      <p class="card-content">Productie en montage van voertuigbelettering</p>
+      <p class="card-meta">Onder ordernummer Bord-27-0001</p>
+      <footer class="invoice-foot">DSE Communicatie bv</footer>
+    </article>
+    </div>
+  </section>
+  <section id="drukwerk" class="number-route" aria-labelledby="drukwerk-title">
+    <h2 id="drukwerk-title">Drukwerk</h2>
+    <div class="documents">
+    <article class="number-card offer">
+      <header class="card-top"><span>Offerte</span><span class="sample">Voorbeeld</span></header>
+      <img class="card-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg" width="96">
+      <p class="card-date">Elst, 04-01-2027</p>
+      <h3>offerte: <strong>Doff-27-0001</strong></h3>
+      <p class="card-meta">Versie 1</p>
+      <p class="card-content">Brochures drukken</p>
+    </article>
+    <article class="number-card order">
+      <header class="card-top"><span>Order</span><span class="sample">Voorbeeld</span></header>
+      <h3>Order <strong>Dord-27-0001</strong></h3>
+      <p class="card-content">Brochures drukken</p>
+      <dl class="card-order-details">
+        <dt>Offertenummer</dt><dd>Doff-27-0001</dd>
+        <dt>Verwachte levering</dt><dd>18-01-2027</dd>
+      </dl>
+    </article>
+    <article class="number-card invoice">
+      <header class="card-top"><span>Factuur</span><span class="sample">Voorbeeld</span></header>
+      <img class="card-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg" width="96">
+      <p class="card-date">Elst, 18-01-2027</p>
+      <h3>factuur: <strong>Dfac-27-0001</strong></h3>
+      <p class="card-content">Opmaak en levering van brochures</p>
+      <p class="card-meta">Onder ordernummer Dord-27-0001</p>
+      <footer class="invoice-foot">DSE Communicatie bv</footer>
+    </article>
+    </div>
+  </section>
+  <section id="combi" class="number-route" aria-labelledby="combi-title">
+    <h2 id="combi-title">Combi</h2>
+    <div class="documents">
+    <article class="number-card offer">
+      <header class="card-top"><span>Offerte</span><span class="sample">Voorbeeld</span></header>
+      <img class="card-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg" width="96">
+      <p class="card-date">Elst, 04-01-2027</p>
+      <h3>offerte: <strong>Coff-27-0001</strong></h3>
+      <p class="card-meta">Versie 1</p>
+      <p class="card-content">Bedrijfswagen en brochures</p>
+    </article>
+    <article class="number-card order">
+      <header class="card-top"><span>Order</span><span class="sample">Voorbeeld</span></header>
+      <h3>Order <strong>Cord-27-0001</strong></h3>
+      <p class="card-content">Bedrijfswagen en brochures</p>
+      <dl class="card-order-details">
+        <dt>Offertenummer</dt><dd>Coff-27-0001</dd>
+        <dt>Verwachte levering</dt><dd>18-01-2027</dd>
+      </dl>
+    </article>
+    <article class="number-card invoice">
+      <header class="card-top"><span>Factuur</span><span class="sample">Voorbeeld</span></header>
+      <img class="card-logo" src="assets/quote-logo-stunnenberg.png" alt="Stunnenberg" width="96">
+      <p class="card-date">Elst, 18-01-2027</p>
+      <h3>factuur: <strong>Cfac-27-0001</strong></h3>
+      <p class="card-content">Voertuigbelettering en drukwerk in één opdracht</p>
+      <p class="card-meta">Onder ordernummer Cord-27-0001</p>
+      <footer class="invoice-foot">DSE Communicatie bv</footer>
+    </article>
+    </div>
+  </section>
+</main>
+</body>
+</html>
