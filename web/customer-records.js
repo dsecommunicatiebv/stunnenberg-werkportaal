@@ -163,16 +163,22 @@ const CustomerRecords=(()=>{
    if(badge)badge.textContent=count;
   }
  }
- const pickerLabels={billing:'Factuuradres kiezen',addresses:'Adres kiezen',contacts:'Kies een record'};
+ const pickerLabels={billing:'Factuuradres kiezen',addresses:'Adres kiezen',contacts:'Contactpersoon kiezen'};
+ const addLabels={contacts:'Contactpersoon toevoegen',addresses:'Adres toevoegen',billing:'Factuuradres toevoegen',colors:'Toevoegen'};
  function addButton(kind){
-  return `<button type="button" class="btn" data-record-add="${kind}" data-add-action>+ Toevoegen</button>`;
+  return `<button type="button" class="btn" data-record-add="${kind}" data-add-action>+ ${addLabels[kind]}</button>`;
+ }
+ function editorHeading(kind,created){
+  const recordKind=kind==='companyAddress'?'addresses':kind;
+  const title=created?({contacts:'Nieuwe contactpersoon',addresses:'Nieuw adres',billing:'Nieuw factuuradres'}[kind]||labels[kind]):labels[kind];
+  if(!pickerLabels[recordKind])return '<h3>'+title+'</h3>';
+  return `<header class="customer-record-heading"><h3>${title}</h3>${addButton(recordKind)}</header>`;
  }
  function recordPicker(kind,rows,recordId){
   if(!rows.length&&!pickerLabels[kind])return '';
   const options=rows.map(row=>`<option value="${esc(row.id)}" ${String(row.id)===recordId?'selected':''}>${esc(kind==='addresses'&&row.id!==companyAddressId?[row.name||row.id,row.street,row.city].filter(Boolean).join(' · '):row.name||row.code||row.description||row.id)}</option>`).join('');
   const newRecord=rows.some(row=>String(row.id)===recordId)?'':`<option value="${esc(recordId)}" selected>${recordId?'Nieuw record':'Geen records'}</option>`;
-  const label=`<label><span class="label">${pickerLabels[kind]||'Kies een record'}</span><select class="field" data-record-select="${kind}" data-current-id="${esc(recordId)}" ${rows.length?'':'disabled'}>${newRecord}${options}</select></label>`;
-  return pickerLabels[kind]?`<div class="customer-record-picker">${label}${addButton(kind)}</div>`:label;
+  return `<label class="customer-record-picker"><span class="label">${pickerLabels[kind]||'Kies een record'}</span><select class="field" data-record-select="${kind}" data-current-id="${esc(recordId)}" ${rows.length?'':'disabled'}>${newRecord}${options}</select></label>`;
  }
  function contactFields(record,picker){
   return `<div class="customer-contact-fields">
@@ -204,7 +210,7 @@ const CustomerRecords=(()=>{
    </div>
   </div>`;
  }
- function editor(raw,kind,id='',created=false){const data=apply(raw),n=Number(data.customer.number),record=created?{id,customerNumber:n,country:'Nederland',paymentDays:14}:source(data,kind,id);if(record&&kind==='company'&&typeof PrintPricing!=='undefined')Object.assign(record,{...PrintPricing.defaults(n),...record});if(!record)return `<h3>${labels[kind]}</h3>${kind==='contacts'?recordPicker(kind,[],''):'<p>Nog geen gegevens.</p>'+addButton(kind)}`;const recordId=isCompany(kind)?'':String(record.id||''),key=scope(n,kind,recordId);panels.set(key,{data,kind,id:recordId,n,created});const rows=kind==='contacts'?[...(data.contacts||[])].sort((a,b)=>String(a.name).localeCompare(String(b.name),'nl',{sensitivity:'base'})):data[kind]||[];
+ function editor(raw,kind,id='',created=false){const data=apply(raw),n=Number(data.customer.number),record=created?{id,customerNumber:n,country:'Nederland',paymentDays:14}:source(data,kind,id);if(record&&kind==='company'&&typeof PrintPricing!=='undefined')Object.assign(record,{...PrintPricing.defaults(n),...record});if(!record)return editorHeading(kind,false)+(kind==='contacts'?'<p>Nog geen contactpersonen.</p>':'<p>Nog geen gegevens.</p>'+addButton(kind));const recordId=isCompany(kind)?'':String(record.id||''),key=scope(n,kind,recordId);panels.set(key,{data,kind,id:recordId,n,created});const rows=kind==='contacts'?[...(data.contacts||[])].sort((a,b)=>String(a.name).localeCompare(String(b.name),'nl',{sensitivity:'base'})):data[kind]||[];
  const addressPanel=kind==='addresses'||kind==='companyAddress';
  const addressRows=addressPanel?[...data.addresses,{id:companyAddressId,name:'Bedrijfsadres'}]:[];
  const pickerRows=kind==='billing'&&!rows.length&&!created&&(hasAddress(record)||record.invoiceEmail||record.mailAddress)
@@ -217,7 +223,7 @@ const CustomerRecords=(()=>{
  const body=addressPanel?addressEditorFields(record,picker,kind):kind==='contacts'?contactFields(record,picker)
   :kind==='billing'?billingFields(record,picker,data.customer,recordId?record:null)
   :picker+(kind==='company'?companyFields(record,data.roles):`<div class="form-grid">${fields(record,schemas[kind])}</div>`);
- return `<section data-record-editor="${esc(key)}" data-dirty="no" ${kind==='billing'?`data-billing-id="${esc(recordId)}"`:''}><h3>${labels[kind]}</h3>${body}${kind==='billing'&&typeof BillingFinance!=='undefined'?BillingFinance.editor(data.customer,recordId?record:null,{showSave:false}):''}<div class="note" data-record-error hidden role="alert"></div><div class="actions ${addressPanel?'customer-address-actions':''}"><button type="button" class="btn primary" data-record-save="${esc(key)}" data-save-action>Opslaan</button>${kind==='colors'?addButton(kind):''}${addressPanel?'<button type="button" class="btn" data-record-copy-to-billing>Overnemen naar Factuurgegevens</button>':''}${removable?`<button type="button" class="btn" data-record-remove ${canRemove?'':'disabled'}>× Verwijderen</button>`:''}${kind==='company'?`<button type="button" class="btn" data-customer-activity>${record.inactive?'Klant opnieuw activeren':'Klant inactief zetten'}</button><span data-customer-activity-status>${record.inactive?'Klant is inactief':''}</span>`:''}<span data-record-status role="status">Opgeslagen gegevens</span></div></section>`;
+ return `<section data-record-editor="${esc(key)}" data-dirty="no" ${kind==='billing'?`data-billing-id="${esc(recordId)}"`:''}>${editorHeading(kind,created)}${body}${kind==='billing'&&typeof BillingFinance!=='undefined'?BillingFinance.editor(data.customer,recordId?record:null,{showSave:false}):''}<div class="note" data-record-error hidden role="alert"></div><div class="actions ${addressPanel?'customer-address-actions':''}"><button type="button" class="btn primary" data-record-save="${esc(key)}" data-save-action>Opslaan</button>${kind==='colors'?addButton(kind):''}${addressPanel?'<button type="button" class="btn" data-record-copy-to-billing>Overnemen naar Factuurgegevens</button>':''}${removable?`<button type="button" class="btn" data-record-remove ${canRemove?'':'disabled'}>× Verwijderen</button>`:''}${kind==='company'?`<button type="button" class="btn" data-customer-activity>${record.inactive?'Klant opnieuw activeren':'Klant inactief zetten'}</button><span data-customer-activity-status>${record.inactive?'Klant is inactief':''}</span>`:''}<span data-record-status role="status">${created?'Nieuw record':'Opgeslagen gegevens'}</span></div></section>`;
  }
  function render(form,raw){const data=apply(raw);forms.set(form,data);updateCounts(form,data);form.querySelector('[data-directory-overview]').innerHTML=`<p class="subtext"><strong>${esc(data.customer.name)} · ${data.customer.number}</strong></p>`;for(const kind of ['company','colors'])form.querySelector('[data-directory-'+kind+']').innerHTML=editor(data,kind);form.querySelector('[data-directory-addresses]').innerHTML=editor(data,data.addresses.length?'addresses':'companyAddress');form.querySelector('[data-directory-panel="contacts"]').innerHTML=editor(data,'contacts');form.querySelector('[data-directory-billing]').innerHTML=editor(data,'billing');if(typeof SupplierAccess!=='undefined')SupplierAccess.render(form,data);}
  function allowLeave(form){const dirty=[...(form?.querySelectorAll?.('[data-record-editor][data-dirty="yes"]')||[])];if(!dirty.length)return true;if(typeof window==='undefined'||!window.confirm?.('Er zijn niet-opgeslagen wijzigingen. Wil je deze laten vervallen en verdergaan?'))return false;for(const panel of dirty){for(const input of panel.querySelectorAll('input')){if(input.type==='checkbox')input.checked=input.defaultChecked;else input.value=input.defaultValue;syncRoleNumber(input);syncPurchaseRemove(input);}for(const row of panel.querySelectorAll('[data-purchase-draft]'))row.remove();panel.dataset.dirty='no';const status=panel.querySelector('[data-record-status]');if(status)status.textContent='Wijzigingen vervallen';}return true;}
@@ -484,7 +490,10 @@ const CustomerRecords=(()=>{
   toggleActivity(b.closest('[data-record-editor]'),b);
  }else if('recordRemove' in b.dataset){
   removeRecord(b.closest('[data-record-editor]'),b.closest('#customer-browser-form'));
- }else if(b.dataset.recordSave)savePanel(b.closest('[data-record-editor]'),b.dataset.recordSave);else if(b.dataset.recordAdd){const form=b.closest('#customer-browser-form');if(!allowLeave(form))return;const kind=b.dataset.recordAdd,data=forms.get(form),container=kind==='contacts'?form.querySelector('[data-directory-panel="contacts"]'):form.querySelector('[data-directory-'+kind+']');if(data&&container)container.innerHTML=editor(data,kind,'local:'+crypto.randomUUID(),true);}});
+ }else if(b.dataset.recordSave)savePanel(b.closest('[data-record-editor]'),b.dataset.recordSave);else if(b.dataset.recordAdd){const form=b.closest('#customer-browser-form');if(!allowLeave(form))return;const kind=b.dataset.recordAdd,data=forms.get(form),container=kind==='contacts'?form.querySelector('[data-directory-panel="contacts"]'):form.querySelector('[data-directory-'+kind+']');if(data&&container){
+   container.innerHTML=editor(data,kind,'local:'+crypto.randomUUID(),true);
+   container.querySelector('[data-record-field="name"],[data-record-field="code"]')?.focus();
+  }}});
  if(typeof window!=='undefined')window.addEventListener?.('beforeunload',e=>{if(document.querySelector?.('[data-record-editor][data-dirty="yes"]')){e.preventDefault();e.returnValue='';}});
  function search(customers,q,{includeInactive=false,includeRoles=false}={}){
   const records=database().customerRecords||{};
