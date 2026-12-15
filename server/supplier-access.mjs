@@ -44,19 +44,11 @@ export function createSupplierAccess(config,data,fetcher=fetch){
  const customers=new Map((data.directory?.customers||[]).map(row=>[Number(row.number),row]));
  const workspace=config.workerEnv?.WORKSPACE_FUNCTION_URL;
  const endpoint=workspace?new URL('/functions/v1/supplier-access',workspace):null;
- return async (request,user,accessToken)=>{
-  if(!accessToken||user?.email?.toLowerCase()!==owner)return json({error:'Geen toegang.'},403);
-  if(request.method!=='POST')return json({error:'Verkeerde methode.'},405);
-  if(request.headers.get('origin')!==config.origin||!request.headers.get('content-type')?.startsWith('application/json'))return json({error:'Niet toegestaan.'},403);
-  if(!key||!endpoint||!config.supplierAccessGatewayKey)return json({error:'Bestelgegevens zijn tijdelijk niet beschikbaar.'},503);
-  let input;
-  try{const body=await request.text();if(body.length>8000)return json({error:'Invoer te groot.'},413);input=JSON.parse(body);}catch{return json({error:'Ongeldige invoer.'},400);}
-  const {action,number,revision,values}=input||{};
-  if(!['read','reveal','save'].includes(action)||!Number.isSafeInteger(number)||number<1)return json({error:'Ongeldige relatie.'},400);
+ const storageConfigured=key&&endpoint&&config.supplierAccessGatewayKey;
+ function supplierStorage(number,user,accessToken){
   const known=customers.get(number);
-  if(known?.blocked||!known&&number<100001)return json({error:'Leverancier niet gevonden.'},404);
   const base={number,knownRelation:!!known,baseSupplier:!!data.relationNumbers?.[number]?.[1]||Object.hasOwn(data.accessSupplierIndex||{},number),actorEmail:owner};
-  async function storage(operation,fields){
+  return async (operation,fields)=>{
    const response=await fetcher(endpoint,{
     method:'POST',headers:{'Content-Type':'application/json','x-supplier-gateway':config.supplierAccessGatewayKey,apikey:config.publicKey,Authorization:'Bearer '+accessToken},
     body:JSON.stringify({action:operation,siteUser:user.id,payload:{...base,...fields}}),signal:AbortSignal.timeout(12000)
@@ -71,13 +63,40 @@ export function createSupplierAccess(config,data,fetcher=fetch){
     throw Error('Storage unavailable');
    }
    return {status:200,...await response.json()};
-  }
+  };
+ }
+ function supplierRecord(number,stored){
+  const storedKey=stored.key_version==='access-import'?config.supplierImportKey:key;
+  if(stored.sealed&&!storedKey)throw Error('Missing supplier import key');
+  return {...empty,...decrypt(storedKey,number,stored.sealed)};
+ }
+ async function readApiToken(number,user,accessToken){
+  if(!accessToken||user?.email?.toLowerCase()!==owner)throw Error('Geen toegang.');
+  if(!storageConfigured)throw Error('Leveranciersopslag is niet beschikbaar.');
+  const known=customers.get(number);
+  if(known?.blocked||!known&&number<100001)return '';
+  const storage=supplierStorage(number,user,accessToken);
+  const stored=await storage('read');
+  if(stored.status===404)return '';
+  if(stored.status!==200)throw Error('Leveranciersopslag is niet beschikbaar.');
+  return supplierRecord(number,stored).apiToken;
+ }
+ async function handle(request,user,accessToken){
+  if(!accessToken||user?.email?.toLowerCase()!==owner)return json({error:'Geen toegang.'},403);
+  if(request.method!=='POST')return json({error:'Verkeerde methode.'},405);
+  if(request.headers.get('origin')!==config.origin||!request.headers.get('content-type')?.startsWith('application/json'))return json({error:'Niet toegestaan.'},403);
+  if(!storageConfigured)return json({error:'Bestelgegevens zijn tijdelijk niet beschikbaar.'},503);
+  let input;
+  try{const body=await request.text();if(body.length>8000)return json({error:'Invoer te groot.'},413);input=JSON.parse(body);}catch{return json({error:'Ongeldige invoer.'},400);}
+  const {action,number,revision,values}=input||{};
+  if(!['read','reveal','save'].includes(action)||!Number.isSafeInteger(number)||number<1)return json({error:'Ongeldige relatie.'},400);
+  const known=customers.get(number);
+  if(known?.blocked||!known&&number<100001)return json({error:'Leverancier niet gevonden.'},404);
+  const storage=supplierStorage(number,user,accessToken);
   try{
    const stored=await storage('read');
    if(stored.status!==200)return json({error:stored.error},stored.status);
-   const storedKey=stored.key_version==='access-import'?config.supplierImportKey:key;
-   if(stored.sealed&&!storedKey)throw Error('Missing supplier import key');
-   const record={...empty,...decrypt(storedKey,number,stored.sealed)};
+   const record=supplierRecord(number,stored);
    const publicData=({login,password,apiToken,orderEmail,accountNumber,webshop,contact,phone,source})=>{
     const sources=new Map(source.map(entry=>[entry.supplierId,entry]));
     for(const entry of stored.source_additions||[])if(!sources.has(entry.supplierId))sources.set(entry.supplierId,entry);
@@ -95,5 +114,6 @@ export function createSupplierAccess(config,data,fetcher=fetch){
    if(action==='reveal')return json({revision:stored.revision,login:record.login,password:record.password,apiToken:record.apiToken});
    return json({revision:stored.revision,...publicData(record)});
   }catch{return json({error:'Bestelgegevens zijn tijdelijk niet beschikbaar.'},503);}
- };
+ }
+ return {handle,readApiToken};
 }

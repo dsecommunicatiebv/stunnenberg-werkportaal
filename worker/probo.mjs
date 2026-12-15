@@ -2,6 +2,7 @@ const proboOut=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Con
 const proboCode=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(value);
 const proboLabel=value=>String(value??'').slice(0,200);
 const authError='Probo weigert toegang. Controleer het API-token en de rechten in het Probo-account.';
+const normalizeToken=value=>typeof value==='string'?value.trim().replace(/^Basic\s+/i,''):'';
 const priceValue=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
 const searchText=value=>value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim();
 async function proboSearch(input,token,fetcher){
@@ -32,8 +33,6 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
  if(request.method!=='POST')return proboOut({error:'Alleen POST.'},405);
  if(request.headers.get('origin')!==url.origin)return proboOut({error:'Niet toegestaan.'},403);
  if(!request.headers.get('content-type')?.startsWith('application/json'))return proboOut({error:'Ongeldige invoer.'},415);
- const token=typeof env.PROBO_API_TOKEN==='string'?env.PROBO_API_TOKEN.trim().replace(/^Basic\s+/i,''):'';
- if(!token)return proboOut({error:'Het Probo-accounttoken is nog niet ingesteld. Open Probo om de uitvoering en inkoopprijs over te nemen.'},503);
  let input;
  try{
   const raw=await request.text();
@@ -42,6 +41,15 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
   if(!search&&(!proboCode(input?.code)||!Array.isArray(input.options)||input.options.length>80||!input.options.every(option=>
    proboCode(option?.code)&&(option.value===undefined||typeof option.value==='string'&&/^[0-9]+(?:[.,][0-9]+)?$/.test(option.value)&&option.value.length<20))))throw Error();
  }catch{return proboOut({error:'Controleer de Probo-productcode en opties.'},400);}
+ const fallback=normalizeToken(env.PROBO_API_TOKEN);
+ let token;
+ try{
+  token=normalizeToken(await env.LOAD_PROBO_TOKEN?.())||fallback;
+ }catch{
+  if(!fallback)return proboOut({error:'De bestelgegevens van Probo konden niet worden gelezen.'},503);
+  token=fallback;
+ }
+ if(!token)return proboOut({error:'Vul het API-token in bij de bestelgegevens van Probo.'},503);
  try{
   if(search)return await proboSearch(input,token,fetcher);
   const options=input.options.map(({code,value})=>value===undefined?{code}:{code,value:value.replace(',','.')});

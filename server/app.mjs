@@ -12,6 +12,7 @@ import {createAccessOrderEdits} from './access-order-edits.mjs';
 import {withCentralInvoiceBilling} from './customer-directory.mjs';
 import {createWorkInvoiceApi} from './work-invoices.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
+const proboRelationNumber=5475;
 const json=(error,status)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json'}});
 const page=body=>new Response('<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Stunnenberg werkportaal</title><style>body{font:18px system-ui;margin:3rem auto;max-width:40rem;padding:1rem;background:#f6f6f3}a,button{display:inline-block;padding:1rem;background:#ffcc00;color:black;border:0;border-radius:8px;font:inherit}h1{font-size:2rem}</style><h1>Stunnenberg werkportaal</h1>'+body+'</html>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
 export function projectReader(directory){
@@ -105,13 +106,15 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
        result=response.ok?Response.json(value):json(value.code==='22023'?value.message:'Het centrale offertenummer kon niet worden toegekend.',response.status);
       }
      }
-     else if(url.pathname==='/api/purchase/supplier-access')result=await supplierAccess(request,session.user,session.accessToken);
+     else if(url.pathname==='/api/purchase/supplier-access')result=await supplierAccess.handle(request,session.user,session.accessToken);
      else if(url.pathname==='/account')result=page('<p>U bent aangemeld.</p><form action="/auth/logout" method="post"><button>Uitloggen</button></form><p><a href="/">Terug naar het portaal</a></p>');
      else{
       const headers=new Headers(request.headers);
       for(const key of [...headers.keys()])if(/^(oai-authenticated-|x-ms-client-|x-forwarded-|forwarded$|authorization$)/i.test(key))headers.delete(key);
       headers.set('oai-authenticated-user-id',session.user.id);headers.set('oai-authenticated-user-email',session.user.email.toLowerCase());
       const requestEnv={...workerEnv};
+      if(url.pathname.startsWith('/api/probo/'))
+       requestEnv.LOAD_PROBO_TOKEN=()=>supplierAccess.readApiToken(proboRelationNumber,session.user,session.accessToken);
       if(url.pathname==='/api/orders/archive')requestEnv.READ_ORDER_ARCHIVE=(kind,archiveRequest)=>orderArchive(kind,archiveRequest,session.accessToken);
       if(rosterStore)requestEnv.LOAD_CENTRAL_ROSTERS=()=>rosterStore(session.user,session.accessToken);
       if(personnelAccess&&url.pathname.startsWith('/api/personnel/'))

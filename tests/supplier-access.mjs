@@ -37,7 +37,7 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
   workerEnv:{PERSONNEL_GATEWAY_KEY:gateway,WORKSPACE_FUNCTION_URL:'https://database.example/functions/v1/workspace'}};
  const directory={customers:[{number:42},{number:43},{number:44,blocked:true}]};
  const access=createSupplierAccess(config,{directory,relationNumbers:{42:[0,100],44:[0,101]},accessSupplierIndex:{43:''}},(url,options)=>edge(new Request(url,options)));
- const call=(action,body={},user=owner,requestOrigin=origin)=>access(new Request(origin+'/api/purchase/supplier-access',{
+ const call=(action,body={},user=owner,requestOrigin=origin)=>access.handle(new Request(origin+'/api/purchase/supplier-access',{
   method:'POST',headers:{origin:requestOrigin,'Content-Type':'application/json'},body:JSON.stringify({number:42,action,...body})
  }),user,'verified-owner-token');
  assert.equal((await call('read',{}, {id:'other',email:'other@example.com'})).status,403);
@@ -53,7 +53,7 @@ test('supplier credentials stay encrypted, are revealed on demand, and can be ch
  const wrongGateway=createSupplierAccess({...config,supplierAccessGatewayKey:'different-key'},{
   directory,relationNumbers:{42:[0,100]}
  },(url,options)=>edge(new Request(url,options)));
- const disconnected=await wrongGateway(new Request(origin+'/api/purchase/supplier-access',{
+ const disconnected=await wrongGateway.handle(new Request(origin+'/api/purchase/supplier-access',{
   method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({number:42,action:'read'})
  }),owner,'verified-owner-token');
  assert.equal(disconnected.status,503);

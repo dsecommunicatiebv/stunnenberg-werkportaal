@@ -1,0 +1,73 @@
+import {createCipheriv,randomBytes} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createApp} from '../server/app.mjs';
+
+const origin='https://app.stunnenberg.nl';
+const owner={id:'owner',email:'arnoud@stunnenberg.nl'};
+const token='fixture-probo-account-token';
+const relationNumber=5475;
+const key=randomBytes(32);
+
+function seal(apiToken){
+ const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
+ cipher.setAAD(Buffer.from('supplier-access:'+relationNumber));
+ const ciphertext=Buffer.concat([cipher.update(JSON.stringify({apiToken,password:'fixture-supplier-password'})),cipher.final()]);
+ return Buffer.concat([iv,cipher.getAuthTag(),ciphertext]).toString('base64url');
+}
+
+const request=(path,body)=>new Request(origin+'/api/probo/'+path,{method:'POST',
+ headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
+
+test('the signed-in Werkportaal uses only the stored Probo token for catalogue and price requests',async t=>{
+ let apiToken='Basic '+token,proboStatus=200;
+ const requests=[];
+ const upstream=t.mock.method(globalThis,'fetch',async (url,options)=>{
+  const target=new URL(url);
+  requests.push(target.href);
+  if(target.pathname==='/functions/v1/supplier-access'){
+   const {action,payload}=JSON.parse(options.body);
+   assert.equal(action,'read');
+   assert.equal(payload.number,relationNumber);
+   assert.equal(payload.baseSupplier,true);
+   assert.equal(options.headers.Authorization,'Bearer verified-owner-token');
+   return Response.json({sealed:seal(apiToken),revision:5,key_version:'primary'});
+  }
+  assert.equal(target.origin,'https://api.proboprints.com');
+  assert.equal(options.headers.Authorization,'Basic '+token);
+  assert.equal(options.redirect,'manual');
+  if(proboStatus!==200)return Response.json({}, {status:proboStatus});
+  if(target.pathname==='/products')return Response.json({products:[{code:'dibond',name:'Dibond'}]});
+  assert.equal(target.pathname,'/price');
+  assert.deepEqual(JSON.parse(options.body).products,[{code:'dibond',options:[{code:'quantity',value:'2'}]}]);
+  return Response.json({status:'ok',prices:{products_purchase_price:12.34},
+   deliveries:[{prices:{purchase_shipping_price:4.5,purchase_packaging_price:1}}]});
+ });
+ let sessionUser=owner;
+ const app=createApp({origin,supabase:'https://database.example',publicKey:'publishable-key',supplierAccessKey:key,
+  supplierAccessGatewayKey:'fixture-gateway',workerEnv:{WORKSPACE_FUNCTION_URL:'https://database.example/functions/v1/workspace'}},
+  {auth:{async handle(){return null;},async authenticate(){return {user:sessionUser,accessToken:'verified-owner-token',setCookies:[]};}},
+   data:{directory:{customers:[{number:relationNumber}]},accessSupplierIndex:{[relationNumber]:'204780'}}});
+ const search=()=>app(request('search',{query:'dibond'}));
+ const product=await search();
+ assert.equal(product.status,200);
+ assert.deepEqual(await product.json(),{products:[{code:'dibond',name:'Dibond'}]});
+ const price=await app(request('price',{code:'dibond',options:[{code:'quantity',value:'2'}]}));
+ assert.equal(price.status,200);
+ const result=await price.text();
+ assert.deepEqual(JSON.parse(result),{purchase:12.34,shipping:4.5,packaging:1});
+ assert.doesNotMatch(result,/fixture-(?:probo|supplier)/);
+ assert.deepEqual(requests.filter(url=>url.startsWith('https://api.proboprints.com')), [
+  'https://api.proboprints.com/products?language=nl','https://api.proboprints.com/price'
+ ]);
+ proboStatus=403;
+ assert.equal((await search()).status,502);
+ apiToken='';
+ const missing=await search();
+ assert.equal(missing.status,503);
+ assert.match((await missing.json()).error,/Vul het API-token in bij de bestelgegevens/);
+ const calls=upstream.mock.callCount();
+ sessionUser={id:'other',email:'other@example.com'};
+ assert.equal((await search()).status,403);
+ assert.equal(upstream.mock.callCount(),calls);
+});
