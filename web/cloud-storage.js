@@ -110,7 +110,12 @@ const CloudStorage=(()=>{
   return true;
  }
  function storedMeta(){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
- function persistMeta(){const entries={};for(const [id,r] of baseline)entries[id]={revision:r.revision,hash:r.hash};localStorage.setItem(key,JSON.stringify({connected:true,entries,lastSave}));}
+ function persistMeta({onlyKey}={}){
+  const entries=onlyKey?{...storedMeta()?.entries}:{};
+  const records=onlyKey?[[onlyKey,baseline.get(onlyKey)]]:baseline;
+  for(const [id,r] of records)entries[id]={revision:r.revision,hash:r.hash};
+  localStorage.setItem(key,JSON.stringify({connected:true,entries,lastSave}));
+ }
  function repaint(){if(typeof view!=='undefined'&&view==='Centrale opslag'&&typeof render==='function')render();}
  function page(){const records=snapshot(),counts=Object.fromEntries(kinds.map(k=>[k,[...records.values()].filter(r=>r.kind===k).length]));return `<section class="heading"><div><h1>Centrale opslag.</h1><p>Aanvragen, calculaties, nieuwe orders en planning centraal bewaren.</p></div></section><section class="panel cloud-panel"><h2>${mode==='connected'?'Deze browser is aangesloten':mode==='error'?'Controle nodig':'Overstappen naar centrale opslag'}</h2><p>De bestaande browsergegevens blijven als kopie behouden. Iedere aanvraag, calculatieregel en klantmutatie wordt afzonderlijk opgeslagen. Een wijziging elders wordt niet stilzwijgend overschreven.</p><div class="kv">${[['Aanvragen / dossierkoppen',counts.dossiers],['Calculatieregels',counts.requests],['Klant-, contact- en adresmutaties',counts.customerRecords],['Factuur- en btw-instellingen',counts.billingFinance+counts.customerVatRates],['Centrale orders',counts.orderHeaders],['Centrale orderregels',counts.orders],['Centrale planningsregels',counts.plan]].map(([label,n])=>`<div><span>${label}</span><strong>${n}</strong></div>`).join('')}</div>${error?`<p class="note" role="alert">${html(error)}</p>`:''}<div class="actions"><button class="btn primary" data-cloud-upload ${busy?'disabled':''} data-save-action>${mode==='connected'||mode==='error'?'Lokale wijzigingen opnieuw centraal opslaan':'Gegevens uit deze browser centraal bewaren'}</button><button class="btn" data-cloud-download ${busy?'disabled':''}>Centrale gegevens ophalen</button><button class="btn" data-cloud-backup>Lokale veiligheidskopie downloaden</button></div><p class="subtext">${lastSave?'Laatste centrale opslag: '+html(DateFields.timestamp(lastSave,{time:true,seconds:true})):''}</p><h3>Deze stap</h3><p>Aanvraagkoppen, calculatieregels, klantmutaties, factuurinstellingen en btw-keuzes. Nieuwe orders worden met één centraal nummer vastgelegd; hun planningsregels en leverafspraken worden eveneens centraal bewaard.</p><h3>Volgende stap</h3><p>Dagafwijkingen, stamgegevens, centrale offertenummering en het oorspronkelijke Access-orderarchief volgen nog. Nieuwe orders krijgen hun nummer centraal en bewaren hun regels en planning in Supabase. Oudere lokaal aangemaakte orders blijven in deze browser behouden en moeten afzonderlijk worden overgenomen. De Microsoft-login volgt na de configuratie door ICT.</p><p class="subtext">‘Bekijk als klant’ blijft een demo. Deze aansluiting verleent geen externe klanttoegang en verstuurt geen e-mail.</p></section>`;}
  function backup(){const value=JSON.stringify(db);if(!localStorage.getItem(backupKey))localStorage.setItem(backupKey,value);else if(localStorage.getItem(backupKey)!==value)localStorage.setItem(backupKey+'-latest',value);}
@@ -143,7 +148,7 @@ const CloudStorage=(()=>{
  }
  async function upload({flushPending=true}={}){if(busy||clientMode)return;busy=true;error='';repaint();try{const local=snapshot(),localBefore=JSON.stringify([...local.values()]),meta=storedMeta(),cloud=await remote();if(JSON.stringify([...snapshot().values()])!==localBefore)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Klik opnieuw om de laatste versie over te nemen.');const {merged,base}=await mergeForUpload(local,cloud,meta);backup();apply(merged);baseline=base;mode='connected';persistMeta();}catch(e){mode='error';error=e.message;}finally{busy=false;repaint();}if(flushPending&&mode==='connected')await flush();}
  async function download(){if(busy||clientMode)return;if(snapshot().size&&!window.confirm('De centrale aanvragen en klantmutaties openen? De huidige gegevens worden eerst als lokale veiligheidskopie bewaard. Niet centraal opgeslagen wijzigingen blijven alleen in die kopie staan.'))return;busy=true;error='';repaint();try{const before=JSON.stringify([...snapshot().values()]),records=await remote();if(JSON.stringify([...snapshot().values()])!==before)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Klik opnieuw om de laatste versie te behouden.');if(![...records.values()].some(r=>!r.deleted)&&snapshot().size)throw Error('Er staan nog geen gegevens centraal. Kies eerst gegevens uit deze browser centraal bewaren.');backup();apply(records);baseline=records;mode='connected';lastSave=new Date().toISOString();persistMeta();}catch(e){mode='error';error=e.message;}finally{busy=false;repaint();if(typeof render==='function')render();}}
- async function writeRecord(record){
+ async function writeRecord(record,{scoped=false}={}){
   const {kind,id,data,deleted,revision}=record;
   const response=await api('write',{kind,id,data,deleted,revision});
   const canonical=response.data?{...record,data:response.data}:record;
@@ -164,7 +169,7 @@ const CloudStorage=(()=>{
   }
   baseline.set(key,{...canonical,revision:response.revision});
   lastSave=new Date().toISOString();
-  persistMeta();
+  persistMeta({onlyKey:scoped?key:undefined});
  }
  async function flush(){
   if(busy||mode!=='connected'||clientMode)return;
@@ -201,6 +206,35 @@ const CloudStorage=(()=>{
  async function boot(){const meta=storedMeta();if(typeof db==='undefined'||clientMode)return;if(!meta?.connected){if(typeof browserHadSavedData==='undefined'||browserHadSavedData)return;mode='checking';busy=true;repaint();try{const before=JSON.stringify([...snapshot().values()]),records=await remote();if(before!==JSON.stringify([...snapshot().values()]))throw Error('Er zijn intussen wijzigingen gemaakt. Open Centrale opslag om verder te gaan.');if(!records.size){mode='off';repaint();return;}backup();apply(records,true);baseline=records;mode='connected';persistMeta();if(typeof render==='function')render();}catch(e){mode='error';error=e.message;}finally{busy=false;}repaint();return;}mode='checking';busy=true;lastSave=meta.lastSave||'';repaint();try{const local=snapshot(),before=JSON.stringify([...local.values()]),cloud=await remote();if(JSON.stringify([...snapshot().values()])!==before)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Open Centrale opslag en klik opnieuw opslaan.');const {merged,base}=await mergeForUpload(local,cloud,meta);backup();apply(merged);baseline=base;mode='connected';persistMeta();if(typeof render==='function')render();busy=false;await flush();}catch(e){mode='error';error=e.message;}finally{busy=false;}repaint();}
  async function idle(){const start=Date.now();while(busy){if(Date.now()-start>25000)throw Error('De centrale opslag is nog bezig. Probeer opnieuw zodra opslaan klaar is.');await new Promise(resolve=>setTimeout(resolve,30));}}
  async function sync(){if(clientMode)throw Error('Alleen medewerkers kunnen centraal opslaan.');await idle();if(mode!=='connected')await upload();else await flush();await idle();if(mode!=='connected')throw Error(error||'Sluit eerst de centrale opslag aan.');return true;}
+ async function syncOrderPlanning({planIds,settingsId,calculationIds=[]}){
+  if(clientMode)throw Error('Alleen medewerkers kunnen de planning opslaan.');
+  await idle();
+  busy=true;
+  try{
+   const records=snapshot(),previous=storedMeta()?.entries||{};
+   const planKeys=[...new Set(planIds.map(id=>recordKey('plan',String(id))))];
+   const planRecords=planKeys.map(key=>records.get(key));
+   if(!planRecords.length||planRecords.some(record=>!record)){
+    throw Error('Neem deze order eerst centraal over om de planning op te slaan.');
+   }
+   const settingsKey=settingsId?recordKey('orderPlanningSettings',settingsId):null;
+   const settings=settingsKey&&records.get(settingsKey);
+   if(settingsKey&&!settings)throw Error('De centrale order ontbreekt bij de planningsinstellingen.');
+   const labels={plan:'Planregel',orderPlanningSettings:'Planningsinstellingen',requests:'Calculatie',orders:'Orderregel'};
+   for(const record of [...planRecords,...(settings?[settings]:[]),...calculationIds.map(key=>records.get(key)).filter(Boolean)]){
+    const key=recordKey(record.kind,record.id);
+    const old=baseline.get(key)||previous[key];
+    const hash=await signature(record);
+    if(hash===old?.hash)continue;
+    try{
+     await writeRecord({...record,hash,revision:old?.revision||0},{scoped:true});
+    }catch(error){
+     throw Error(labels[record.kind]+' · '+error.message);
+    }
+   }
+   return true;
+  }finally{busy=false;repaint();}
+ }
  async function updateExistingOrder(kind,id,changes,expected){
   if(clientMode)throw Error('Alleen medewerkers kunnen een order wijzigen.');
   const allowed=kind==='orders'?['subject','description','productSpecification','status','invoiceAdjustments','vehicleData','kenteken']:kind==='orderHeaders'?['expectedDeliveryDate','workflowHistory']:[];
@@ -478,5 +512,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,saveOrderProjects,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveOrderProjects,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();
