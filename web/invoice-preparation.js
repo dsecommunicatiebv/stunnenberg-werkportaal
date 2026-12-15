@@ -53,6 +53,8 @@ const InvoicePreparation=(()=>{
   }
   return [...sections.values()].sort((a,b)=>payerLabel(a[0]).localeCompare(payerLabel(b[0]),'nl'));
  }
+ const queueSections=rows=>payerSections(rows).map(section=>({label:payerLabel(section[0]),orders:group(section)}));
+ const queueOrderCount=rows=>queueSections(rows).reduce((count,{orders})=>count+orders.size,0);
  function payerLabel(row){
   const target=payer(row);
   return [target?.name||row.head?.client||row.client||'Onbekende factuurontvanger',target?.addressLabel,row.commission?'Provisie':''].filter(Boolean).join(' · ');
@@ -67,9 +69,9 @@ const InvoicePreparation=(()=>{
     <button class="btn primary" type="button" data-invoice-prepare ${selectionFrom(available).length?'':'disabled'}>Factuur voorbereiden</button>
     <button class="btn" type="button" data-work-invoices>Werkportaalfacturen</button>
    </div>
-   ${payerSections(rows).map(section=>`<section class="invoice-queue-recipient">
-    <h3>Factuur aan ${esc(payerLabel(section[0]))}</h3>
-    ${[...group(section)].map(([id,order])=>{
+   ${queueSections(rows).map(({label,orders})=>`<section class="invoice-queue-recipient">
+    <h3>Factuur aan ${esc(label)}</h3>
+    ${[...orders].map(([id,order])=>{
      const first=order[0],name=first.head?.client||first.client;
      return `<section class="invoice-queue-order" aria-label="Order ${esc(id)}">
       <div class="invoice-queue-header"><div><strong>Order ${esc(id)} · ${esc(name)}</strong><small>${esc(first.head?.title||first.title)}</small></div>${orderActions(first)}</div>
@@ -719,5 +721,5 @@ const InvoicePreparation=(()=>{
   finally{preparing=false;button.disabled=false;}
  });
 
- return {queue,prepare,selectable,commissionText,preview,rowWarnings};
+ return {queue,queueOrderCount,prepare,selectable,commissionText,preview,rowWarnings};
 })();

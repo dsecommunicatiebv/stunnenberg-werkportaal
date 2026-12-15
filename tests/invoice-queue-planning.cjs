@@ -5,12 +5,13 @@ const vm=require('node:vm');
 
 test('invoice tile opens when a completed planning item has no order header',async()=>{
  const click=[];
- const item={id:9,orderNumber:'726143',order:'726143-1',sourceLineId:'access:102:drij:9:orderregel:1',
-  client:'Voorbeeldklant',customerNumber:3179,dept:'Studio',route:'Drukwerk',subject:'Drukwerk voorbereiden',done:true};
+ const items=[1,2].map(line=>({id:line,orderNumber:'726143',order:`726143-${line}`,
+  sourceLineId:`access:102:drij:9:orderregel:${line}`,client:'Voorbeeldklant',customerNumber:3179,
+  dept:'Studio',route:'Drukwerk',subject:'Drukwerk voorbereiden',done:true}));
  let body='',focused=false,scrolled=false;
  const heading={focus(){focused=true;},scrollIntoView(){scrolled=true;}};
  const context=vm.createContext({
-  db:{orders:[],orderHeaders:[],requests:[],dossiers:[],plan:[item]},view:'Overzicht',clientMode:false,
+  db:{orders:[],orderHeaders:[],requests:[],dossiers:[],plan:items},view:'Overzicht',clientMode:false,
   document:{addEventListener(type,listener){if(type==='click')click.push(listener);},
    querySelector(selector){return selector==='#al-worklist-title'?heading:null;}},
   localStorage:{getItem(){return null;}},esc:value=>String(value??''),DateFields:{show:value=>value||''},
@@ -20,12 +21,14 @@ test('invoice tile opens when a completed planning item has no order header',asy
   vm.runInContext(fs.readFileSync('web/'+script+'.js','utf8'),context,{filename:script+'.js'});
  }
  context.render();
- assert.match(body,/Gereedgemeld \/ te factureren<\/span><strong>1/);
+ assert.match(body,/Gereedgemeld \/ te factureren<\/span><strong data-al-count="invoice">1/);
  const button={dataset:{alStage:'invoice'},hasAttribute(){return false;}};
  for(const listener of click){
   await listener({target:{closest(selector){return selector.includes('[data-al-stage]')?button:null;}},preventDefault(){}});
  }
  assert.match(body,/id="al-worklist"/);
+ assert.equal((body.match(/class="invoice-queue-order"/g)||[]).length,1);
+ assert.equal((body.match(/class="invoice-queue-line"/g)||[]).length,2);
  assert.match(body,/Order 726143/);
  assert.match(body,/Ordergegevens aanvullen/);
  assert.match(body,/data-invoice-prepare disabled/);

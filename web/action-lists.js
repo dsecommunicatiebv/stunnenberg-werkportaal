@@ -224,9 +224,6 @@ const ActionLists=(()=>{
  if(typeof DateFields.iso==='function'){const normalized=DateFields.iso(DateFields.show(value));if(normalized)return normalized;}
  const m=String(value).match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);return m?m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):'';
  }
- function inDepartment(row,department){
-  return department==='Alles'||row.tasks.some(task=>task.dept===department&&!task.done&&!cancelled(task));
- }
  const officeClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  const officeTime=(now=new Date())=>officeClock.format(now).replace(' ','T');
  const intakeDeadline=row=>row.head?.quickIntake?.responseAt||'';
@@ -242,9 +239,11 @@ const ActionLists=(()=>{
   }
   return '9999';
  }
- function orderedRows(all,stage=selected,search=query,now=officeTime()){
-  return all.filter(r=>r.stage===stage&&(stage!=='planned'||inDepartment(r,productionDepartment))&&[r.client,r.title,r.reference,r.head?.intakeNumber,...r.lines.map(l=>l.subject)].join(' ').toLowerCase().includes(search.toLowerCase()))
-   .sort((a,b)=>duePriority(a,stage,now).localeCompare(duePriority(b,stage,now))||
+ function matchingRows(all,stage,search){
+  return all.filter(r=>r.stage===stage&&(!search||[r.client,r.title,r.reference,r.head?.intakeNumber,...r.lines.map(l=>l.subject)].join(' ').toLowerCase().includes(search)));
+ }
+ function orderedRows(rows,stage,now){
+  return rows.sort((a,b)=>duePriority(a,stage,now).localeCompare(duePriority(b,stage,now))||
     (sortDate(a)||'9999').localeCompare(sortDate(b)||'9999')||a.key.localeCompare(b.key));
  }
  function followUpLabel(row,now=officeTime()){
@@ -296,18 +295,31 @@ const ActionLists=(()=>{
     </tbody>`;
    }).join('')}</table></div>`;
  }
- function testOrdersVisible(){
-  return selected==='schedule'&&showTestOrders&&typeof OrderPlanning!=='undefined'&&typeof OrderPlanning.testOrders==='function';
+ const testOrdersAvailable=()=>typeof OrderPlanning!=='undefined'&&typeof OrderPlanning.testOrders==='function';
+ function listSelection(all,stage,production){
+  const activeStage=productionView()?'planned':selected;
+  const search=stage===activeStage?query.toLowerCase():'';
+  if(stage==='planned')return {rows:productionRows(production,productionDepartment,search)};
+  const rows=matchingRows(all,stage,search);
+  const testRows=stage==='schedule'&&showTestOrders&&testOrdersAvailable()?
+   matchingRows(derive({orders:OrderPlanning.testOrders()}),stage,search).map(row=>({...row,testOrder:true})):null;
+  return {rows,testRows};
  }
- function list(all){
-  const now=officeTime(),rows=orderedRows(all,selected,query,now);
-  if(['request','quote'].includes(selected))return quoteList(rows);
-  if(selected==='invoice'&&typeof InvoicePreparation!=='undefined')return InvoicePreparation.queue(rows,all,invoiceQueueActions,invoiceOrderActions);
-  if(!testOrdersVisible())return workTable(rows,now);
-  const examples=derive({orders:OrderPlanning.testOrders()}).map(row=>({...row,testOrder:true}));
-  const testRows=orderedRows(examples,selected,query,now);
+ function invoiceCount(rows){
+  return typeof InvoicePreparation==='undefined'?rows.length:InvoicePreparation.queueOrderCount(rows);
+ }
+ function listCount(stage,{rows,testRows}){
+  return stage==='invoice'?invoiceCount(rows):rows.length+(testRows?.length||0);
+ }
+ function list(all,stage,{rows,testRows}){
+  if(stage==='planned')return productionList(rows,all);
+  const now=officeTime();
+  orderedRows(rows,stage,now);
+  if(['request','quote'].includes(stage))return quoteList(rows);
+  if(stage==='invoice'&&typeof InvoicePreparation!=='undefined')return InvoicePreparation.queue(rows,all,invoiceQueueActions,invoiceOrderActions);
+  if(!testRows)return workTable(rows,now);
   return '<section class="al-test-orders" aria-labelledby="al-test-orders-title"><h3 id="al-test-orders-title">Testorders</h3>'+
-   workTable(testRows,now)+'</section><h3 class="al-real-orders-title">Echte orders</h3>'+workTable(rows,now);
+   workTable(orderedRows(testRows,stage,now),now)+'</section><h3 class="al-real-orders-title">Echte orders</h3>'+workTable(rows,now);
  }
  function workTable(rows,now){
  return `<div class="table-scroll"><table class="al-table"><thead><tr><th class="row-number" scope="col">#</th><th>Klant / nummer</th><th>Omschrijving</th><th>Status / nog te doen</th><th>Levering / bedrag</th><th>Actie</th></tr></thead><tbody>${rows.map((r,index)=>`<tr class="${last===r.key?'al-selected':''}"><td class="row-number" data-label="#">${index+1}</td><td><strong>${esc(typeof CustomerNames==='undefined'?r.client:CustomerNames.name(r.head||r.lines[0]))}</strong><small>${esc(r.reference)}</small></td><td><strong>${esc(r.title)}</strong><small>${r.lines.length} regel${r.lines.length===1?'':'s'} · ${esc(r.route||'Werksoort nog te kiezen')}</small>${r.head?.quickIntake?`<small>Verzoek: ${esc(typeof PhoneIntake==='undefined'?r.head.quickIntake.purpose:PhoneIntake.purposeLabel(r.head.quickIntake.purpose))} · ${esc(r.head.quickIntake.enteredBy)}</small>`:''}</td><td><span class="al-status-date"><span class="badge">${esc(r.testOrder?'Testorder · te plannen':label(r.stage))}</span><span class="al-status-start" title="Startdatum van de huidige status">${esc(sinceText(r))}</span></span><small>${esc(r.stage==='proof'?(r.proofSentAt?'Proef verstuurd · '+sinceText(r):'Verzenddatum proef onbekend'):mailState(r))}</small>${['waiting','proof'].includes(r.stage)?followUpLabel(r,now):''}${r.stage==='schedule'&&r.missing.length?`<small class="al-due">Nog te plannen · ${esc(r.missing.join(', '))}</small>`:''}</td><td>${esc(DateFields.show(r.due)||'In overleg')}<small>${r.total===null?'Bedrag onbekend':money(r.total)}</small></td><td><div class="al-row-actions">${actions(r)}</div></td></tr>`).join('')}</tbody></table>${rows.length?'':'<p class="empty">Geen open acties in deze lijst.</p>'}</div>`;}
@@ -377,8 +389,7 @@ const ActionLists=(()=>{
    return visible.length?[{head,rows:visible}]:[];
   });
  }
- function productionList(groups,all){
-  const visible=productionRows(groups,productionDepartment,query.toLowerCase());
+ function productionList(visible,all){
   if(!visible.length)return '<p class="empty">Geen orderregels in deze selectie.</p>';
   const current=new Map(all.filter(row=>row.kind==='order'&&!row.invoiceLine).map(row=>[row.id,row]));
   return `<div class="table-scroll"><table class="al-production-table">
@@ -397,9 +408,10 @@ const ActionLists=(()=>{
      </tr>`).join('')}</tbody>`;
    }).join('')}</table></div>`;
  }
+ const departmentCount=(groups,department)=>productionRows(groups,department,query.toLowerCase()).length;
  function productionButtons(groups){
-  return `<div class="al-production-buttons" role="group" aria-label="Orderregels per afdeling">${productionDepartments.map(department=>{
-   const count=productionRows(groups,department,'').reduce((total,group)=>total+group.rows.length,0);
+  return `<div class="al-production-buttons" role="group" aria-label="Orders per afdeling">${productionDepartments.map(department=>{
+   const count=departmentCount(groups,department);
    return `<button type="button" data-al-stage="planned" data-al-department="${department}" aria-pressed="${productionDepartment===department}">${department} <strong>${count}</strong></button>`;
   }).join('')}</div>`;
  }
@@ -440,7 +452,12 @@ const ActionLists=(()=>{
   const emptyDossiers=(data.dossiers||[]).filter(d=>d.calculationHeaderSaved&&!d.standalonePurpose&&!cancelled(d)&&!usedDossiers.has(d.id)&&!hidden.has('request:'+d.id));
   return {temporary,calculations,offers,orders,emptyDossiers,customerCalculations};
  }
- function conceptContent(drafts,hidden){
+ function visibleRecentCalculation(hidden){
+  const latest=(db.requests||[]).find(line=>line.id===db.lastCalculatedRequestId);
+  const key=latest?calculationConceptKey(latest):'';
+  return key&&!hidden.has(key)&&typeof recentCalculation==='function'?recentCalculation(dismissConceptButton(key)):'';
+ }
+ function conceptContent(drafts,recent){
   const item=(title,client,button,key)=>`<li><strong>${esc(title)}</strong>${client?` <span class="subtext">· ${esc(client)}</span>`:''}
    <span class="al-concept-actions">${button}${dismissConceptButton(key)}</span></li>`;
   const section=(title,rows)=>rows.length?`<h3>${title}</h3><ul class="al-concepts">${rows.join('')}</ul>`:'';
@@ -449,9 +466,6 @@ const ActionLists=(()=>{
    `<button type="button" class="btn small" data-quick-resume="${esc(line.id)}">Hervatten</button>`,calculationConceptKey(line)));
   for(const {row,line} of drafts.calculations)calculations.push(item(row.title,row.client,
    `<button type="button" class="btn small" data-calculation-open="${esc(line.id)}">Hervatten</button>`,row.key));
-  const latest=(db.requests||[]).find(line=>line.id===db.lastCalculatedRequestId);
-  const key=latest?calculationConceptKey(latest):'';
-  const recent=key&&!hidden.has(key)&&typeof recentCalculation==='function'?recentCalculation(dismissConceptButton(key)):'';
   return `<div class="al-search">
    ${lastDismissedConcept?'<p role="status">Item uit dit overzicht verwijderd. <button type="button" class="btn small" data-al-undo-concept>Ongedaan maken</button></p>':''}
    ${recent}${section('Telefoon Calculaties',calculations)}
@@ -466,18 +480,19 @@ const ActionLists=(()=>{
  function page(){
   if(clientMode)return '';
   const activeStage=productionView()?'planned':selected;
-  const all=derive(db),production=productionGroups(db,all),counts=Object.fromEntries([...stages.map(([key])=>[key,0]),['archive',0]]);
-  for(const row of all)counts[row.stage]++;
+  const all=derive(db),production=productionGroups(db,all);
+  const selections=new Map([...stages.map(([key])=>key),'archive'].map(key=>[key,listSelection(all,key,production)]));
+  const count=key=>listCount(key,selections.get(key));
   const hidden=dismissedConcepts();
   const changes=typeof CustomerProjects==='undefined'?[]:CustomerProjects.pendingChanges().filter(item=>!hidden.has(changeConceptKey(item)));
   const showConcepts=selected==='concepts';
-  const drafts=concepts(db,all,hidden);
+  const drafts=concepts(db,all,hidden),recent=visibleRecentCalculation(hidden);
   const heading=showConcepts?'Concepten en wijzigingsverzoeken':stages.find(([key])=>key===activeStage)?.[1]||'Afgerond na Yuki fiat';
   const department=activeStage==='planned'&&productionDepartment!=='Alles'?' · '+productionDepartment:'';
-  const tiles=new Map([...stages.map(([key,name])=>[key,[name,counts[key]]]),
-   ['concepts',['Concepten hervatten',Object.values(drafts).reduce((total,rows)=>total+rows.length,changes.length)]]]);
+  const tiles=new Map([...stages.map(([key,name])=>[key,[name,count(key)]]),
+   ['concepts',['Concepten hervatten',Object.values(drafts).reduce((total,rows)=>total+rows.length,changes.length+Number(Boolean(recent)))]]]);
   const stageTile=(key,label)=>`<button type="button" class="al-tile" data-al-stage="${key}" data-al-current="${highlighted===key}" aria-expanded="${activeStage===key}" ${activeStage===key?'aria-controls="al-worklist"':''}>
-   <span>${label||tiles.get(key)[0]}</span><strong>${tiles.get(key)[1]}</strong>
+   <span>${label||tiles.get(key)[0]}</span><strong data-al-count="${key}">${tiles.get(key)[1]}</strong>
   </button>`;
   const linkTile=(label,destination,count)=>`<button type="button" class="al-tile" data-nav="${destination}">
    <span>${label}</span>${count===undefined?'':`<strong>${count}</strong>`}
@@ -509,12 +524,12 @@ const ActionLists=(()=>{
     ${linkTile('Nieuwe telefoon calculatie','Korte calculaties')}
     ${linkTile('Standaardcalculaties','Standaardcalculaties',typeof StandardCalculations==='undefined'?0:StandardCalculations.sources().length)}
    </div>
-   <button class="textlink al-archive" type="button" data-al-stage="archive" aria-expanded="${selected==='archive'}" ${selected==='archive'?'aria-controls="al-worklist"':''}>Afgerond (${counts.archive})</button>
+   <button class="textlink al-archive" type="button" data-al-stage="archive" aria-expanded="${selected==='archive'}" ${selected==='archive'?'aria-controls="al-worklist"':''}>Afgerond (<span data-al-count="archive">${count('archive')}</span>)</button>
   </section>
   ${activeStage?`<section id="al-worklist" class="panel${showConcepts?' al-concept-worklist':''}${activeStage==='request'?' al-request-worklist':activeStage==='quote'?' al-quote-worklist':['waiting','order','proof','schedule','invoice','planned'].includes(activeStage)?' al-compact-worklist':''}" aria-labelledby="al-worklist-title">
-   <div class="panel-head"><h2 id="al-worklist-title" tabindex="-1">${esc(heading+department)}</h2><div class="al-row-actions">${activeStage==='schedule'&&typeof OrderPlanning!=='undefined'&&typeof OrderPlanning.testOrders==='function'?`<button class="btn small" type="button" data-al-test-orders aria-pressed="${showTestOrders}">${showTestOrders?'Testorders verbergen':'Testorders tonen'}</button>`:''}${['invoice','fiat'].includes(activeStage)?'<button class="btn small" type="button" data-open-invoice-payment-mail>Factuurmail met Betaal direct</button>':''}<button class="btn small" type="button" data-al-stage="overview">Lijst sluiten</button></div></div>
+   <div class="panel-head"><h2 id="al-worklist-title" tabindex="-1">${esc(heading+department)}</h2><div class="al-row-actions">${activeStage==='schedule'&&testOrdersAvailable()?`<button class="btn small" type="button" data-al-test-orders aria-pressed="${showTestOrders}">${showTestOrders?'Testorders verbergen':'Testorders tonen'}</button>`:''}${['invoice','fiat'].includes(activeStage)?'<button class="btn small" type="button" data-open-invoice-payment-mail>Factuurmail met Betaal direct</button>':''}<button class="btn small" type="button" data-al-stage="overview">Lijst sluiten</button></div></div>
    ${showConcepts?`
-    ${conceptContent(drafts,hidden)}
+    ${conceptContent(drafts,recent)}
     ${typeof CustomerProjects==='undefined'?'':`<section class="al-search" aria-labelledby="al-change-requests-title">
      <h3 id="al-change-requests-title">Wijzigingsverzoeken van klanten</h3>
      ${CustomerProjects.changeRequests(changes,item=>dismissConceptButton(changeConceptKey(item)))}
@@ -523,11 +538,10 @@ const ActionLists=(()=>{
      <label class="calc-check"><input type="checkbox" data-al-show-inactive ${showInactive?'checked':''}> Toon verloren en verwijderde regels</label>`:''}
     ${activeStage==='waiting'?'<p class="subtext">Gebruik Opvolgen op om een datum te kiezen. Offertes die vandaag of eerder opgevolgd moesten worden, staan bovenaan.</p>':''}
     <label class="search"><input id="al-search" value="${esc(query)}" placeholder="Zoek op klant, omschrijving of nummer" aria-label="Zoek in actielijst"></label>
-   </div><div id="al-results">${activeStage==='planned'?productionList(production,all):list(all)}</div>`}
+   </div><div id="al-results">${list(all,activeStage,selections.get(activeStage))}</div>`}
   </section>`:''}`;
  }
  function openStage(s,department='Alles'){
-  showTestOrders=true;
   s=({approved:'order',new:'request',calc:'request',calculation:'request',ready:'quote',sent:'waiting',changes:'concepts'})[s]||s;
   selected=s==='overview'?'':stages.some(([key])=>key===s)||['archive','concepts'].includes(s)?s:'request';
   if(selected)highlighted=selected;
@@ -745,7 +759,6 @@ const ActionLists=(()=>{
  document.addEventListener('click',async e=>{const b=e.target.closest?.('[data-al-stage],[data-al-action],[data-al-group],[data-al-new],[data-al-dismiss-concept],[data-al-undo-concept],[data-al-test-orders],[data-al-test-order]');if(!b||clientMode)return;
  if(b.hasAttribute?.('data-al-test-orders')&&selected==='schedule'){
   showTestOrders=!showTestOrders;
-  query='';
   render();
   document.querySelector('[data-al-test-orders]')?.focus?.();
   return;
@@ -763,8 +776,13 @@ const ActionLists=(()=>{
  }
  e.preventDefault();if(b.dataset.alStage){
  const previous=selected;
- openStage(b.dataset.alStage,b.dataset.alDepartment);
- if(b.dataset.alDepartment)return;
+ if(b.dataset.alDepartment&&productionDepartments.includes(b.dataset.alDepartment)){
+  productionDepartment=b.dataset.alDepartment;
+  render();
+  document.querySelector(`[data-al-department="${productionDepartment}"]`)?.focus?.();
+  return;
+ }
+ if(b.dataset.alStage!==selected||view!=='Overzicht'||b.classList?.contains('al-invoice-flag'))openStage(b.dataset.alStage);
  const target=selected?'#al-worklist-title':`.al-overview [data-al-stage="${previous}"]`;
  const destination=document.querySelector?.(target);
  destination?.focus?.({preventScroll:!!selected});
@@ -774,7 +792,22 @@ const ActionLists=(()=>{
  const line=r.lines.find(line=>['new','calc','question'].includes(line.status)||line.status==='ready'&&!quoteLineReady(line))||r.lines[0];
  return openDetail(line.id,'calculatie',true);
  }if(action==='quote')return DossierWorkflow.viewQuote(r.id);if(action==='quoteClipboard')return showModal('Regel naar klembord',CalculationClipboard.quoteActions(r.lines),esc(r.title));if(action==='quoteAcceptance')return quoteAcceptanceForm(r);if(action==='quoteOutcome')return quoteOutcomeForm(r);if(action==='quoteFollowUp')return quoteFollowUpForm(r);if(action==='quoteMail')return await QuoteDelivery.open(r.id);if(action==='directOrder')return OrderConversion.preview(r.id,{direct:true});if(action==='convert')return OrderConversion.preview(r.id);if(action==='registeredInvoices')return OrderConversion.show(r.id,{editable:true});if(action==='proofOk'||action==='proofSent')return proofForm(r,action==='proofOk'?'proef OK':'in proef');if(['plan','scheduleProduction','complete','details'].includes(action))return showOrder(r,action);if(action==='po')return poForm(r);if(action==='release')return poForm(r,'release');if(action==='confirmation')return confirmationForm(r);if(action==='invoiceIssue'&&typeof PlanCompletion!=='undefined')return PlanCompletion.openInvoiceNotice(r.tasks[0].id);if(action==='planningDetails')return typeof OrderOverview==='undefined'?showOrder(r,'details'):OrderOverview.open((r.tasks.find(isMontageWork)||r.tasks[0]).id);if(action==='invoice'&&r.head?.billingWorkflow?.registeredInvoices?.length)return OrderConversion.show(r.id,{editable:true});if(action==='invoice')return invoiceForm(r);if(action==='fiat')return fiatForm(r);}catch(err){toast(err.message);}});
- document.addEventListener('input',e=>{if(e.target.id!=='al-search'||clientMode)return;query=e.target.value;const box=document.querySelector('#al-results');if(box){const all=derive(db);box.innerHTML=productionView()?productionList(productionGroups(db,all),all):list(all);}});
+ document.addEventListener('input',e=>{
+  if(e.target.id!=='al-search'||clientMode)return;
+  query=e.target.value;
+  const box=document.querySelector('#al-results');
+  if(!box)return;
+  const all=derive(db),stage=productionView()?'planned':selected;
+  const production=stage==='planned'?productionGroups(db,all):[];
+  const selection=listSelection(all,stage,production);
+  const count=document.querySelector(`[data-al-count="${stage}"]`);
+  if(count)count.textContent=listCount(stage,selection);
+  if(stage==='planned')for(const department of productionDepartments){
+   const counter=document.querySelector(`[data-al-department="${department}"] strong`);
+   if(counter)counter.textContent=departmentCount(production,department);
+  }
+  box.innerHTML=list(all,stage,selection);
+ });
  document.addEventListener('change',e=>{
   if(clientMode||!e.target.hasAttribute?.('data-al-show-inactive'))return;
   showInactive=e.target.checked;
@@ -814,8 +847,8 @@ const ActionLists=(()=>{
  }
  function invoiceFlag(){
   if(clientMode)return '';
-  const count=derive(db).filter(row=>row.stage==='invoice').length;
-  const label=count+' '+(count===1?'regel':'regels')+' te factureren';
+  const count=invoiceCount(matchingRows(derive(db),'invoice',''));
+  const label=count+' '+(count===1?'order':'orders')+' te factureren';
   return `<button type="button" class="al-invoice-flag${count?'':' is-empty'}" data-al-stage="invoice" aria-label="${label}">
    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 21V4m0 1c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg>
    <span>Te factureren</span><strong>${count}</strong>
