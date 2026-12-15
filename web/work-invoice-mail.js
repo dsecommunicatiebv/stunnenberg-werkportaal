@@ -4,7 +4,7 @@ const WorkInvoiceMail=(()=>{
  const emailAddress=/^[^\s@,;<>"\\]+@[^\s@,;<>"\\]+\.[^\s@,;<>"\\]+$/u;
 
  function validRecipient(invoice){
-  return invoiceNumber.test(invoice.number)&&emailAddress.test(invoice.address?.invoiceEmail||'');
+  return invoiceNumber.test(invoice.number)&&emailAddress.test(MailRouting.testRecipient||invoice.address?.invoiceEmail||'');
  }
 
  function form(invoice,documents){
@@ -12,7 +12,7 @@ const WorkInvoiceMail=(()=>{
   if(!validRecipient(invoice))return '<p>Voor deze factuur is geen geldig factuurmailadres vastgelegd.</p>';
   return `<form class="box" id="work-invoice-mail" data-invoice-number="${esc(invoice.number)}" hidden>
    <h3>Factuur mailen</h3>
-   <p>Aan: <strong>${esc(invoice.address.invoiceEmail)}</strong></p>
+   <p>Aan: <strong>${esc(MailRouting.testRecipient||invoice.address?.invoiceEmail)}</strong></p>
    <label><span class="label">Opgeslagen pdf van factuur ${esc(invoice.number)}</span>
     <input class="field" type="file" name="pdf" accept=".pdf,application/pdf" required></label>
    <p>Bijlagen: factuur-pdf, XML-factuur (UBL 2.1), ${documents.map(document=>esc(document.name)).join(' en ')}.</p>

@@ -17,7 +17,7 @@ test('invoice tile opens when a completed planning item has no order header',asy
   localStorage:{getItem(){return null;}},esc:value=>String(value??''),DateFields:{show:value=>value||''},
   render(){body=vm.runInContext('ActionLists.page()',context);}
  });
- for(const script of ['order-addresses','billing-setup','invoice-preparation','action-lists']){
+ for(const script of ['mail-routing','order-addresses','billing-setup','invoice-preparation','action-lists']){
   vm.runInContext(fs.readFileSync('web/'+script+'.js','utf8'),context,{filename:script+'.js'});
  }
  context.render();
@@ -53,7 +53,7 @@ test('linked Access line can prepare a draft at its agreed fixed price',async()=
   Calculation:{tariffs:[[1,'Opmaak',97.5,'STUDIO']]},
   CloudStorage:{async saveAccessPlanning(task){Object.assign(item,task);}}
  });
- for(const script of ['date-fields','vat-catalog','customer-vat','order-addresses','billing-setup','invoice-preparation','action-lists']){
+ for(const script of ['mail-routing','date-fields','vat-catalog','customer-vat','order-addresses','billing-setup','invoice-preparation','action-lists']){
   vm.runInContext(fs.readFileSync('web/'+script+'.js','utf8'),context,{filename:script+'.js'});
  }
  const actions=vm.runInContext('ActionLists',context),invoice=vm.runInContext('InvoicePreparation',context);

@@ -35,6 +35,7 @@ const CompletionMail=(()=>{
   return `<p>Met vriendelijke groet,<br><strong>${esc(signature[0])}</strong></p><p>${signature.slice(1).map(esc).join('<br>')}</p><img src="${esc(source)}" width="160" alt="Stunnenberg">`;
  }
  function outlookUrl(message){
+  message=MailRouting.route(message);
   const url=new URL('https://outlook.office.com/mail/deeplink/compose');
   url.search=new URLSearchParams({to:message.to,subject:message.subject,body:message.body+'\n\nMet vriendelijke groet,\n'+signature.join('\n')});
   if(message.cc)url.searchParams.set('cc',message.cc);
@@ -50,6 +51,7 @@ const CompletionMail=(()=>{
  const mimeLines=value=>value.match(/.{1,76}/g)?.join('\r\n')||'';
 
  function eml(message,logoBytes){
+  message=MailRouting.route(message);
   const subject=message.subject.match(/.{1,11}/gu).map(part=>'=?UTF-8?B?'+encoded(part)+'?=').join('\r\n ');
   const html='<html><body>'+esc(message.body).replace(/\r?\n/g,'<br>')+signatureHtml('cid:stunnenberg-logo')+'</body></html>';
   const boundary='stunnenberg-montage-concept';

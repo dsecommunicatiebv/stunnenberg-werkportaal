@@ -14,7 +14,7 @@ const InvoicePaymentMail=(()=>{
   to=to.trim();
   cc=cc.trim();
   number=number.trim();
-  if(!emailAddress.test(to)||cc&&!emailAddress.test(cc))throw Error('Vul per veld één geldig e-mailadres in.');
+  if(!MailRouting.testRecipient&&(!emailAddress.test(to)||cc&&!emailAddress.test(cc)))throw Error('Vul per veld één geldig e-mailadres in.');
   if(!number||number.length>40||/[\r\n]/.test(number))throw Error('Vul het factuurnummer in.');
   if(!(pdf instanceof Uint8Array)||new TextDecoder().decode(pdf.subarray(0,5))!=='%PDF-')
    throw Error('Kies de definitieve factuur-pdf.');
@@ -36,6 +36,7 @@ const InvoicePaymentMail=(()=>{
  function form({recipient='',cc='',contact=''}={}){
   return `<form class="box" data-invoice-payment-mail>
    <h3>Factuurmail maken met Betaal direct</h3>
+   ${MailRouting.notice?`<p class="note">${MailRouting.notice}</p>`:''}
    <div class="form-grid">
     <label><span class="label">Factuurnummer</span><input class="field" name="number" maxlength="40" required></label>
     <label><span class="label">Factuurmailadres</span><input class="field" name="to" type="email" maxlength="254" value="${esc(recipient)}" required></label>

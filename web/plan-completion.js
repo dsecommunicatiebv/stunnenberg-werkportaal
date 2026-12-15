@@ -195,6 +195,7 @@ const PlanCompletion=(()=>{
  function showMail(details,message){
   showModal('Gereedmail controleren',`<form id="plan-completion-mail" class="plan-completion" novalidate>
    <dl><dt>Bedrijf</dt><dd>${esc(details.client||'—')}</dd><dt>Contact</dt><dd>${esc(details.contact||'—')}</dd></dl>
+   ${MailRouting.notice?`<p class="note">${MailRouting.notice}</p>`:''}
    <label><span class="label">Mailadres</span><input class="field" name="to" type="email" value="${esc(message.to)}"></label>
    <label><span class="label">CC (optioneel)</span><input class="field" name="cc" type="email" maxlength="254" value="${esc(message.cc)}"></label>
    <label><span class="label">Onderwerp</span><input class="field" name="subject" maxlength="180" value="${esc(message.subject)}"></label>
@@ -321,13 +322,13 @@ const PlanCompletion=(()=>{
   return withStatus(form,'Gereedmelding opslaan…',async()=>{
    const values=new FormData(form);
    const message={to:text(values.get('to')),cc:text(values.get('cc')),subject:text(values.get('subject')).replace(/\s+/g,' '),body:text(values.get('body'))};
-   if(!email(message.to)||!message.subject||message.subject.length>180||!message.body||message.body.length>10000)throw Error('Controleer het mailadres, onderwerp en bericht.');
-   if(message.cc&&(!email(message.cc)||message.cc.length>254))throw Error('Vul één geldig CC-mailadres in.');
+   if(!email(MailRouting.testRecipient||message.to)||!message.subject||message.subject.length>180||!message.body||message.body.length>10000)throw Error('Controleer het mailadres, onderwerp en bericht.');
+   if(!MailRouting.testRecipient&&message.cc&&(!email(message.cc)||message.cc.length>254))throw Error('Vul één geldig CC-mailadres in.');
    if(message.cc.toLowerCase()===message.to.toLowerCase())message.cc='';
    const task=taskById(id);
    if(!task)throw Error('Deze montageregel bestaat niet meer.');
    const details=info(task);
-   const {proposed}=stageCompletion(task,change,'email');
+   const {proposed}=stageCompletion(task,change,MailRouting.testRecipient?'only':'email');
    let content='',draftWindow=null;
    try{
     if(format==='file'){

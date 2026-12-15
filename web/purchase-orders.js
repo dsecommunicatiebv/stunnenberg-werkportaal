@@ -365,7 +365,8 @@ const PurchaseOrders=(()=>{
  }
  function mailControls(group,mail,batch=false){
   if(!mail.address)return '<p class="subtext">Vul voor de open bestellingen bij deze leverancier hetzelfde geldige bestelmailadres in.</p>';
-  const href='mailto:'+encodeURIComponent(mail.address)+'?'+new URLSearchParams({subject:mail.subject,body:mail.body}).toString().replace(/\+/g,'%20');
+  const href=MailRouting.mailto({to:mail.address,subject:mail.subject,body:mail.body});
+  if(MailRouting.testRecipient)return `<p class="note">${MailRouting.notice}</p><a class="btn primary" href="${esc(href)}">Open in je mailprogramma</a>`;
   const stamp=JSON.stringify(group.open.map(r=>[r.id,r.updatedAt]));
   return `<div class="actions"><a class="btn primary" href="${esc(href)}">Open in je mailprogramma</a>
    <button type="button" class="btn" data-purchase-sent="${esc(group.id)}" data-stamp="${esc(stamp)}"
@@ -395,6 +396,7 @@ const PurchaseOrders=(()=>{
    <div class="actions"><button type="button" class="btn" data-action="close">Sluiten</button></div>`);
  }
  function confirmSent(button){
+  if(MailRouting.testRecipient)throw Error(MailRouting.notice);
   const rows=records(),group=supplierGroups(rows).find(g=>g.id===button.dataset.purchaseSent);
   if(!group||JSON.stringify(group.open.map(r=>[r.id,r.updatedAt]))!==button.dataset.stamp||!supplierMail(group).address)
    throw Error('De open bestellingen zijn gewijzigd. Open de bestelmail opnieuw.');

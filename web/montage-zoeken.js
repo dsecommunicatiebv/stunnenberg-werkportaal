@@ -55,7 +55,7 @@
       if (!person[field]) continue;
       const link = add('a', person[field], parent);
       link.className = 'action';
-      link.href = scheme + encodeURIComponent(person[field]);
+      link.href = field === 'email' ? MailRouting.mailto({to: person[field]}) : scheme + encodeURIComponent(person[field]);
     }
   }
 

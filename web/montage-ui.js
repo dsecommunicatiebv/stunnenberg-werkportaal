@@ -32,8 +32,7 @@ const options=(items,value)=>items.map(([v,l])=>`<option value="${esc(v)}" ${Str
 const pretty=d=>DateFields.show(d)||d;
 function contactLinks(x,customerNumber=x?.number){
  const cc=typeof CustomerRecords==='undefined'||!x?.email?'':CustomerRecords.mailCc(customerNumber,x.email,mailRecords||undefined);
- const query=cc?'?cc='+encodeURIComponent(cc):'';
- return `<div class="row">${[['phone','Bellen','tel:'],['mobile','Mobiel','tel:'],['email','Mailen','mailto:']].filter(([k])=>x?.[k]).map(([k,l,p])=>`<a class="action" href="${p}${encodeURIComponent(x[k])}${k==='email'?query:''}">${l}</a>`).join('')}</div>`;
+ return `<div class="row">${[['phone','Bellen','tel:'],['mobile','Mobiel','tel:'],['email','Mailen','mailto:']].filter(([k])=>x?.[k]).map(([k,l,p])=>`<a class="action" href="${k==='email'?esc(MailRouting.mailto({to:x[k],cc})):p+encodeURIComponent(x[k])}">${l}</a>`).join('')}</div>`;
 }
 const address=x=>[x?.name,x?.contact,x?.street,[x?.postalCode,x?.city].filter(Boolean).join(' '),x?.country].filter(Boolean).join('\n');
 const kv=items=>`<dl>${items.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v||'Niet opgegeven')}</dd>`).join('')}</dl>`;

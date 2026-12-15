@@ -154,11 +154,12 @@ const QuoteMailFile=(()=>{
  }
  const encode=value=>base64(new TextEncoder().encode(value));
  const fold=value=>value.match(/.{1,76}/g)?.join('\r\n')||'';
- function eml({to,cc,subject,html,attachments,signature}){
+ function eml(message){
+  const {to,cc,bcc,subject,html,attachments,signature}=MailRouting.route(message);
   const boundary='stunnenberg-'+crypto.randomUUID();
   const related=boundary+'-related';
   const encodedSubject=subject.match(/.{1,11}/gu).map(part=>'=?UTF-8?B?'+encode(part)+'?=').join('\r\n ');
-  const content=['X-Unsent: 1','To: '+to,...(cc?['Cc: '+cc]:[]),'Subject: '+encodedSubject,'MIME-Version: 1.0',
+  const content=['X-Unsent: 1','To: '+to,...(cc?['Cc: '+cc]:[]),...(bcc?['Bcc: '+bcc]:[]),'Subject: '+encodedSubject,'MIME-Version: 1.0',
    'Content-Type: multipart/mixed; boundary="'+boundary+'"','','--'+boundary];
   if(signature)content.push('Content-Type: multipart/related; type="text/html"; boundary="'+related+'"','','--'+related);
   content.push('Content-Type: text/html; charset=UTF-8','Content-Transfer-Encoding: base64','',fold(encode(html)));

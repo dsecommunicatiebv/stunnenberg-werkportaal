@@ -82,9 +82,7 @@ const QuoteDelivery=(()=>{
   const withTerms=docs.some(doc=>doc.id==='terms');
   const offerButton=offerViewHtml(personalLink,file,withTerms);
   const documentLabel=doc=>file?esc(doc.name):`<a href="${esc(doc.path)}" target="_blank" rel="noopener">${esc(doc.name)}</a>`;
-  const newsletter='mailto:arnoud@stunnenberg.nl?'+new URLSearchParams({
-   subject:'Aanmelding nieuwsbrief',body:'Ik wil graag op de lijst.\n\nNaam: '+m.client
-  }).toString();
+  const newsletter=MailRouting.mailto({to:'arnoud@stunnenberg.nl',subject:'Aanmelding nieuwsbrief',body:'Ik wil graag op de lijst.\n\nNaam: '+m.client});
   const subscribe=`<a href="${esc(newsletter)}"
    style="display:inline-block;background-color:#fac400;border:3px solid #fac400;border-left-width:8px;border-right-width:8px;border-radius:4px;color:#111111;font-size:12px;line-height:14px;font-weight:bold;text-decoration:none">Aanmelden</a>`;
   const notes=[
@@ -104,7 +102,7 @@ const QuoteDelivery=(()=>{
   </div></article>`;
  }
  function emailFields(d){return `<div class="form-grid"><label><span class="label">Aan (e-mailadres)</span><input class="field" type="email" name="to" value="${esc(d.to)}" required></label><label><span class="label">CC (optioneel)</span><input class="field" type="email" name="cc" maxlength="254" value="${esc(d.cc)}"></label><label class="wide"><span class="label">Onderwerp</span><input class="field" name="subject" value="${esc(d.subject)}" maxlength="300" required></label></div><label><span class="label">Aanhef en toelichting</span><textarea class="field" name="body" rows="5">${esc(d.body)}</textarea></label><label><span class="label">Persoonlijke toelichting (optioneel)</span><textarea class="field" name="personal" rows="3" placeholder="Bijvoorbeeld een toelichting op het ontwerp of de levering…">${esc(d.personal)}</textarea></label><label><span class="label">Afsluitende tekst</span><textarea class="field" name="closing" rows="2">${esc(d.closing)}</textarea></label><div class="delivery-options">${[['signature','Handtekening Arnoud de Waal'],['aiNotice','Toelichting aanleveren AI-bestanden'],['newsletter','Aanmeldlink nieuwsbrief']].map(([key,label])=>`<label class="calc-check"><input name="${key}" type="checkbox" value="yes" ${d[key]?'checked':''}> ${label}</label>`).join('')}</div>`;}
- function compose(){if(!current)return;const {draft:d,model:m}=current;const canConfirm=canConfirmSent(target(current.id));showModal('Offerte voorbereiden',`<form id="quote-delivery-form"><div class="delivery-heading"><div><span class="eyebrow">Offerte ${esc(QuoteLetter.referenceNumber(m))}</span><h3>${esc(m.title)}</h3><p>${esc(m.client)}${m.contact?' · '+esc(m.contact):''}</p></div><button type="button" class="btn" data-delivery-customer>Klantweergave bekijken</button></div><div class="note">Open het Outlook-concept via PDF mailen. Klik na het versturen op Verzending bevestigen om de offerte op Wachten op fiat te zetten.</div><div class="delivery-layout"><section class="box delivery-editor"><h3>E-mailtekst</h3>${emailFields(d)}<h3>Bijlagen</h3><label><span class="label">Bijlagen zoeken</span><input class="field" data-delivery-search placeholder="Zoek op naam of onderwerp…"></label><div class="delivery-documents">${documents.map(doc=>`<div class="delivery-document" data-delivery-document="${doc.id}"><label class="calc-check"><input type="checkbox" data-delivery-attachment value="${doc.id}" ${d.attachments.includes(doc.id)?'checked':''}><span><strong>${esc(doc.label)}</strong><small>${esc(doc.name)}</small></span></label><a class="textlink" href="${doc.path}" target="_blank" rel="noopener">Bekijken ↗</a></div>`).join('')}</div><p class="subtext">De voorwaarden en aanleverspecificaties staan standaard aan. T&T staat standaard aan bij belettering.</p></section><section class="delivery-preview"><h3>E-mailpreview</h3><div data-delivery-mail>${emailHtml(d,m)}</div></section></div><div class="note" data-delivery-error hidden role="alert"></div><footer class="delivery-actions"><button type="button" class="btn" data-delivery-save data-save-action>Opslaan</button>${current.pdfOnly?'':'<button type="submit" class="btn primary" data-delivery-simulate>Aanbieden testen · geen e-mail</button>'}<button type="button" class="btn primary" data-delivery-pdf>PDF mailen</button><button type="button" class="btn" data-delivery-confirm-sent ${canConfirm?'':'hidden style="display:none"'}>Verzending bevestigen</button><p data-delivery-pdf-status role="status" hidden></p>
+ function compose(){if(!current)return;const {draft:d,model:m}=current;const canConfirm=!MailRouting.testRecipient&&canConfirmSent(target(current.id));showModal('Offerte voorbereiden',`<form id="quote-delivery-form"><div class="delivery-heading"><div><span class="eyebrow">Offerte ${esc(QuoteLetter.referenceNumber(m))}</span><h3>${esc(m.title)}</h3><p>${esc(m.client)}${m.contact?' · '+esc(m.contact):''}</p></div><button type="button" class="btn" data-delivery-customer>Klantweergave bekijken</button></div><div class="note">${MailRouting.notice||'Open het Outlook-concept via PDF mailen. Klik na het versturen op Verzending bevestigen om de offerte op Wachten op fiat te zetten.'}</div><div class="delivery-layout"><section class="box delivery-editor"><h3>E-mailtekst</h3>${emailFields(d)}<h3>Bijlagen</h3><label><span class="label">Bijlagen zoeken</span><input class="field" data-delivery-search placeholder="Zoek op naam of onderwerp…"></label><div class="delivery-documents">${documents.map(doc=>`<div class="delivery-document" data-delivery-document="${doc.id}"><label class="calc-check"><input type="checkbox" data-delivery-attachment value="${doc.id}" ${d.attachments.includes(doc.id)?'checked':''}><span><strong>${esc(doc.label)}</strong><small>${esc(doc.name)}</small></span></label><a class="textlink" href="${doc.path}" target="_blank" rel="noopener">Bekijken ↗</a></div>`).join('')}</div><p class="subtext">De voorwaarden en aanleverspecificaties staan standaard aan. T&T staat standaard aan bij belettering.</p></section><section class="delivery-preview"><h3>E-mailpreview</h3><div data-delivery-mail>${emailHtml(d,m)}</div></section></div><div class="note" data-delivery-error hidden role="alert"></div><footer class="delivery-actions"><button type="button" class="btn" data-delivery-save data-save-action>Opslaan</button>${current.pdfOnly?'':'<button type="submit" class="btn primary" data-delivery-simulate>Aanbieden testen · geen e-mail</button>'}<button type="button" class="btn primary" data-delivery-pdf>PDF mailen</button><button type="button" class="btn" data-delivery-confirm-sent ${canConfirm?'':'hidden style="display:none"'}>Verzending bevestigen</button><p data-delivery-pdf-status role="status" hidden></p>
   <div data-delivery-archive ${current.pdf?'':'hidden'}>
    <button type="button" class="btn" data-delivery-save-pdf data-save-action>PDF opslaan</button>
    <button type="button" class="btn" data-delivery-link-archive ${QuoteMailFile.canLinkArchive(current.pdf)?'':'hidden'}>Offertemap kiezen</button>
@@ -126,7 +124,7 @@ const QuoteDelivery=(()=>{
   if(clientMode||!current||!button||button.disabled)return;
   const session=current,draft=structuredClone(captureForm?capture():session.draft);
   try{
-   validateDraft(draft);
+   validateDraft(MailRouting.route(draft));
    const t=target(session.id);
    ready(t,{pdf:true});
    if(t.rows.some(row=>row.status==='question'))throw Error('Sla de aangepaste calculatie eerst op voordat je de gewijzigde offerte verstuurt.');
@@ -157,7 +155,7 @@ const QuoteDelivery=(()=>{
     for(const control of archive.querySelectorAll?.('[data-delivery-link-archive],[data-delivery-archive-help]')||[])
      control.hidden=!QuoteMailFile.canLinkArchive(session.pdf);
    }
-   if(canQueueOffer(latest,session.plannedVersion.revision)){
+   if(!MailRouting.testRecipient&&canQueueOffer(latest,session.plannedVersion.revision)){
     const previousSent=lastSentVersion(latest);
     atomic(latest,()=>{
      latest.record.emailDraft=structuredClone(draft);
@@ -168,7 +166,7 @@ const QuoteDelivery=(()=>{
     if(confirmButton){confirmButton.hidden=false;confirmButton.style.display='';}
     if(typeof render==='function')render();
    }
-   if(status)status.textContent='Verstuur het gedownloade .eml-bestand in Outlook en klik daarna op Verzending bevestigen.';
+   if(status)status.textContent=MailRouting.notice||'Verstuur het gedownloade .eml-bestand in Outlook en klik daarna op Verzending bevestigen.';
    await archivePdf(session,{automatic:true});
   }catch(err){
    if(button.isConnected&&current===session){
@@ -202,6 +200,7 @@ const QuoteDelivery=(()=>{
    versions:t.rows.map(({id,version})=>({id,version}))};
  }
  function confirmSent(){
+  if(MailRouting.testRecipient)throw Error(MailRouting.notice);
   if(clientMode||!current)return false;
   const t=target(current.id),handoff=t.record.deliveryHandoff;
   if(!canConfirmSent(t))throw Error('Maak eerst een Outlook-concept voor deze offerte.');

@@ -370,6 +370,7 @@ const InvoicePreparation=(()=>{
   const a=proposal.address||{},recipient=str(a.invoiceEmail||a.mailAddress);
   const customerNumber=proposal.payer?.customerNumber??proposal.rows?.[0]?.head?.customerNumber;
   const cc=typeof CustomerRecords==='undefined'?'':CustomerRecords.mailCc(customerNumber,recipient);
+  const mail=MailRouting.route({to:recipient,cc,bcc});
   const body='Beste '+(str(a.contact)||str(a.name)||'klant')+',\n\nIn de bijlage vindt u onze factuur voor de uitgevoerde werkzaamheden. Ook ontvangt u onze leveringsvoorwaarden en tips & tricks. Heeft u vragen over de factuur? Neem dan gerust contact op met onze administratie.\n\nMet vriendelijke groet,\nStunnenberg';
   const accessPreview=proposal.rows?.some(row=>row.accessBilling);
   const live=typeof BillingSetup!=='undefined'&&!!proposal.rows&&!accessPreview;
@@ -392,8 +393,8 @@ const InvoicePreparation=(()=>{
    ${proposal.errors.length?`<section class="box" aria-label="Ontbrekende factuurgegevens"><h3>Nog te controleren</h3><ul>${proposal.errors.map(error=>'<li>'+esc(error)+'</li>').join('')}</ul></section>`:'<p>De factuurgegevens van de selectie zijn gecontroleerd.</p>'}
    ${invoiceDocument({...proposal,address:a,date,customerNumber,orders,lines,credit:isCredit})}
    <details class="box"><summary>Voorbeeld factuurmail</summary>
-    <dl><dt>Aan</dt><dd>${esc(recipient||'Factuurmailadres ontbreekt')}</dd>${cc?`<dt>CC</dt><dd>${esc(cc)}</dd>`:''}<dt>Bcc</dt><dd>${bcc}</dd>
-    <dt>Onderwerp</dt><dd>Uw factuur van Stunnenberg · [factuurnummer]</dd>
+    <dl><dt>Aan</dt><dd>${esc(mail.to||'Factuurmailadres ontbreekt')}</dd>${mail.cc?`<dt>CC</dt><dd>${esc(mail.cc)}</dd>`:''}${mail.bcc?`<dt>Bcc</dt><dd>${esc(mail.bcc)}</dd>`:''}
+    <dt>Onderwerp</dt><dd>${MailRouting.testRecipient?'[TEST] ':''}Uw factuur van Stunnenberg · [factuurnummer]</dd>
     <dt>Bijlagen</dt><dd>Factuur-pdf${accessPreview?' · XML-factuur (UBL 2.1)':''}${attachments.map(d=>` · <a href="${d.path}" target="_blank" rel="noopener">${d.name}</a>`).join('')}</dd></dl>
     <p class="invoice-mail-body">${esc(body)}</p>
     ${!accessPreview&&!isCredit&&proposal.total>0&&typeof InvoicePaymentMail!=='undefined'?InvoicePaymentMail.form({
