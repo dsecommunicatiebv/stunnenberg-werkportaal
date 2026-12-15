@@ -246,7 +246,7 @@ const ActionLists=(()=>{
   if(row.stage==='planned')return row.studioLines.length?action('proofSent','Proef verstuurd'):
    action('complete','Productie afmelden')+action('plan','Planning bewerken',false);
   if(row.stage==='invoice'){
-   if(typeof InvoicePreparation!=='undefined'&&invoiceProgressRows(row).some(InvoicePreparation.selectable)){
+   if(typeof InvoicePreparation!=='undefined'&&invoiceProgressRows(row).some(InvoicePreparation.previewable)){
     return action('prepareInvoice','Factuur voorbereiden');
    }
    if(row.planningOnly)return action('invoiceIssue','Ordergegevens controleren');
@@ -684,7 +684,7 @@ const ActionLists=(()=>{
    <button class="textlink al-archive" type="button" data-al-stage="archive" aria-expanded="${selected==='archive'}" ${selected==='archive'?'aria-controls="al-worklist"':''}>Afgerond (<span data-al-count="archive">${count('archive')}</span>)</button>
   </section>
   ${activeStage?`<section id="al-worklist" class="panel${showConcepts?' al-concept-worklist':''}${activeStage==='request'?' al-request-worklist':activeStage==='quote'?' al-quote-worklist':['waiting','order','proof','schedule','invoice','planned'].includes(activeStage)?' al-compact-worklist':''}" aria-labelledby="al-worklist-title">
-   <div class="panel-head"><h2 id="al-worklist-title" tabindex="-1">${esc(heading+department)}</h2><div class="al-row-actions">${activeStage==='schedule'&&testOrdersAvailable()?`<button class="btn small" type="button" data-al-test-orders aria-pressed="${showTestOrders}">${showTestOrders?'Testorders verbergen':'Testorders tonen'}</button>`:''}${['invoice','fiat'].includes(activeStage)?'<button class="btn small" type="button" data-open-invoice-payment-mail>Factuurmail met Betaal direct</button>':''}<button class="btn small" type="button" data-al-stage="overview">Lijst sluiten</button></div></div>
+   <div class="panel-head"><h2 id="al-worklist-title" tabindex="-1">${esc(heading+department)}</h2><div class="al-row-actions">${activeStage==='schedule'&&testOrdersAvailable()?`<button class="btn small" type="button" data-al-test-orders aria-pressed="${showTestOrders}">${showTestOrders?'Testorders verbergen':'Testorders tonen'}</button>`:''}${activeStage==='fiat'?'<button class="btn small" type="button" data-open-invoice-payment-mail>Mail voor bestaande factuur met betaallink</button>':''}<button class="btn small" type="button" data-al-stage="overview">Lijst sluiten</button></div></div>
    ${showConcepts?`
     ${conceptContent(drafts,recent)}
     ${typeof CustomerProjects==='undefined'?'':`<section class="al-search" aria-labelledby="al-change-requests-title">

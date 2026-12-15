@@ -35,8 +35,11 @@ const InvoicePreparation=(()=>{
   const target=payer(row);
   return (row.commission?'provisie:':row.accessBilling?'access-factuur:':'factuur:')+(target?BillingSetup.payerKey(target):Number(row.head?.customerNumber));
  }
+ function previewable(row){
+  return !row.planningOnly&&(row.head?.central===true||row.accessBilling===true)&&row.lines.some(billable);
+ }
  function selectable(row){
-  return !row.planningOnly&&(row.head?.central===true||row.accessBilling===true)&&row.lines.some(billable)&&(payer(row)&&!payer(row).default||!ActionLists.poState(row).missing);
+  return previewable(row)&&(payer(row)&&!payer(row).default||!ActionLists.poState(row).missing);
  }
 
  function selectionMessage(rows){
@@ -73,8 +76,10 @@ const InvoicePreparation=(()=>{
     <h3>Factuur aan ${esc(label)}</h3>
     ${[...orders].map(([id,order])=>{
      const first=order[0],name=first.head?.client||first.client;
+     const anchor=order.find(previewable);
+     const prepare=anchor?`<button class="btn primary small" type="button" data-invoice-prepare-order="${esc(anchor.key)}" aria-label="Factuur voorbereiden voor order ${esc(id)}">Factuur voorbereiden</button>`:'';
      return `<section class="invoice-queue-order" aria-label="Order ${esc(id)}">
-      <div class="invoice-queue-header"><div><strong>Order ${esc(id)} · ${esc(name)}</strong><small>${esc(first.head?.title||first.title)}</small></div>${orderActions(first)}</div>
+      <div class="invoice-queue-header"><div><strong>Order ${esc(id)} · ${esc(name)}</strong><small>${esc(first.head?.title||first.title)}</small></div><div class="al-row-actions">${prepare}${orderActions(first)}</div></div>
       ${order.map(row=>{
        const warnings=rowWarnings(row,null);
        return `<div class="invoice-queue-line">
@@ -397,9 +402,7 @@ const InvoicePreparation=(()=>{
     <dt>Onderwerp</dt><dd>${MailRouting.testRecipient?'[TEST] ':''}Uw factuur van Stunnenberg · [factuurnummer]</dd>
     <dt>Bijlagen</dt><dd>Factuur-pdf${accessPreview?' · XML-factuur (UBL 2.1)':''}${attachments.map(d=>` · <a href="${d.path}" target="_blank" rel="noopener">${d.name}</a>`).join('')}</dd></dl>
     <p class="invoice-mail-body">${esc(body)}</p>
-    ${!accessPreview&&!isCredit&&proposal.total>0&&typeof InvoicePaymentMail!=='undefined'?InvoicePaymentMail.form({
-     recipient,cc,contact:str(a.contact)||str(a.name)
-    }):''}
+
    </details>
    ${live?`<form id="portal-invoice-register" class="box">
     <h3>Factuur registreren</h3>
@@ -625,6 +628,14 @@ const InvoicePreparation=(()=>{
    if(row)editAccessLine(row);
    return;
   }
+  const orderButton=event.target.closest?.('[data-invoice-prepare-order]');
+  if(orderButton&&!clientMode&&!orderButton.disabled&&!preparing){
+   const queue=()=>ActionLists.derive(db).filter(row=>row.stage==='invoice'&&previewable(row));
+   const anchor=queue().find(row=>row.key===orderButton.dataset.invoicePrepareOrder);
+   if(!anchor)return toast('Er staan geen factureerbare regels klaar voor deze order.');
+   const customer=payerGroup(anchor);
+   return prepareSelection(()=>queue().filter(row=>row.id===anchor.id&&payerGroup(row)===customer),orderButton);
+  }
   const choose=event.target.closest?.('[data-invoice-payer-group]');
   const button=choose||event.target.closest?.('[data-invoice-prepare]');
   if(clientMode||!button||button.disabled||preparing)return;
@@ -634,7 +645,7 @@ const InvoicePreparation=(()=>{
 
  let payerSelection=null;
  function openForDossier(rows,button){
-  return prepareSelection(()=>rows().filter(selectable),button);
+  return prepareSelection(()=>rows().filter(previewable),button);
  }
  async function prepareSelection(source,button,payerKey){
   if(preparing)return;
@@ -737,5 +748,5 @@ const InvoicePreparation=(()=>{
   finally{preparing=false;button.disabled=false;}
  });
 
- return {openForDossier,issuedDocument,attachments,queue,queueOrderCount,prepare,selectable,commissionText,preview,rowWarnings};
+ return {previewable,openForDossier,issuedDocument,attachments,queue,queueOrderCount,prepare,selectable,commissionText,preview,rowWarnings};
 })();
