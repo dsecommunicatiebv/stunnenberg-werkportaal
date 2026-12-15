@@ -31,8 +31,13 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
   try{body=await request.json();}catch{return out({error:'Ongeldige invoer.'},400);}
   const {action,siteUser,payload={}}=body||{};
   if(!siteUser||payload?.actorEmail!=='arnoud@stunnenberg.nl')return out({error:'Alleen de interne beheerder kan dit uitvoeren.'},403);
-  if(!legacy&&(action!=='write'||!['dossiers','requests'].includes(payload.kind)||payload.deleted!==false||
-   !await signedInOwner(request,siteUser)))return out({error:'Geen toegang.'},403);
+  if(!legacy){
+   const canWrite=['dossiers','requests','orderPlanningSettings'].includes(payload.kind)||
+    payload.kind==='plan'&&!String(payload.data?.sourceLineId||'').startsWith('access:102:');
+   if(action!=='write'||!canWrite||payload.deleted!==false||!await signedInOwner(request,siteUser)){
+    return out({error:'Geen toegang.'},403);
+   }
+  }
   try{
  if(action==='approve-print-price'){
  const d=payload.decision;

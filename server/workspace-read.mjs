@@ -18,8 +18,11 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const quoteUpdates = request.method === 'GET' && url.pathname === '/api/cloud/quote-link-updates';
     const write = request.method === 'POST' && url.pathname === '/api/cloud/write' &&
       request.headers.get('content-type')?.startsWith('application/json') ? await request.clone().json().catch(() => null) : null;
-    const saveDraft = write?.deleted === false && ['requests', 'dossiers'].includes(write.kind);
-    if (!read && !archive && !saveDraft && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
+    const ownerWrite = write?.deleted === false && (
+      ['requests', 'dossiers', 'orderPlanningSettings'].includes(write.kind) ||
+      write.kind === 'plan' && !String(write.data?.sourceLineId || '').startsWith('access:102:')
+    );
+    if (!read && !archive && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -62,9 +65,9 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       args = {};
     }
     try {
-      const endpoint = saveDraft ? config.workerEnv?.WORKSPACE_FUNCTION_URL : new URL('/rest/v1/rpc/' + name, config.supabase);
+      const endpoint = ownerWrite ? config.workerEnv?.WORKSPACE_FUNCTION_URL : new URL('/rest/v1/rpc/' + name, config.supabase);
       if (!endpoint) return unavailable();
-      const body = saveDraft ? {action: 'write', siteUser: session.user.id,
+      const body = ownerWrite ? {action: 'write', siteUser: session.user.id,
         payload: {...write, actorEmail: session.user.email.toLowerCase()}} : args;
       const response = await fetcher(endpoint, {
         method: 'POST',
@@ -74,8 +77,8 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       });
       const data = await response.json();
       if (response.status === 401 || response.status === 403 || data?.code === '42501') return forbidden();
-      if (saveDraft) {
-        if (!response.ok) return Response.json({error: data?.error || 'De aanvraag kon niet centraal worden opgeslagen.'}, {status: response.status});
+      if (ownerWrite) {
+        if (!response.ok) return Response.json(data?.error ? data : {error: 'De wijziging kon niet centraal worden opgeslagen.'}, {status: response.status});
         return data?.ok === true && Number.isInteger(data.revision) ? Response.json(data) : unavailable();
       }
       if (issueLink) {
