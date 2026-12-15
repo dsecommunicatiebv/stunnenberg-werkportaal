@@ -1,4 +1,4 @@
-const gatewayHash = 'c1f61cec4b0907e896285c30abe414e3bf8561f88e774dcb58da8f466e9d3d9a';
+const gatewayHash = '661f29bde3d37dff8e203b12ad9b5c5e883200e003ea155fbf413a3012df167c';
 const reply = (value: unknown, status = 200) =>
   Response.json(value, {status, headers: {'cache-control': 'no-store'}});
 

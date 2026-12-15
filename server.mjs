@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { loadConfig } from './server/config.mjs';
 import { createAuth } from './server/auth.mjs';
 import { createApp } from './server/app.mjs';
+import { createLogisticsStore } from './server/logistics-store.mjs';
 import { loadFiles } from './server/files.mjs';
 import { mergeCustomerDirectories, publishedCustomerDirectory } from './server/customer-directory.mjs';
 
@@ -106,6 +107,12 @@ const server = createServer(
 
 server.listen(config.port, '0.0.0.0', () => {
   console.log('Stunnenberg server ready');
+  if (config.logisticsGatewayKey) {
+    void createLogisticsStore(config).read('order_proposals')
+      .then(() => console.info('Production proposal storage check passed.'))
+      .catch(error => console.warn('Production proposal storage check failed.',
+        Number.isInteger(error?.status) ? 'HTTP ' + error.status : ''));
+  }
 });
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
