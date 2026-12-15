@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+
 export function createWorkspaceAccess(config, fetcher = fetch) {
   const forbidden = () => Response.json({error: 'De centrale dossiers zijn alleen beschikbaar voor de interne beheerder.'}, {status: 403});
   const unavailable = () => Response.json({error: 'De centrale opslag reageert niet.'}, {status: 503});
@@ -7,10 +9,12 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const kind = url.searchParams.get('kind');
     const read = request.method === 'GET' && url.pathname === '/api/cloud/read' && kind !== 'plan';
     const archive = request.method === 'POST' && url.pathname === '/api/cloud/archive-request';
+    const issueLink = request.method === 'POST' && url.pathname === '/api/cloud/issue-quote-link';
+    const quoteUpdates = request.method === 'GET' && url.pathname === '/api/cloud/quote-link-updates';
     const write = request.method === 'POST' && url.pathname === '/api/cloud/write' &&
       request.headers.get('content-type')?.startsWith('application/json') ? await request.clone().json().catch(() => null) : null;
     const saveDraft = write?.deleted === false && ['requests', 'dossiers'].includes(write.kind);
-    if (!read && !archive && !saveDraft) return null;
+    if (!read && !archive && !saveDraft && !issueLink && !quoteUpdates) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -21,12 +25,25 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
     }
 
-    const payload = archive ? await request.json().catch(() => null) : null;
+    const payload = archive || issueLink ? await request.json().catch(() => null) : null;
     if (archive && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
       return Response.json({error: 'Ongeldige aanvraag om te verwijderen.'}, {status: 400});
     }
-    const name = archive ? 'portal_archive_workspace_request' : 'portal_read_workspace_records';
-    const args = archive ? {p_payload: payload} : {p_kind: kind, p_offset: offset};
+    if (issueLink && (typeof payload?.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token))) {
+      return Response.json({error: 'Ongeldige persoonlijke klantlink.'}, {status: 422});
+    }
+    let name = 'portal_read_workspace_records', args = {p_kind: kind, p_offset: offset};
+    if (archive) {
+      name = 'portal_archive_workspace_request';
+      args = {p_payload: payload};
+    } else if (issueLink) {
+      name = 'portal_issue_owner_quote_link';
+      const {token,sourceKey,expected,offer} = payload;
+      args = {p_payload: {sourceKey,expected,offer}, p_hash: createHash('sha256').update(token).digest('hex')};
+    } else if (quoteUpdates) {
+      name = 'portal_read_owner_quote_updates';
+      args = {};
+    }
     try {
       const endpoint = saveDraft ? config.workerEnv?.WORKSPACE_FUNCTION_URL : new URL('/rest/v1/rpc/' + name, config.supabase);
       if (!endpoint) return unavailable();
@@ -44,6 +61,12 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
         if (!response.ok) return Response.json({error: data?.error || 'De aanvraag kon niet centraal worden opgeslagen.'}, {status: response.status});
         return data?.ok === true && Number.isInteger(data.revision) ? Response.json(data) : unavailable();
       }
+      if (issueLink) {
+        if (data?.code === '22023') return Response.json({error: data.message}, {status: 422});
+        if (response.ok && data === false) return Response.json({error: 'De offerte is centraal gewijzigd. Open de actuele offerte opnieuw.'}, {status: 409});
+        return response.ok && data === true ? Response.json({token: payload.token}) : unavailable();
+      }
+      if (quoteUpdates) return response.ok && Array.isArray(data?.records) ? Response.json({records: data.records}) : unavailable();
       if (archive && data?.code === '40001') return Response.json({error: data.message, conflict: true}, {status: 409});
       if (archive && ['22023', '22P02'].includes(data?.code)) return Response.json({error: data.code === '22023' ? data.message : 'Ongeldige aanvraag om te verwijderen.'}, {status: 400});
       if (data?.code === '22023') return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});

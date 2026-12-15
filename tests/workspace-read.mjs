@@ -94,3 +94,46 @@ test('draft writes forward only the authenticated owner and keep the calculated 
   const saved=await reader(request({...write,actorEmail:'other@example.test'}),{...owner,user:{...owner.user,id:'owner'}});
   assert.equal((await saved.json()).data.calculationResult.final,105);
 });
+
+test('quote links use the signed-in owner and send only a hash to the database', async () => {
+  const {createHash}=await import('node:crypto');
+  const token='ab'.repeat(32);
+  const payload={token,sourceKey:'request:R1',expected:{lines:{R1:2}},offer:{number:'Doff-27-0001',title:'Proefofferte',version:1,pdf:'JVBERi0xLjQ='}};
+  const request = body => new Request('https://app.stunnenberg.nl/api/cloud/issue-quote-link', {
+    method:'POST',headers:{origin:'https://app.stunnenberg.nl','Content-Type':'application/json'},body:JSON.stringify(body)
+  });
+  let conflict=false,calls=0;
+  const reader=createWorkspaceAccess(config,async (url,init)=>{
+    calls++;
+    assert.equal(url.pathname,'/rest/v1/rpc/portal_issue_owner_quote_link');
+    assert.equal(init.headers.Authorization,'Bearer authenticated-token');
+    const {token,...document}=payload;
+    assert.deepEqual(JSON.parse(init.body),{p_payload:document,p_hash:createHash('sha256').update(token).digest('hex')});
+    return Response.json(!conflict);
+  });
+  assert.equal((await reader(request(payload),{user:{email:'other@example.test'},accessToken:'token'})).status,403);
+  assert.equal((await reader(request({...payload,token:'invalid'}),owner)).status,422);
+  assert.equal(calls,0);
+  assert.deepEqual(await (await reader(request(payload),owner)).json(),{token});
+  conflict=true;
+  assert.equal((await reader(request(payload),owner)).status,409);
+});
+
+test('the signed-in Werkportaal receives customer acceptances via the owner RPC', async (t) => {
+  const {createApp}=await import('../server/app.mjs');
+  const updates={records:[{kind:'requests',id:'R1',revision:3,deleted:false,data:{id:'R1',status:'approved',acceptance:{source:'personal-link'}}}]};
+  const upstream=t.mock.method(globalThis,'fetch',async (url,init)=>{
+    assert.equal(new URL(url).pathname,'/rest/v1/rpc/portal_read_owner_quote_updates');
+    assert.equal(init.headers.Authorization,'Bearer authenticated-token');
+    return Response.json(updates);
+  });
+  const app=createApp({...config,origin:'https://app.stunnenberg.nl',workerEnv:{}},{
+    auth:{async handle(){return null;},async authenticate(request){return {...(request.headers.has('cookie')?owner:{}),setCookies:[]};}},
+    worker:{async fetch(){assert.fail('quote acceptance used the legacy gateway');}}
+  });
+  const url='https://app.stunnenberg.nl/api/cloud/quote-link-updates';
+  assert.equal((await app(new Request(url))).status,401);
+  assert.equal(upstream.mock.callCount(),0);
+  assert.deepEqual(await (await app(new Request(url,{headers:{cookie:'test-session=owner'}}))).json(),updates);
+  assert.equal(upstream.mock.callCount(),1);
+});
