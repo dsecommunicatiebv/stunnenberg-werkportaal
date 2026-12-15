@@ -141,10 +141,52 @@ const CloudStorage=(()=>{
   for(const id of Object.keys(meta?.entries||{}))if(!cloud.has(id))throw Error('Eerder opgeslagen centrale gegevens ontbreken. Je lokale kopie is behouden.');
   return {merged,base,conflicts};
  }
- async function upload(){if(busy||clientMode)return;busy=true;error='';repaint();try{const local=snapshot(),localBefore=JSON.stringify([...local.values()]),meta=storedMeta(),cloud=await remote();if(JSON.stringify([...snapshot().values()])!==localBefore)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Klik opnieuw om de laatste versie over te nemen.');const {merged,base}=await mergeForUpload(local,cloud,meta);backup();apply(merged);baseline=base;mode='connected';persistMeta();}catch(e){mode='error';error=e.message;}finally{busy=false;repaint();}if(mode==='connected')await flush();}
+ async function upload({flushPending=true}={}){if(busy||clientMode)return;busy=true;error='';repaint();try{const local=snapshot(),localBefore=JSON.stringify([...local.values()]),meta=storedMeta(),cloud=await remote();if(JSON.stringify([...snapshot().values()])!==localBefore)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Klik opnieuw om de laatste versie over te nemen.');const {merged,base}=await mergeForUpload(local,cloud,meta);backup();apply(merged);baseline=base;mode='connected';persistMeta();}catch(e){mode='error';error=e.message;}finally{busy=false;repaint();}if(flushPending&&mode==='connected')await flush();}
  async function download(){if(busy||clientMode)return;if(snapshot().size&&!window.confirm('De centrale aanvragen en klantmutaties openen? De huidige gegevens worden eerst als lokale veiligheidskopie bewaard. Niet centraal opgeslagen wijzigingen blijven alleen in die kopie staan.'))return;busy=true;error='';repaint();try{const before=JSON.stringify([...snapshot().values()]),records=await remote();if(JSON.stringify([...snapshot().values()])!==before)throw Error('Er zijn intussen lokale wijzigingen gemaakt. Klik opnieuw om de laatste versie te behouden.');if(![...records.values()].some(r=>!r.deleted)&&snapshot().size)throw Error('Er staan nog geen gegevens centraal. Kies eerst gegevens uit deze browser centraal bewaren.');backup();apply(records);baseline=records;mode='connected';lastSave=new Date().toISOString();persistMeta();}catch(e){mode='error';error=e.message;}finally{busy=false;repaint();if(typeof render==='function')render();}}
- async function flush(){if(busy||mode!=='connected'||clientMode)return;busy=true;repaint();try{for(let pass=0;pass<8;pass++){const current=snapshot(),changes=[];for(const [id,r] of current){const hash=await signature(r),old=baseline.get(id);if(!old||old.hash!==hash)changes.push({...r,hash,revision:old?.revision||0});}for(const [id,old] of baseline)if(!old.deleted&&!current.has(id))changes.push({...old,deleted:true,hash:await signature({...old,deleted:true})});if(!changes.length)break;changes.sort((a,b)=>kinds.indexOf(a.kind)-kinds.indexOf(b.kind));for(const r of changes){const response=await api('write',{kind:r.kind,id:r.id,data:r.data,deleted:r.deleted,revision:r.revision});const canonical=response.data?{...r,data:response.data}:r;canonical.hash=await signature(canonical);if(response.data){const live=snapshot().get(recordKey(r.kind,r.id));if(live&&await signature(live)===r.hash){if(arrays.has(r.kind)){const i=(db[r.kind]||[]).findIndex(x=>String(x.id)===r.id);if(i>=0)db[r.kind][i]=structuredClone(response.data);}else{db[r.kind]??={};db[r.kind][r.id]=structuredClone(response.data);}cache();}}baseline.set(recordKey(r.kind,r.id),{...canonical,revision:response.revision});lastSave=new Date().toISOString();persistMeta();}}
- }catch(e){mode='error';error=e.message;}finally{busy=false;repaint();}}
+ async function writeRecord(record){
+  const {kind,id,data,deleted,revision}=record;
+  const response=await api('write',{kind,id,data,deleted,revision});
+  const canonical=response.data?{...record,data:response.data}:record;
+  canonical.hash=await signature(canonical);
+  const key=recordKey(kind,id);
+  if(response.data){
+   const live=snapshot().get(key);
+   if(live&&await signature(live)===record.hash){
+    if(arrays.has(kind)){
+     const index=(db[kind]||[]).findIndex(row=>String(row.id)===id);
+     if(index>=0)db[kind][index]=structuredClone(response.data);
+    }else{
+     db[kind]??={};
+     db[kind][id]=structuredClone(response.data);
+    }
+    cache();
+   }
+  }
+  baseline.set(key,{...canonical,revision:response.revision});
+  lastSave=new Date().toISOString();
+  persistMeta();
+ }
+ async function flush(){
+  if(busy||mode!=='connected'||clientMode)return;
+  busy=true;
+  repaint();
+  try{
+   for(let pass=0;pass<8;pass++){
+    const current=snapshot(),changes=[];
+    for(const [key,record] of current){
+     const hash=await signature(record),old=baseline.get(key);
+     if(!old||old.hash!==hash)changes.push({...record,hash,revision:old?.revision||0});
+    }
+    for(const [key,old] of baseline){
+     if(!old.deleted&&!current.has(key))changes.push({...old,deleted:true,hash:await signature({...old,deleted:true})});
+    }
+    if(!changes.length)break;
+    changes.sort((a,b)=>kinds.indexOf(a.kind)-kinds.indexOf(b.kind));
+    for(const record of changes)await writeRecord(record);
+   }
+  }catch(reason){mode='error';error=reason.message;}
+  finally{busy=false;repaint();}
+ }
  async function adoptCustomer(records){if(clientMode)throw Error('Alleen medewerkers kunnen klantgegevens overnemen.');for(const row of records||[]){if(row.kind!=='customerRecords'||!row.data?.customerNumber||!row.revision)continue;const record={...row,hash:await signature(row)};db.customerRecords??={};db.customerRecords[row.id]=structuredClone(row.data);baseline.set(recordKey('customerRecords',row.id),record);}cache();persistMeta();}
  async function customerChange(kind,id,message){
  if(!clientMode||!['requests','orders'].includes(kind))throw Error('Open het project vanuit je klantoverzicht.');
@@ -212,19 +254,38 @@ const CloudStorage=(()=>{
  async function issueQuoteLink(id,model,pdf,verify,token){
   if(clientMode)throw Error('Alleen medewerkers kunnen een klantlink maken.');
   if(pdf.length>190000)throw Error('De offerte-pdf is te groot voor een persoonlijke link.');
-  await sync();
-  verify();
-  const target=OrderConversion.target(id);
-  const expected={header:target.dossier?baseline.get(recordKey('dossiers',target.id))?.revision:undefined,
-   lines:Object.fromEntries(target.rows.map(row=>[row.id,baseline.get(recordKey('requests',row.id))?.revision]))};
-  if(target.dossier&&!Number.isInteger(expected.header)||Object.values(expected.lines).some(x=>!Number.isInteger(x)))
-   throw Error('De offerte is nog niet centraal beschikbaar.');
-  let binary='';
-  for(let offset=0;offset<pdf.length;offset+=8192)binary+=String.fromCharCode(...pdf.subarray(offset,offset+8192));
-  const {token:issued}=await api('issue-quote-link',{sourceKey:target.sourceKey,expected,token,offer:{
-   number:String(model.number),title:model.title,version:Number(model.version)||1,pdf:btoa(binary)
-  }});
-  if(issued!==token)throw Error('De persoonlijke klantlink kon niet worden gemaakt.');
+  await idle();
+  if(!baseline.size&&mode!=='connected'){
+   await upload({flushPending:false});
+   if(mode!=='connected')throw Error(error||'De centrale opslag is niet bereikbaar.');
+  }
+  await idle();
+  busy=true;
+  try{
+   verify();
+   const target=OrderConversion.target(id);
+   const header=target.dossier?recordKey('dossiers',target.id):null;
+   const lineKeys=target.rows.map(row=>[row.id,recordKey('requests',row.id)]);
+   const keys=[...(header?[header]:[]),...lineKeys.map(([,key])=>key)];
+   const current=snapshot();
+   for(const key of keys){
+    const record=current.get(key),old=baseline.get(key);
+    if(!record||old?.deleted)throw Error('Open de actuele offerte opnieuw.');
+    const hash=await signature(record);
+    if(old?.hash!==hash)await writeRecord({...record,hash,revision:old?.revision||0});
+   }
+   verify();
+   const expected={header:header?baseline.get(header)?.revision:undefined,
+    lines:Object.fromEntries(lineKeys.map(([line,key])=>[line,baseline.get(key)?.revision]))};
+   if((header&&!Number.isInteger(expected.header))||Object.values(expected.lines).some(revision=>!Number.isInteger(revision)))
+    throw Error('De offerte is nog niet centraal beschikbaar.');
+   let binary='';
+   for(let offset=0;offset<pdf.length;offset+=8192)binary+=String.fromCharCode(...pdf.subarray(offset,offset+8192));
+   const {token:issued}=await api('issue-quote-link',{sourceKey:target.sourceKey,expected,token,offer:{
+    number:String(model.number),title:model.title,version:Number(model.version)||1,pdf:btoa(binary)
+   }});
+   if(issued!==token)throw Error('De persoonlijke klantlink kon niet worden gemaakt.');
+  }finally{busy=false;repaint();}
  }
  let checkingQuoteReplies=false;
  async function refreshQuoteReplies(){

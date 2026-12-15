@@ -1,7 +1,13 @@
 const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{webcrypto}=require('node:crypto');
 (async()=>{
- const store={},rows=new Map(),events={};let offline=false,failLocal=false,denyWrites=false,writeAttempts=0;
- const ctx=vm.createContext({console,crypto:webcrypto,TextEncoder,structuredClone,Map,Set,URL,Date,Promise,setTimeout,Blob,localStorage:{getItem:k=>store[k]||null,setItem:(k,v)=>{if(failLocal)throw Error('quota');store[k]=v;}},window:{confirm:()=>true,addEventListener(){}},document:{querySelector:()=>null,addEventListener:(k,f)=>(events[k]??=[]).push(f)},fetch:async(path,opts)=>{if(offline)throw Error('offline');const url=new URL(path,'https://example.test');if(path.startsWith('/api/cloud/read')){const kind=url.searchParams.get('kind');return {ok:true,json:async()=>({records:[...rows.values()].filter(r=>r.kind===kind).map(r=>structuredClone(r)),more:false})};}const body=JSON.parse(opts.body);
+ const store={},rows=new Map(),events={};let offline=false,failLocal=false,denyWrites=false,writeAttempts=0,quoteAttempts=0;
+ const ctx=vm.createContext({console,crypto:webcrypto,TextEncoder,btoa,structuredClone,Map,Set,URL,Date,Promise,setTimeout,Blob,localStorage:{getItem:k=>store[k]||null,setItem:(k,v)=>{if(failLocal)throw Error('quota');store[k]=v;}},window:{confirm:()=>true,addEventListener(){}},document:{querySelector:()=>null,addEventListener:(k,f)=>(events[k]??=[]).push(f)},fetch:async(path,opts)=>{if(offline)throw Error('offline');const url=new URL(path,'https://example.test');if(path.startsWith('/api/cloud/read')){const kind=url.searchParams.get('kind');return {ok:true,json:async()=>({records:[...rows.values()].filter(r=>r.kind===kind).map(r=>structuredClone(r)),more:false})};}const body=JSON.parse(opts.body);
+ if(url.pathname==='/api/cloud/issue-quote-link'){
+  quoteAttempts++;
+  assert.equal(body.sourceKey,'request:SHARED');
+  assert.equal(body.expected.lines.SHARED,rows.get('requests|SHARED').revision);
+  return {ok:true,json:async()=>({token:body.token})};
+ }
  if(url.pathname==='/api/cloud/archive-request'){
   const archived=Object.entries(body.lines).map(([id,revision])=>{
    const record=rows.get('requests|'+id);
@@ -12,7 +18,7 @@ const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{we
   return {ok:true,json:async()=>({ok:true,records:archived})};
  }
  writeAttempts++;
- if(denyWrites)return {ok:false,json:async()=>({error:'Geen toegang.'})};
+ if(denyWrites&&(denyWrites!=='otherOnly'||body.id!=='SHARED'))return {ok:false,json:async()=>({error:'Geen toegang.'})};
  const key=body.kind+'|'+body.id,existing=rows.get(key);if(existing?existing.revision!==body.revision:body.revision!==0)return {ok:false,json:async()=>({error:'Conflict: elders gewijzigd'})};const row={...body,revision:body.revision+1};rows.set(key,structuredClone(row));return {ok:true,json:async()=>({revision:row.revision})};}});
  vm.runInContext("let db={dossiers:[{id:'D1',title:'Aanvraag',customerNumber:3932}],requests:[{id:'L1',dossierId:'D1',customerNumber:3932,subject:'Brochures',calculation:{hours:2},calculationResult:{final:123.45}}],customerRecords:{'3932:company:default':{customerNumber:3932,kind:'company',values:{name:'ATAG'}}},orders:[{id:'KEEP'}],billingFinance:{},customerVatRates:{}},clientMode=false,view='Overzicht';function render(){}",ctx);
  vm.runInContext(fs.readFileSync('web/cloud-storage.js','utf8'),ctx);const run=s=>vm.runInContext(s,ctx),C=run('CloudStorage');
@@ -57,6 +63,20 @@ const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{we
  denyWrites=true;
  await C.flush();
  assert.equal(C.status().mode,'error');
+ const writesBeforeQuote=writeAttempts;
+ run("db.requests.find(r=>r.id==='SHARED').subject='Opgeslagen offertecorrectie'");
+ ctx.OrderConversion={target:()=>({sourceKey:'request:SHARED',rows:[{id:'SHARED'}]})};
+ denyWrites='otherOnly';
+ const pdf=new TextEncoder().encode('%PDF-1.4');
+ await C.issueQuoteLink('SHARED',{number:'230019',title:'Offerte',version:1},pdf,()=>{},'a'.repeat(64));
+ assert.equal(writeAttempts,writesBeforeQuote+1,'only the selected quote may be written');
+ assert.equal(rows.get('requests|SHARED').data.subject,'Opgeslagen offertecorrectie');
+ assert.equal(quoteAttempts,1);
+ assert.equal(rows.has('requests|PENDING'),false);
+ denyWrites=true;
+ run("db.requests.find(r=>r.id==='SHARED').subject='Verboden offertecorrectie'");
+ await assert.rejects(()=>C.issueQuoteLink('SHARED',{number:'230019',title:'Offerte',version:1},pdf,()=>{},'a'.repeat(64)),/Geen toegang/);
+ assert.equal(quoteAttempts,1);
  const failedWriteAttempts=writeAttempts;
  await C.archiveRequest('SHARED',()=>({group:false,lineIds:['SHARED']}));
  assert.equal(writeAttempts,failedWriteAttempts);

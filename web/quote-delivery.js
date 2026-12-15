@@ -107,9 +107,11 @@ const QuoteDelivery=(()=>{
    <label><span class="label">CC</span><input class="field" type="email" name="cc" maxlength="254" value="${esc(d.cc)}"></label>
    <label class="wide"><span class="label">Onderwerp</span><input class="field" name="subject" value="${esc(d.subject)}" maxlength="300" required></label>
   </div>
-  <label><span class="label">Aanhef en toelichting</span><textarea class="field" name="body" rows="5">${esc(d.body)}</textarea></label>
-  <label><span class="label">Persoonlijke toelichting</span><textarea class="field" name="personal" rows="4" placeholder="Optioneel">${esc(d.personal)}</textarea></label>
-  <label><span class="label">Afsluitende tekst</span><textarea class="field" name="closing" rows="2">${esc(d.closing)}</textarea></label>
+  <label><span class="label">Aanhef en toelichting</span><textarea class="field" name="body" rows="3">${esc(d.body)}</textarea></label>
+  <div class="delivery-message-fields">
+   <label><span class="label">Persoonlijke toelichting</span><textarea class="field" name="personal" rows="2" placeholder="Optioneel">${esc(d.personal)}</textarea></label>
+   <label><span class="label">Afsluitende tekst</span><textarea class="field" name="closing" rows="2">${esc(d.closing)}</textarea></label>
+  </div>
   <div class="delivery-options">${[
    ['signature','Handtekening Arnoud de Waal'],
    ['aiNotice','Toelichting aanleveren AI-bestanden'],
@@ -119,7 +121,7 @@ const QuoteDelivery=(()=>{
  function compose(){if(!current)return;const {draft:d,model:m}=current;const canConfirm=!MailRouting.testRecipient&&canConfirmSent(target(current.id));
   const heading=`<h2>Offerte verzenden</h2>
    <p>${MailRouting.notice?'Opent een Outlook-concept. '+MailRouting.notice:'Open het gedownloade concept in Outlook en bevestig daarna de verzending.'}</p>`;
-  showModal('Offerte verzenden',`<form id="quote-delivery-form"><div class="delivery-heading"><div><span class="eyebrow">Offerte ${esc(QuoteLetter.referenceNumber(m))}</span><h3>${esc(m.title)}</h3><p>${esc(m.client)}${m.contact?' · '+esc(m.contact):''}</p></div><button type="button" class="btn" data-delivery-customer>Klantweergave bekijken</button></div><div class="delivery-layout"><section class="box delivery-editor"><h3>E-mailinfo</h3>${emailFields(d)}<h3>Bijlagen</h3><label><span class="label">Bijlagen zoeken</span><input class="field" data-delivery-search placeholder="Zoek op naam of onderwerp…"></label><div class="delivery-documents">${documents.map(doc=>`<div class="delivery-document" data-delivery-document="${doc.id}"><label class="calc-check"><input type="checkbox" data-delivery-attachment value="${doc.id}" ${d.attachments.includes(doc.id)?'checked':''}><span><strong>${esc(doc.label)}</strong><small>${esc(doc.name)}</small></span></label><a class="textlink" href="${doc.path}" target="_blank" rel="noopener">Bekijken ↗</a></div>`).join('')}</div><p class="subtext">De voorwaarden en aanleverspecificaties staan standaard aan. T&T staat standaard aan bij belettering.</p></section><div class="delivery-preview-column">
+  showModal('Offerte verzenden',`<form id="quote-delivery-form"><div class="delivery-heading"><div><span class="eyebrow">Offerte ${esc(QuoteLetter.referenceNumber(m))}</span><h3>${esc(m.title)}</h3><p>${esc(m.client)}${m.contact?' · '+esc(m.contact):''}</p></div><button type="button" class="btn" data-delivery-customer>Klantweergave bekijken</button></div><div class="delivery-layout"><section class="box delivery-editor"><h3>E-mailinfo</h3>${emailFields(d)}<div class="delivery-attachment-heading"><h3>Bijlagen</h3><input class="field" data-delivery-search aria-label="Bijlagen zoeken" placeholder="Bijlagen zoeken…"></div><div class="delivery-documents">${documents.map(doc=>`<div class="delivery-document" data-delivery-document="${doc.id}"><label class="calc-check"><input type="checkbox" data-delivery-attachment value="${doc.id}" ${d.attachments.includes(doc.id)?'checked':''}><span><strong>${esc(doc.label)}</strong><small>${esc(doc.name)}</small></span></label><a class="textlink" href="${doc.path}" target="_blank" rel="noopener">Bekijken ↗</a></div>`).join('')}</div></section><div class="delivery-preview-column">
    <section class="delivery-preview"><h3>E-mailpreview</h3><div data-delivery-mail>${emailHtml(d,m)}</div></section>
    <button type="button" class="btn primary delivery-preview-send" data-delivery-pdf>E-mail verzenden</button>
    <p data-delivery-pdf-status role="status" hidden></p>
