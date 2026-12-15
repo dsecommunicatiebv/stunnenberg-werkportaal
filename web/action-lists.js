@@ -175,11 +175,12 @@ const ActionLists=(()=>{
   return r.stage==='quote'?preview+b('Offerte mailen','quoteMail')+b('Direct order / plannen','directOrder')
    :b('Akkoord ontvangen','quoteAcceptance')+preview+b('Opvolgen op','quoteFollowUp')+b('Verloren / vervallen','quoteOutcome');
  }if(r.stage==='order')return b('Order maken','convert');
- if(r.stage==='proof')return b('Proef OK vastleggen','proofOk')+b('Orderdetails','details');
+ const confirmation=r.head?.central&&!r.head.billingWorkflow?.confirmation?.sentAt?b('Opdrachtbevestiging','confirmation'):'';
+ if(r.stage==='proof')return b('Proef OK vastleggen','proofOk')+b('Orderdetails','details')+confirmation;
  if(r.stage==='schedule')return b(poState(r).orderAllowed?'Planning openen':'PO / order forceren',poState(r).orderAllowed?'scheduleProduction':'po')+
-  (r.studioLines.length?b('Proef verstuurd','proofSent'):'')+b('Orderdetails','details');
- if(r.stage==='planned'&&r.studioLines.length)return b('Proef verstuurd','proofSent')+b('Planning bewerken','plan')+b('Orderdetails','details');
- if(r.stage==='planned')return (poState(r).missing?b('PO / vrijgave','po'):'')+b('Planning bewerken','plan')+b('Productie afmelden','complete')+b('Details tonen','details')+(!r.head?.billingWorkflow?.confirmation?.sentAt?b('Opdrachtbevestiging','confirmation'):'');if(r.planningOnly)return b('Wat ontbreekt?','invoiceIssue')+b('Orderdetails aanvullen','planningDetails');if(r.invoiceLine&&!r.wholeOrderReady){
+  (r.studioLines.length?b('Proef verstuurd','proofSent'):'')+b('Orderdetails','details')+confirmation;
+ if(r.stage==='planned'&&r.studioLines.length)return b('Proef verstuurd','proofSent')+b('Planning bewerken','plan')+b('Orderdetails','details')+confirmation;
+ if(r.stage==='planned')return (poState(r).missing?b('PO / vrijgave','po'):'')+b('Planning bewerken','plan')+b('Productie afmelden','complete')+b('Details tonen','details')+confirmation;if(r.planningOnly)return b('Wat ontbreekt?','invoiceIssue')+b('Orderdetails aanvullen','planningDetails');if(r.invoiceLine&&!r.wholeOrderReady){
  const missing=poState(r).missing;
  if(missing&&r.tasks.some(isMontageWork))return b('Orderdetails aanvullen','planningDetails');
  return (missing?b('PO / vrijgave','po'):'')+b('Orderdetails','details');
