@@ -34,11 +34,17 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
   if(!legacy){
    const canWrite=['dossiers','requests','orderPlanningSettings'].includes(payload.kind)||
     payload.kind==='plan'&&!String(payload.data?.sourceLineId||'').startsWith('access:102:');
-   if(action!=='write'||!canWrite||payload.deleted!==false||!await signedInOwner(request,siteUser)){
+   if(!(['complete-production','production-mail-ready'].includes(action)||action==='write'&&canWrite&&payload.deleted===false)||!await signedInOwner(request,siteUser)){
     return out({error:'Geen toegang.'},403);
    }
   }
   try{
+ if(action==='production-mail-ready'){
+  const number=String(payload.number||'');
+  if(!/^[1-9]\d{0,14}$/.test(number))return out({error:'Ongeldig ordernummer.'},400);
+  const header=await orderHead(number);
+  return out({ready:header?.productionDone===true});
+ }
  if(action==='approve-print-price'){
  const d=payload.decision;
  if(!d||typeof d.sourceId!=='string'||d.sourceId.length>200||!Number.isSafeInteger(d.customerNumber)||d.customerNumber<0||!Number.isFinite(d.net)||d.net<=10000||![d.markup,d.discount].every(v=>Number.isFinite(v)&&v>=0&&v<=100))return out({error:'Controleer de netto inkoop, opslag en korting.'},422);
@@ -82,6 +88,45 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
  }
  const {kind}=payload,table=Object.hasOwn(TABLES,kind)?TABLES[kind]:null;if(!table)return out({error:'Onbekend recordtype.'},400);
  if(action==='read'){const offset=Number(payload.offset||0);if(!Number.isSafeInteger(offset)||offset<0||offset>100000)return out({error:'Ongeldige pagina.'},400);const records=await db(table,{query:'?select=id,data,revision,deleted&order=id&limit=50&offset='+offset});return out({records,more:records.length===50});}
+ if(action==='complete-production'){
+  const {id,revision,completedAt,status}=payload;
+  if(!['orders','orderHeaders'].includes(kind)||typeof id!=='string'||!id||id.length>200||
+   !Number.isSafeInteger(revision)||revision<1||typeof completedAt!=='string'||!Number.isFinite(Date.parse(completedAt))){
+   return out({error:'Controleer de order en de afmelding.'},400);
+  }
+  const query='?id=eq.'+encodeURIComponent(id)+'&deleted=eq.false';
+  const [record]=await db(table,{query:query+'&select=data,revision'});
+  if(!record)return out({error:'De centrale orderregel of orderkop ontbreekt.'},409);
+  const old=record.data;
+  if(old.productionDone===true&&(kind==='orders'||old.status===status))return out({ok:true,id,kind,revision:record.revision,data:old});
+  if(record.revision!==revision)return out({error:'De order is intussen gewijzigd. Haal de centrale gegevens opnieuw op.',conflict:true},409);
+  if(['invoiced','gefactureerd','billed','cancelled','canceled','geannuleerd','vervallen','verloren'].includes(String(old.status||'').toLowerCase())){
+   return out({error:'De order is al afgesloten.'},409);
+  }
+  const data={...old,productionDone:true,productionCompletedAt:new Date(completedAt).toISOString()};
+  if(kind==='orders'){
+   const plans=await db(TABLES.plan,{query:'?order_line_id=eq.'+encodeURIComponent(id)+'&deleted=eq.false&select=data'});
+   if(plans.some(({data:plan})=>!plan.done&&plan.workCode!=='delivery'&&!/aflever|verzend/i.test(plan.action||'')&&
+    !['cancelled','canceled','geannuleerd','vervallen','verloren'].includes(String(plan.status||'').toLowerCase()))){
+    return out({error:'Er staan nog productieactiviteiten open voor deze orderregel.',conflict:true},409);
+   }
+   data.status=old.repair&&!old.repair.billable?'zeroInvoice':'productionDone';
+   data.history=[...(old.history||[]),'Productie afgemeld · '+data.productionCompletedAt];
+  }else{
+   const lines=await db(TABLES.orders,{query:'?header_id=eq.'+encodeURIComponent(id)+'&deleted=eq.false&select=data'});
+   if(!lines.length||!lines.every(line=>line.data.productionDone||['invoiced','gefactureerd','billed','cancelled','canceled','geannuleerd','vervallen','verloren','zeroinvoice'].includes(String(line.data.status||'').toLowerCase())||present(line.data.invoiceNumber||line.data.factuurnummer))){
+    return out({error:'Er staan nog orderregels open. Sla die eerst afgemeld op.',conflict:true},409);
+   }
+   if(old.status==='partialInvoice'&&status==='invoiced'&&lines.some(line=>line.data.repair)&&
+    lines.filter(line=>line.data.repair).every(line=>['zeroinvoice','invoiced','gefactureerd','billed'].includes(String(line.data.status||'').toLowerCase()))){
+    data.status='invoiced';
+   }else if(status==='productionDone')data.status='productionDone';
+  }
+  const [saved]=await db(table,{method:'PATCH',query:query+'&revision=eq.'+revision,
+   data:{data,revision:revision+1,updated_at:new Date().toISOString(),updated_by:siteUser}});
+  if(!saved)return out({error:'De order is intussen gewijzigd. Haal de centrale gegevens opnieuw op.',conflict:true},409);
+  return out({ok:true,id,kind,revision:saved.revision,data:saved.data});
+ }
  if(action!=='write')return out({error:'Onbekende bewerking.'},400);
  const id=String(payload.id||''),expected=Number(payload.revision),deleted=payload.deleted===true,data=payload.data;
  if(!id||id.length>200||!Number.isSafeInteger(expected)||expected<0||!data||typeof data!=='object'||Array.isArray(data)||JSON.stringify(data).length>240000||['requests','orders','dossiers'].some(k=>Object.prototype.hasOwnProperty.call(data,k)))return out({error:'Ongeldig of te groot record.'},400);

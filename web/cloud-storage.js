@@ -235,6 +235,55 @@ const CloudStorage=(()=>{
    return true;
   }finally{busy=false;repaint();}
  }
+ function productionPending(number){
+  const matches=row=>String(row.orderNumber)===String(number);
+  return (db.plan||[]).some(row=>{
+   if(!matches(row)||!row.done)return false;
+   const saved=baseline.get(recordKey('plan',String(row.id)))?.data;
+   return saved&&saved.done!==true;
+  })||['orders','orderHeaders'].some(kind=>(db[kind]||[]).some(row=>{
+    if(!matches(row)||!row.productionDone)return false;
+    const saved=baseline.get(recordKey(kind,String(row.id)))?.data;
+    return saved&&(!saved.productionDone||saved.status!==row.status);
+   }));
+ }
+ async function syncOrderProduction({planIds,lineIds,headerId}){
+  await syncOrderPlanning({planIds});
+  await idle();
+  busy=true;
+  try{
+   const records=snapshot(),previous=storedMeta()?.entries||{};
+   const keys=[...new Set(lineIds.map(id=>recordKey('orders',String(id))))];
+   if(headerId)keys.push(recordKey('orderHeaders',String(headerId)));
+   for(const key of keys){
+    const record=records.get(key),old=baseline.get(key)||previous[key];
+    if(!record||!old?.revision||!record.data.productionDone){
+     throw Error('De afgemelde orderregel of orderkop is niet centraal beschikbaar.');
+    }
+    const {id,kind,data}=record;
+    if(old.data?.productionDone&&old.data.status===data.status)continue;
+    const saved=await api('complete-production',{id,kind,revision:old.revision,
+     completedAt:data.productionCompletedAt,status:data.status});
+    const canonical={...record,data:saved.data,revision:saved.revision};
+    canonical.hash=await signature(canonical);
+    const local=(db[kind]||[]).find(item=>String(item.id)===id);
+    if(local){
+     const {productionDone,productionCompletedAt,status}=saved.data;
+     Object.assign(local,{productionDone,productionCompletedAt,status});
+     if(kind==='orders'){
+      local.history??=[];
+      const marker='Productie afgemeld · '+productionCompletedAt;
+      if(!local.history.includes(marker))local.history.push(marker);
+     }
+    }
+    baseline.set(key,canonical);
+    lastSave=new Date().toISOString();
+    cache();
+    persistMeta({onlyKey:key});
+   }
+   return true;
+  }finally{busy=false;repaint();}
+ }
  async function updateExistingOrder(kind,id,changes,expected){
   if(clientMode)throw Error('Alleen medewerkers kunnen een order wijzigen.');
   const allowed=kind==='orders'?['subject','description','productSpecification','status','invoiceAdjustments','vehicleData','kenteken']:kind==='orderHeaders'?['expectedDeliveryDate','workflowHistory']:[];
@@ -512,5 +561,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,saveOrderProjects,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveOrderProjects,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,syncOrderProduction,productionPending,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();

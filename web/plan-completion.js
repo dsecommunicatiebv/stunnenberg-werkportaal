@@ -96,6 +96,77 @@ const PlanCompletion=(()=>{
  }
 
  function taskById(id){return (db.plan||[]).find(p=>String(p.id)===String(id)&&p.dept==='Montage');}
+ function promptOrder(number){
+  if(clientMode)return false;
+  const header=(db.orderHeaders||[]).find(order=>String(order.orderNumber)===String(number));
+  if(!header?.productionDone)return false;
+  const task=(db.plan||[]).find(item=>orderNumber(item)===String(number));
+  const orderContact=typeof OrderAddresses==='undefined'?{}:OrderAddresses.contact(header);
+  const details=info(task||header);
+  details.contact=orderContact.name||details.contact;
+  details.recipient=details.recipient||orderContact.email||'';
+  details.subject='';
+  const line=(db.orders||[]).find(item=>String(item.id)===String(task?.sourceLineId||task?.order));
+  const landline=orderContact.phone||line?.contactPhone||task?.contactPhone||'';
+  const mobile=orderContact.mobile||line?.contactMobile||task?.contactMobile||'';
+  const numberHtml=value=>phone(text(value))?`<a href="tel:${esc(dialNumber(text(value)))}">${esc(value)}</a>`:'Onbekend';
+  const release=typeof ActionLists==='undefined'?'':ActionLists.releaseButton(number);
+  const message=CompletionMail.draft(details,false);
+  showModal('Productie afgemeld',`<section class="plan-completion" data-production-followup>
+   <p>Hoe wil je de klant informeren?</p>
+   <div class="actions">
+    <button class="btn" type="button" data-production-call aria-controls="production-call-details" aria-expanded="false">Klant bellen</button>
+    <button class="btn primary" type="button" data-production-mail>Afmeldmail sturen</button>
+    <button class="btn" type="button" data-action="close">Nu niets doen</button>
+    ${release}
+   </div>
+   <div id="production-call-details" hidden><dl>${callContact(details)}
+    <dt>Vast nummer</dt><dd>${numberHtml(landline)}</dd><dt>Mobiel</dt><dd>${numberHtml(mobile)}</dd>
+   </dl></div>
+   <p role="status" data-production-mail-status hidden></p>
+  </section>`,esc('Order '+number+' · '+details.client));
+  const panel=document.querySelector('[data-production-followup]');
+  const call=panel.querySelector('[data-production-call]');
+  const contacts=panel.querySelector('#production-call-details');
+  call.addEventListener('click',()=>{
+   contacts.hidden=!contacts.hidden;
+   call.setAttribute('aria-expanded',String(!contacts.hidden));
+  });
+  const button=panel.querySelector('[data-production-mail]');
+  const status=panel.querySelector('[data-production-mail-status]');
+  button.addEventListener('click',async ()=>{
+   let sent=false;
+   button.disabled=true;
+   status.hidden=false;
+   status.textContent='Verzendmogelijkheid controleren…';
+   try{
+    const options={credentials:'same-origin',cache:'no-store'};
+    const available=await fetch('/api/production-completion-mail',options);
+    const capability=await available.json();
+    if(!available.ok)throw Error(capability.error||'Verzenden is tijdelijk niet beschikbaar.');
+    if(!panel.isConnected)return;
+    if(!capability.available){
+     status.textContent='Rechtstreeks verzenden is nog niet aangesloten. ';
+     const link=document.createElement('a');
+     link.href=CompletionMail.outlookUrl(message);
+     link.target='_blank';
+     link.rel='noopener noreferrer';
+     link.textContent='Open het afmeldmailconcept voor '+MailRouting.testRecipient+' in Outlook';
+     status.append(link);
+     return;
+    }
+    const response=await fetch('/api/production-completion-mail',{...options,method:'POST',
+     headers:{'Content-Type':'application/json'},body:JSON.stringify({number:String(number),body:message.body})});
+    const result=await response.json();
+    if(!response.ok||!result.accepted)throw Error(result.error||'Verzending niet bevestigd.');
+    status.textContent='Afmeldmail aangeboden bij Microsoft 365 voor '+result.recipient+'.';
+    sent=true;
+   }catch(error){status.textContent=error.message;}
+   finally{button.disabled=sent;}
+  });
+  return true;
+ }
+
  function open(id,previous){
   if(clientMode||busy)return;
   pendingMail=null;
@@ -403,7 +474,7 @@ const PlanCompletion=(()=>{
    return submitMail(event.target,event.submitter?.value);
   }
  });
- return {open,openInvoiceNotice(id){
+ return {open,promptOrder,openInvoiceNotice(id){
   const task=taskById(id);
   if(!clientMode&&task)invoiceNotice(task,info(task));
  }};

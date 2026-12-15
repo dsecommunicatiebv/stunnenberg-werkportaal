@@ -16,13 +16,14 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const createOrder = request.method === 'POST' && url.pathname === '/api/cloud/create-order';
     const testQuote = request.method === 'POST' && url.pathname === '/api/cloud/quote-workflow-test';
     const quoteUpdates = request.method === 'GET' && url.pathname === '/api/cloud/quote-link-updates';
+    const productionCompletion = request.method === 'POST' && url.pathname === '/api/cloud/complete-production';
     const write = request.method === 'POST' && url.pathname === '/api/cloud/write' &&
       request.headers.get('content-type')?.startsWith('application/json') ? await request.clone().json().catch(() => null) : null;
     const ownerWrite = write?.deleted === false && (
       ['requests', 'dossiers', 'orderPlanningSettings'].includes(write.kind) ||
       write.kind === 'plan' && !String(write.data?.sourceLineId || '').startsWith('access:102:')
     );
-    if (!read && !archive && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
+    if (!read && !archive && !productionCompletion && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -33,8 +34,8 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
     }
 
-    const payload = archive || issueLink || confirmation || testQuote || acceptQuote || createOrder || projectPaths ? await request.json().catch(() => null) : null;
-    if ((archive || confirmation || testQuote || acceptQuote || createOrder || projectPaths) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
+    const payload = productionCompletion || archive || issueLink || confirmation || testQuote || acceptQuote || createOrder || projectPaths ? await request.json().catch(() => null) : null;
+    if ((productionCompletion || archive || confirmation || testQuote || acceptQuote || createOrder || projectPaths) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
       return Response.json({error: 'Ongeldige aanvraag.'}, {status: 400});
     }
     if (issueLink && (typeof payload?.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token))) {
@@ -65,10 +66,12 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       args = {};
     }
     try {
-      const endpoint = ownerWrite ? config.workerEnv?.WORKSPACE_FUNCTION_URL : new URL('/rest/v1/rpc/' + name, config.supabase);
+      const endpoint = ownerWrite || productionCompletion ? config.workerEnv?.WORKSPACE_FUNCTION_URL : new URL('/rest/v1/rpc/' + name, config.supabase);
       if (!endpoint) return unavailable();
-      const body = ownerWrite ? {action: 'write', siteUser: session.user.id,
-        payload: {...write, actorEmail: session.user.email.toLowerCase()}} : args;
+      const body = ownerWrite || productionCompletion ? {
+        action: productionCompletion ? 'complete-production' : 'write', siteUser: session.user.id,
+        payload: {...(productionCompletion ? payload : write), actorEmail: session.user.email.toLowerCase()}
+      } : args;
       const response = await fetcher(endpoint, {
         method: 'POST',
         headers: {apikey: config.publicKey, Authorization: 'Bearer ' + session.accessToken, 'Content-Type': 'application/json'},
@@ -77,7 +80,7 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       });
       const data = await response.json();
       if (response.status === 401 || response.status === 403 || data?.code === '42501') return forbidden();
-      if (ownerWrite) {
+      if (ownerWrite || productionCompletion) {
         if (!response.ok) return Response.json(data?.error ? data : {error: 'De wijziging kon niet centraal worden opgeslagen.'}, {status: response.status});
         return data?.ok === true && Number.isInteger(data.revision) ? Response.json(data) : unavailable();
       }
