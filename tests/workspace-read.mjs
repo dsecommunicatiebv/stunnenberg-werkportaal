@@ -180,3 +180,25 @@ test('test quotes advance centrally with the signed-in owner and return revision
   stale=true;
   assert.equal((await reader(request(),owner)).status,409);
 });
+
+test('quote acceptance and order conversion use the signed-in owner instead of the legacy gateway', async () => {
+  const cases=[
+    ['quote-acceptance','portal_record_owner_quote_acceptance',{acceptance:{name:'Interne proef'}},'p_acceptance',
+      {records:[{kind:'requests',id:'R1',revision:4,data:{status:'approved'}}]}],
+    ['create-order','portal_create_owner_order',{values:{due:'2026-12-17',numberFloor:600000}},'p_values',
+      {ok:true,header:{orderNumber:'600001'},records:[]}]
+  ];
+  for(const [path,rpc,changes,param,response] of cases){
+    const reader=createWorkspaceAccess(config,async (url,init)=>{
+      assert.equal(url.pathname,'/rest/v1/rpc/'+rpc);
+      assert.equal(init.headers.Authorization,'Bearer authenticated-token');
+      assert.deepEqual(JSON.parse(init.body),{p_source:'request:R1',p_expected:{lines:{R1:3}},[param]:Object.values(changes)[0]});
+      return Response.json(response);
+    });
+    const request=new Request('https://app.stunnenberg.nl/api/cloud/'+path,{
+      method:'POST',headers:{origin:'https://app.stunnenberg.nl','Content-Type':'application/json'},
+      body:JSON.stringify({sourceKey:'request:R1',expected:{lines:{R1:3}},...changes})
+    });
+    assert.deepEqual(await (await reader(request,owner)).json(),response);
+  }
+});

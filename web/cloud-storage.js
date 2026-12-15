@@ -292,15 +292,17 @@ const CloudStorage=(()=>{
    if(issued!==token)throw Error('De persoonlijke klantlink kon niet worden gemaakt.');
   });
  }
- async function advanceQuoteTest(id,verify,acceptance){
-  if(clientMode)throw Error('Alleen medewerkers kunnen de offerte testen.');
+ async function saveQuoteWorkflow(id,verify,endpoint,acceptance){
+  if(clientMode)throw Error('Alleen medewerkers kunnen de offertestatus wijzigen.');
   return withQuoteRecords(id,verify,async(sourceKey,expected)=>{
-   const {records}=await api('quote-workflow-test',{sourceKey,expected,acceptance});
-   if(!Array.isArray(records))throw Error('De teststatus kon niet worden bevestigd.');
+   const {records}=await api(endpoint,{sourceKey,expected,acceptance});
+   if(!Array.isArray(records))throw Error('De offertestatus kon niet worden bevestigd.');
    if(records.length)await acceptCentralRecords(records);
    return records.length>0;
   });
  }
+ const advanceQuoteTest=(id,verify)=>saveQuoteWorkflow(id,verify,'quote-workflow-test');
+ const acceptQuote=(id,verify,acceptance)=>saveQuoteWorkflow(id,verify,'quote-acceptance',acceptance);
  let checkingQuoteReplies=false;
  async function refreshQuoteReplies(){
   const visible=()=>!clientMode&&view==='Overzicht'&&!document.hidden&&!document.querySelector('#overlay .drawer');
@@ -421,7 +423,30 @@ const CloudStorage=(()=>{
    return result.numbers;
   }finally{busy=false;repaint();}
  }
- async function convertOrder(id,values={},expected){if(clientMode)throw Error('Alleen medewerkers kunnen een order maken.');await sync();const t=OrderConversion.target(id);if(typeof OrderPO!=='undefined'&&!OrderConversion.existing(t))OrderPO.assertCreate(t.record,values);const prior=OrderConversion.existing(t);if(prior?.central)return prior;if(expected&&expected!==JSON.stringify({record:t.record,rows:t.rows}))throw Error('De aanvraag is intussen gewijzigd. Open de ordercontrole opnieuw.');if(prior)throw Error('Deze bestaande order staat nog lokaal. Bewaar eerst een veiligheidskopie; deze order moet afzonderlijk worden overgenomen.');const versions={header:t.dossier?baseline.get(recordKey('dossiers',t.id))?.revision:undefined,lines:Object.fromEntries(t.rows.map(r=>[r.id,baseline.get(recordKey('requests',r.id))?.revision]))};if(Object.values(versions.lines).some(v=>!Number.isInteger(v)))throw Error('Sla de calculatieregels eerst centraal op.');const raw=String(values.due||'').trim(),due=raw?DateFields.iso(raw):'';if(raw&&!due)throw Error('Vul een geldige leverdatum in.');const floor=Math.max(600000,...(db.orderHeaders||[]).map(h=>/^6\d{5}$/.test(h.orderNumber)?Number(h.orderNumber):600000),...(db.orders||[]).map(o=>/^6\d{5}$/.test(o.orderNumber)?Number(o.orderNumber):600000));backup();busy=true;repaint();try{const result=await api('create-order',{sourceKey:t.sourceKey,expected:versions,values:{...values,due,numberFloor:floor}});if(!result.ok||!result.header||!Array.isArray(result.records))throw Error('De centrale orderreactie is onvolledig. Haal de centrale gegevens opnieuw op.');const merged=snapshot();for(const r of result.records)merged.set(recordKey(r.kind,r.id),{...r,hash:await signature(r)});try{apply(merged);}catch{throw Error('De order staat centraal, maar de lokale kopie kon niet worden bijgewerkt. Maak ruimte vrij en haal de centrale gegevens opnieuw op.');}for(const r of result.records)baseline.set(recordKey(r.kind,r.id),{...r,hash:await signature(r)});lastSave=new Date().toISOString();persistMeta();return result.header;}catch(e){mode='error';error=e.message;throw e;}finally{busy=false;repaint();}}
+ async function convertOrder(id,values={},expected){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een order maken.');
+  const verify=()=>{
+   const t=OrderConversion.target(id);
+   if(expected&&expected!==JSON.stringify({record:t.record,rows:t.rows}))
+    throw Error('De aanvraag is intussen gewijzigd. Open de ordercontrole opnieuw.');
+  };
+  return withQuoteRecords(id,verify,async(sourceKey,versions)=>{
+   const t=OrderConversion.target(id),prior=OrderConversion.existing(t);
+   if(prior?.central)return prior;
+   if(prior)throw Error('Deze bestaande order staat nog lokaal. Bewaar eerst een veiligheidskopie; deze order moet afzonderlijk worden overgenomen.');
+   if(typeof OrderPO!=='undefined')OrderPO.assertCreate(t.record,values);
+   const raw=String(values.due||'').trim(),due=raw?DateFields.iso(raw):'';
+   if(raw&&!due)throw Error('Vul een geldige leverdatum in.');
+   const floor=Math.max(600000,...(db.orderHeaders||[]).map(h=>/^6\d{5}$/.test(h.orderNumber)?Number(h.orderNumber):600000),
+    ...(db.orders||[]).map(o=>/^6\d{5}$/.test(o.orderNumber)?Number(o.orderNumber):600000));
+   backup();
+   const result=await api('create-order',{sourceKey,expected:versions,values:{...values,due,numberFloor:floor}});
+   if(!result.ok||!result.header||!Array.isArray(result.records))throw Error('De centrale orderreactie is onvolledig. Haal de centrale gegevens opnieuw op.');
+   try{await acceptCentralRecords(result.records);}
+   catch{throw Error('De order staat centraal, maar de lokale kopie kon niet worden bijgewerkt. Maak ruimte vrij en haal de centrale gegevens opnieuw op.');}
+   return result.header;
+  });
+ }
  function nextPlanId(){const values=new Uint32Array(2);crypto.getRandomValues(values);return 1000000000000+(values[0]%1000000)*4294967296+values[1];}
  function downloadBackup(){const accessBaseline=localStorage.getItem('st-before-access-baseline-v1');const data=JSON.stringify({...(accessBaseline?{voorAccessStart:JSON.parse(accessBaseline)}:{}),eersteKopie:JSON.parse(localStorage.getItem(backupKey)||JSON.stringify(db)),laatsteKopie:JSON.parse(localStorage.getItem(backupKey+'-latest')||localStorage.getItem(backupKey)||JSON.stringify(db))}),url=URL.createObjectURL(new Blob([data],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='Stunnenberg-lokale-veiligheidskopie.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-cloud-upload],[data-cloud-download],[data-cloud-backup]');if(!b||clientMode)return;if(b.hasAttribute('data-cloud-upload'))upload();if(b.hasAttribute('data-cloud-download'))download();if(b.hasAttribute('data-cloud-backup'))downloadBackup();});
@@ -438,5 +463,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();

@@ -709,24 +709,24 @@ const ActionLists=(()=>{
  }
  async function saveQuoteAcceptance(form,name,note){
   const row=find(form.dataset.key);
-  if(!isTestQuoteWaiting(row))return persist(d=>applyQuoteAcceptance(d,form.dataset.key,name,note),'order',form);
   if(busy)return;
   busy=true;
   const button=form.querySelector('[type="submit"]'),box=form.querySelector('[data-al-error]');
   button.disabled=true;
   box.hidden=true;
   try{
-   const expected=JSON.stringify(row.lines);
+   if(row?.stage!=='waiting')throw Error('De offerte wacht niet meer op fiat. Open Actielijsten opnieuw.');
+   const test=isTestQuoteWaiting(row),expected=JSON.stringify({head:row.head,lines:row.lines});
    const verify=()=>{
     const active=find(form.dataset.key);
-    if(!form.isConnected||!isTestQuoteWaiting(active)||JSON.stringify(active.lines)!==expected)
-     throw Error('Open de actuele testofferte opnieuw.');
+    if(!form.isConnected||active?.stage!=='waiting'||JSON.stringify({head:active.head,lines:active.lines})!==expected)
+     throw Error('Open de actuele offerte opnieuw.');
    };
-   await CloudStorage.advanceQuoteTest(row.id,verify,{name:String(name||'').trim(),note:String(note||'').trim()});
+   await CloudStorage.acceptQuote(row.id,verify,{name:String(name||'').trim(),note:String(note||'').trim()});
    if(form.isConnected){
     closeModal();
     openStage('order');
-    toast('Testakkoord opgeslagen. De offerte staat bij Orders maken.');
+    toast((test?'Testakkoord':'Akkoord')+' centraal opgeslagen. De offerte staat bij Orders maken.');
    }
   }catch(reason){
    box.textContent=reason.message;
@@ -841,7 +841,7 @@ const ActionLists=(()=>{
   const managed=CloudStorage.snapshot(draft);
   if(!affected.every(id=>managed.has('plan|'+id)))throw Error('Neem de planning van deze order eerst centraal over.');
  }
- localStorage.setItem('dse-prototype-v1',JSON.stringify(typeof QuickCalculations==='undefined'?draft:QuickCalculations.persistentSnapshot(draft)));db=draft;local=true;if(typeof CloudStorage==='undefined')throw Error('Centrale opslag is niet aangesloten.');await CloudStorage.sync();if(typeof CloudStorage.snapshot==='function'&&['al-quote-outcome','al-quote-acceptance'].includes(f?.id)&&
+ localStorage.setItem('dse-prototype-v1',JSON.stringify(typeof QuickCalculations==='undefined'?draft:QuickCalculations.persistentSnapshot(draft)));db=draft;local=true;if(typeof CloudStorage==='undefined')throw Error('Centrale opslag is niet aangesloten.');await CloudStorage.sync();if(typeof CloudStorage.snapshot==='function'&&f?.id==='al-quote-outcome'&&
  !affected.every(id=>CloudStorage.snapshot().has('requests|'+id)))throw Error('De offerte is nog niet centraal opgeslagen.');
  if(typeof CloudStorage.snapshot==='function'&&f?.id==='al-quote-follow-up'&&!CloudStorage.snapshot().has(affected))throw Error('De opvolgdatum is nog niet centraal opgeslagen.');
  if(typeof CloudStorage.snapshot==='function'&&f?.id==='al-proof-form'&&

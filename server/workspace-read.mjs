@@ -11,12 +11,14 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const confirmation = request.method === 'POST' && url.pathname === '/api/cloud/order-confirmation';
     const archive = request.method === 'POST' && url.pathname === '/api/cloud/archive-request';
     const issueLink = request.method === 'POST' && url.pathname === '/api/cloud/issue-quote-link';
+    const acceptQuote = request.method === 'POST' && url.pathname === '/api/cloud/quote-acceptance';
+    const createOrder = request.method === 'POST' && url.pathname === '/api/cloud/create-order';
     const testQuote = request.method === 'POST' && url.pathname === '/api/cloud/quote-workflow-test';
     const quoteUpdates = request.method === 'GET' && url.pathname === '/api/cloud/quote-link-updates';
     const write = request.method === 'POST' && url.pathname === '/api/cloud/write' &&
       request.headers.get('content-type')?.startsWith('application/json') ? await request.clone().json().catch(() => null) : null;
     const saveDraft = write?.deleted === false && ['requests', 'dossiers'].includes(write.kind);
-    if (!read && !archive && !saveDraft && !issueLink && !quoteUpdates && !confirmation && !testQuote) return null;
+    if (!read && !archive && !saveDraft && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -27,8 +29,8 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
     }
 
-    const payload = archive || issueLink || confirmation || testQuote ? await request.json().catch(() => null) : null;
-    if ((archive || confirmation || testQuote) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
+    const payload = archive || issueLink || confirmation || testQuote || acceptQuote || createOrder ? await request.json().catch(() => null) : null;
+    if ((archive || confirmation || testQuote || acceptQuote || createOrder) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
       return Response.json({error: 'Ongeldige aanvraag.'}, {status: 400});
     }
     if (issueLink && (typeof payload?.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token))) {
@@ -42,9 +44,12 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       name = 'portal_issue_owner_quote_link';
       const {token,sourceKey,expected,offer} = payload;
       args = {p_payload: {sourceKey,expected,offer}, p_hash: createHash('sha256').update(token).digest('hex')};
-    } else if (testQuote) {
-      name = 'portal_owner_quote_workflow_test';
+    } else if (testQuote || acceptQuote) {
+      name = acceptQuote ? 'portal_record_owner_quote_acceptance' : 'portal_owner_quote_workflow_test';
       args = {p_source: payload.sourceKey, p_expected: payload.expected, p_acceptance: payload.acceptance ?? null};
+    } else if (createOrder) {
+      name = 'portal_create_owner_order';
+      args = {p_source:payload.sourceKey,p_expected:payload.expected,p_values:payload.values};
     } else if (confirmation) {
       name = 'portal_save_order_confirmation';
       args = {p_id: payload.id, p_revision: payload.revision, p_confirmation: payload.confirmation};
@@ -74,10 +79,15 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
         if (response.ok && data === false) return Response.json({error: 'De offerte is centraal gewijzigd. Open de actuele offerte opnieuw.'}, {status: 409});
         return response.ok && data === true ? Response.json({token: payload.token}) : unavailable();
       }
-      if (testQuote) {
+      if (testQuote || acceptQuote) {
         if (data?.code === '22023') return Response.json({error: data.message}, {status: 422});
         if (response.ok && data === null) return Response.json({error:'De offerte is centraal gewijzigd. Open de actuele offerte opnieuw.'},{status:409});
         return response.ok && Array.isArray(data?.records) ? Response.json(data) : unavailable();
+      }
+      if (createOrder) {
+        if (['22023','22P02'].includes(data?.code)) return Response.json({error: data.code==='22023'?data.message:'Controleer de ordergegevens.'},{status:422});
+        if (['40001','23505'].includes(data?.code)) return Response.json({error:data.message},{status:409});
+        return response.ok && data?.ok === true && data.header && Array.isArray(data.records) ? Response.json(data) : unavailable();
       }
       if (quoteUpdates) return response.ok && Array.isArray(data?.records) ? Response.json({records: data.records}) : unavailable();
       if ((archive || confirmation) && data?.code === '40001') return Response.json({error: data.message, conflict: true}, {status: 409});
