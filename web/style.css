@@ -912,3 +912,5 @@ th.row-number,td.row-number{width:42px;min-width:36px;text-align:right;font-vari
 .order-product-specification {display: grid; justify-items: start; gap: 5px; margin: 8px 0}
 .order-product-specification label {width: 100%}
 .order-product-specification .field {width: 100%; font-size: .88rem; line-height: 1.35; resize: vertical}
+
+.delivery-mail-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 16px;margin-bottom:6px}
