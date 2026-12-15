@@ -167,13 +167,16 @@ const ActionLists=(()=>{
  const label=s=>stages.find(([k])=>k===s)?.[2]||'afgerond';
  function find(key){return derive(db).find(r=>r.key===key)||(key?.startsWith('order:')?derive(db,{groupReady:true}).find(r=>r.key===key):undefined);}
  function poState(r){return typeof OrderPO==='undefined'?{missing:false,orderAllowed:true,deliveryAllowed:true,released:false}:OrderPO.state(r.head||r.lines[0],r.lines);}
- function mailState(r){const po=poState(r);if(r.kind==='request'&&r.head.deliveryHandoff&&!r.head.deliveryHandoff.confirmedAt&&(!r.head.emailSentAt||r.head.deliveryHandoff.revision))return po.missing?'PO ontbreekt · Outlook-concept klaargezet':'Outlook-concept klaargezet';if(po.missing&&r.kind==='request')return 'PO ontbreekt';if(po.missing)return 'PO ontbreekt'+(po.orderAllowed?' · order geforceerd door Arnoud':' · order nog niet vrijgegeven')+(po.released?' · aflevering vrijgegeven, factureren geblokkeerd':' · opnieuw vrijgeven bij afleveren/ophalen');if(r.planningOnly)return r.total===null?'Orderregel gereed · ordergegevens aanvullen':'Orderregel gereed · centrale orderkop ontbreekt';if(r.invoiceLine&&!r.wholeOrderReady)return 'Orderregel gereed';if(r.kind==='request')return r.head.emailSentAt?'Offertemail bevestigd':r.head.deliveryPreview?'Verzendvoorbeeld · geen verzendbevestiging':r.stage==='waiting'?'Verzendstatus controleren':'';const m=r.head?.billingWorkflow;return ['invoice','fiat'].includes(r.stage)?[r.invoice.number?'Factuur '+r.invoice.number:'Factuur nog opmaken',r.invoice.sentAt?'Klantmail bevestigd':'Klantmail nog bevestigen',r.invoice.yukiBookedAt?'Yuki geboekt'+(r.invoice.yukiReference?' · '+r.invoice.yukiReference:''):'Yuki nog boeken'].join(' · '):m?.confirmation?.sentAt?'Opdrachtbevestiging verzonden':'Opdrachtbevestiging nog verzorgen';}
+ function isTestQuoteWaiting(row){
+  return row?.stage==='waiting'&&row.lines.every(line=>line.quoteTestWaitingAt&&!line.emailSentAt);
+ }
+ function mailState(r){const po=poState(r);if(isTestQuoteWaiting(r))return 'Testofferte · wacht op fiat';if(r.kind==='request'&&r.head.deliveryHandoff&&!r.head.deliveryHandoff.confirmedAt&&(!r.head.emailSentAt||r.head.deliveryHandoff.revision))return po.missing?'PO ontbreekt · Outlook-concept klaargezet':'Outlook-concept klaargezet';if(po.missing&&r.kind==='request')return 'PO ontbreekt';if(po.missing)return 'PO ontbreekt'+(po.orderAllowed?' · order geforceerd door Arnoud':' · order nog niet vrijgegeven')+(po.released?' · aflevering vrijgegeven, factureren geblokkeerd':' · opnieuw vrijgeven bij afleveren/ophalen');if(r.planningOnly)return r.total===null?'Orderregel gereed · ordergegevens aanvullen':'Orderregel gereed · centrale orderkop ontbreekt';if(r.invoiceLine&&!r.wholeOrderReady)return 'Orderregel gereed';if(r.kind==='request')return r.head.emailSentAt?'Offertemail bevestigd':r.head.deliveryPreview?'Verzendvoorbeeld · geen verzendbevestiging':r.stage==='waiting'?'Verzendstatus controleren':'';const m=r.head?.billingWorkflow;return ['invoice','fiat'].includes(r.stage)?[r.invoice.number?'Factuur '+r.invoice.number:'Factuur nog opmaken',r.invoice.sentAt?'Klantmail bevestigd':'Klantmail nog bevestigen',r.invoice.yukiBookedAt?'Yuki geboekt'+(r.invoice.yukiReference?' · '+r.invoice.yukiReference:''):'Yuki nog boeken'].join(' · '):m?.confirmation?.sentAt?'Opdrachtbevestiging verzonden':'Opdrachtbevestiging nog verzorgen';}
  function actions(r){if(r.testOrder)return '<button type="button" class="btn small" data-al-test-order="'+esc(r.id)+'">Order inplannen</button>';const b=(text,action,extra='')=>`<button class="btn small" data-al-action="${action}" data-al-key="${esc(r.key)}" ${extra}>${text}</button>`;if(r.stage==='request')return b('Aanvraag bekijken','request')+b('Aanvraag verwijderen','archiveRequest');if(r.stage==='calculation')return b('Calculatie openen','calculation')+b('Dossier openen','request');if(['quote','waiting'].includes(r.stage)){
   const clipboard=typeof CalculationClipboard==='undefined'?'':r.lines.length===1
    ?CalculationClipboard.buttons(r.lines[0].id,{disabledHint:true}):b('Regel kiezen voor klembord','quoteClipboard');
   const preview=b('Offerte bekijken','quote')+clipboard;
   return r.stage==='quote'?preview+b('Offerte mailen','quoteMail')+b('Direct order / plannen','directOrder')
-   :b('Akkoord ontvangen','quoteAcceptance')+preview+b('Opvolgen op','quoteFollowUp')+b('Verloren / vervallen','quoteOutcome');
+   :b(isTestQuoteWaiting(r)?'Testakkoord vastleggen':'Akkoord ontvangen','quoteAcceptance')+preview+b('Opvolgen op','quoteFollowUp')+b('Verloren / vervallen','quoteOutcome');
  }if(r.stage==='order')return b('Order maken','convert');
  const confirmation=r.head?.central&&!r.head.billingWorkflow?.confirmation?.sentAt?b('Opdrachtbevestiging','confirmation'):'';
  if(r.stage==='proof')return b('Proef OK vastleggen','proofOk')+b('Orderdetails','details')+confirmation;
@@ -693,15 +696,42 @@ const ActionLists=(()=>{
   return quote.lines.map(line=>line.id);
  }
  function quoteAcceptanceForm(row){
-  showModal('Akkoord ontvangen',`<form id="al-quote-acceptance" data-key="${esc(row.key)}">
+  const test=isTestQuoteWaiting(row);
+  showModal(test?'Testakkoord vastleggen':'Akkoord ontvangen',`<form id="al-quote-acceptance" data-key="${esc(row.key)}">
    <p><strong>${esc(row.reference)} · ${esc(row.title)}</strong></p>
-   <p>Leg het ontvangen akkoord per e-mail vast. De offerte gaat daarna naar Orders maken.</p>
+   <p>${test?'Leg het testakkoord vast om de offerte naar Orders maken te verplaatsen.':'Leg het ontvangen akkoord per e-mail vast. De offerte gaat daarna naar Orders maken.'}</p>
    <label><span class="label">Akkoord gegeven door</span><input class="field" name="acceptedBy" required maxlength="120" value="${esc(row.head.contactName||'')}"></label>
    <label><span class="label">Opmerking of e-mailreferentie</span><textarea class="field" name="note" rows="2" maxlength="1000"></textarea></label>
    <p class="op-save-error" data-al-error hidden role="alert"></p>
-   <div class="actions"><button type="submit" class="btn primary" data-save-action>Akkoord vastleggen</button>
+   <div class="actions"><button type="submit" class="btn primary" data-save-action>${test?'Testakkoord opslaan':'Akkoord vastleggen'}</button>
     <button type="button" class="btn" data-action="close">Annuleren</button></div>
   </form>`,row.client);
+ }
+ async function saveQuoteAcceptance(form,name,note){
+  const row=find(form.dataset.key);
+  if(!isTestQuoteWaiting(row))return persist(d=>applyQuoteAcceptance(d,form.dataset.key,name,note),'order',form);
+  if(busy)return;
+  busy=true;
+  const button=form.querySelector('[type="submit"]'),box=form.querySelector('[data-al-error]');
+  button.disabled=true;
+  box.hidden=true;
+  try{
+   const expected=JSON.stringify(row.lines);
+   const verify=()=>{
+    const active=find(form.dataset.key);
+    if(!form.isConnected||!isTestQuoteWaiting(active)||JSON.stringify(active.lines)!==expected)
+     throw Error('Open de actuele testofferte opnieuw.');
+   };
+   await CloudStorage.advanceQuoteTest(row.id,verify,{name:String(name||'').trim(),note:String(note||'').trim()});
+   if(form.isConnected){
+    closeModal();
+    openStage('order');
+    toast('Testakkoord opgeslagen. De offerte staat bij Orders maken.');
+   }
+  }catch(reason){
+   box.textContent=reason.message;
+   box.hidden=false;
+  }finally{button.disabled=false;busy=false;}
  }
  function applyQuoteOutcome(data,key,outcome,at=new Date().toISOString()){
   if(!['Verloren','Vervallen'].includes(outcome))throw Error('Kies Verloren of Vervallen.');
@@ -892,7 +922,7 @@ const ActionLists=(()=>{
   render();
   document.querySelector('[data-al-show-inactive]')?.focus?.();
  });
- document.addEventListener('submit',e=>{const f=e.target;if(f.id==='al-archive-request'){e.preventDefault();if(!clientMode)return archiveRequest(f);return;}if(!['al-invoice-form','al-confirmation-form','al-fiat-form','al-po-form','al-quote-outcome','al-quote-follow-up','al-quote-acceptance','al-proof-form'].includes(f.id))return;e.preventDefault();if(clientMode)return;const v=new FormData(f),n=f.dataset.order;if(f.id==='al-proof-form')return persist(d=>applyProof(d,f.dataset.proofOrder,v.get('line'),f.dataset.proofValue),'proof',f);if(f.id==='al-quote-follow-up')return persist(d=>applyQuoteFollowUp(d,f.dataset.key,e.submitter?.value==='clear'?'':DateFields.iso(v.get('date'))||''),'waiting',f);if(f.id==='al-quote-acceptance')return persist(d=>applyQuoteAcceptance(d,f.dataset.key,v.get('acceptedBy'),v.get('note')),'order',f);if(f.id==='al-quote-outcome')return persist(d=>applyQuoteOutcome(d,f.dataset.key,v.get('outcome')),'waiting',f);if(f.id==='al-po-form')return persist(d=>{const op=e.submitter?.value||'record';if(op==='record'&&!OrderPO.present(v.get('po')))throw Error('Vul het ontvangen PO-nummer in.');return OrderPO.apply(d,n,{po:v.get('po'),reason:v.get('reason'),action:op});},f.dataset.next||'order');if(f.id==='al-invoice-form')return persist(d=>applyInvoice(d,n,{number:v.get('number'),sent:v.has('sent'),booked:v.has('booked'),yukiReference:v.get('yukiReference'),note:v.get('note')}),'invoice');if(f.id==='al-confirmation-form')return saveConfirmation(f,e.submitter?.value);return persist(d=>applyFiat(d,n,v.get('who')),'fiat');});
+ document.addEventListener('submit',e=>{const f=e.target;if(f.id==='al-archive-request'){e.preventDefault();if(!clientMode)return archiveRequest(f);return;}if(!['al-invoice-form','al-confirmation-form','al-fiat-form','al-po-form','al-quote-outcome','al-quote-follow-up','al-quote-acceptance','al-proof-form'].includes(f.id))return;e.preventDefault();if(clientMode)return;const v=new FormData(f),n=f.dataset.order;if(f.id==='al-proof-form')return persist(d=>applyProof(d,f.dataset.proofOrder,v.get('line'),f.dataset.proofValue),'proof',f);if(f.id==='al-quote-follow-up')return persist(d=>applyQuoteFollowUp(d,f.dataset.key,e.submitter?.value==='clear'?'':DateFields.iso(v.get('date'))||''),'waiting',f);if(f.id==='al-quote-acceptance')return saveQuoteAcceptance(f,v.get('acceptedBy'),v.get('note'));if(f.id==='al-quote-outcome')return persist(d=>applyQuoteOutcome(d,f.dataset.key,v.get('outcome')),'waiting',f);if(f.id==='al-po-form')return persist(d=>{const op=e.submitter?.value||'record';if(op==='record'&&!OrderPO.present(v.get('po')))throw Error('Vul het ontvangen PO-nummer in.');return OrderPO.apply(d,n,{po:v.get('po'),reason:v.get('reason'),action:op});},f.dataset.next||'order');if(f.id==='al-invoice-form')return persist(d=>applyInvoice(d,n,{number:v.get('number'),sent:v.has('sent'),booked:v.has('booked'),yukiReference:v.get('yukiReference'),note:v.get('note')}),'invoice');if(f.id==='al-confirmation-form')return saveConfirmation(f,e.submitter?.value);return persist(d=>applyFiat(d,n,v.get('who')),'fiat');});
  function invoiceQueueReason(data,task){
   const {number:id,line,header,tasks}=OrderPlanning.planLine(data,task);
   const queued=derive(data).some(row=>row.stage==='invoice'&&row.id===id&&

@@ -181,6 +181,7 @@ const QuoteDelivery=(()=>{
  async function downloadPdf(button,{captureForm=true}={}){
   if(clientMode||!current||!button||button.disabled)return;
   const session=current,draft=structuredClone(captureForm?capture():session.draft);
+  let advanced=false;
   try{
    validateDraft(MailRouting.route(draft));
    const t=target(session.id);
@@ -205,6 +206,11 @@ const QuoteDelivery=(()=>{
    if(!button.isConnected||current!==session)return;
    const latest=target(session.id);
    if(session.fingerprint!==fingerprint(latest))throw Error('De offerte is gewijzigd. Open het mailconcept opnieuw.');
+   if(MailRouting.testRecipient&&!session.pdfOnly){
+    advanced=await CloudStorage.advanceQuoteTest(session.id,verify);
+    session.fingerprint=fingerprint(target(session.id));
+    if(advanced&&typeof ActionLists!=='undefined')ActionLists.openStage('waiting');
+   }
    if(session.directTestMail){
     if(status)status.textContent='Testmail doorgeven aan Microsoft 365…';
     await sendTestMail(draft,html,offer);
@@ -227,13 +233,17 @@ const QuoteDelivery=(()=>{
     if(confirmButton){confirmButton.hidden=false;confirmButton.style.display='';}
     if(typeof render==='function')render();
    }
-   if(status)status.textContent=session.directTestMail?'Microsoft 365 heeft de testmail naar '+MailRouting.testRecipient+' aangenomen.':MailRouting.notice||'Verstuur het gedownloade .eml-bestand in Outlook en klik daarna op Verzending bevestigen.';
+   if(status){
+    const mailStatus=session.directTestMail?'Microsoft 365 heeft de testmail naar '+MailRouting.testRecipient+' aangenomen.':
+     MailRouting.notice||'Verstuur het gedownloade .eml-bestand in Outlook en klik daarna op Verzending bevestigen.';
+    status.textContent=mailStatus+(advanced?' De testofferte staat op Wachten op fiat.':'');
+   }
    await archivePdf(session,{automatic:true});
   }catch(err){
    if(button.isConnected&&current===session){
     const status=document.querySelector('[data-delivery-pdf-status]');
     if(status)status.hidden=true;
-    error(err.message);
+    error(err.message+(advanced?' De testofferte staat op Wachten op fiat.':''));
    }
   }finally{button.disabled=false;}
  }
@@ -304,6 +314,22 @@ const QuoteDelivery=(()=>{
    }
   });
  }
+ async function startQuoteTest(form){
+  const button=form.querySelector('[data-delivery-simulate]');
+  if(!button||button.disabled||!current)return;
+  const session=current;
+  button.disabled=true;
+  try{
+   const verify=()=>{
+    if(!form.isConnected||current!==session||session.fingerprint!==fingerprint(target(session.id)))
+     throw Error('De offerte is gewijzigd. Open de actuele offerte opnieuw.');
+   };
+   await CloudStorage.advanceQuoteTest(session.id,verify);
+   closeModal();
+   ActionLists.openStage('waiting');
+   toast('Testofferte staat op Wachten op fiat.');
+  }finally{button.disabled=false;}
+ }
  function simulate(draft){if(clientMode||!current)throw Error('Open eerst het verzendvoorbeeld.');if(draft)current.draft=structuredClone(draft);else capture();const t=target(current.id);ready(t);if(current.fingerprint!==fingerprint(t))throw Error('De calculatie is gewijzigd sinds de preview. Open het verzendvoorbeeld opnieuw.');validateDraft(current.draft);queueOffer(t,current.draft,{demo:true});current.offered=true;current.offeredDraft=structuredClone(current.draft);current.model=structuredClone(model(t));current.fingerprint=fingerprint(t);if(typeof ActionLists!=='undefined')ActionLists.openStage('waiting');else render();customer();toast('Demo-aanbod vastgelegd. Er is geen e-mail verstuurd.');return true;}
  function customer(){if(!current)return;capture();const m=structuredClone(current.model),d=current.offered?current.offeredDraft:current.draft;if(current.offered){m.status='sent';m.isDossier=false;m.head.status='sent';m.head.expires=m.lines[0]?.expires;m.head.vatSnapshot=m.lines[0]?.vatSnapshot;}showModal('Naar de offerte',`<section class="delivery-customer"><div class="delivery-customer-intro"><span class="eyebrow">Klantweergave · ${current.offered?'demo-aanbod':'preview'}</span><h2>Je offerte staat klaar.</h2><p>${esc(m.title)} · ${esc(m.client)}</p></div><div class="note">Dit is een voorbeeld in de app. Er is geen e-mail verzonden of externe klantlink aangemaakt.</div>${QuoteLetter.render(m,{editing:false})}<section class="box"><h3>Bijbehorende documenten</h3><div class="delivery-customer-docs">${selected(d).map(doc=>`<a class="btn small" href="${doc.path}" target="_blank" rel="noopener">${esc(doc.label)} ↗</a>`).join('')||'<p>Geen aanvullende documenten geselecteerd.</p>'}</div></section><section class="box"><h3>Hoe wil je reageren?</h3><div class="actions"><button type="button" class="btn primary" data-delivery-response="approve">${icon('check')} Accepteren</button><button type="button" class="btn" data-delivery-response="question">${icon('mail')} Vraag stellen</button></div></section><button type="button" class="textlink" data-delivery-compose>← Terug naar e-mailpreview</button></section>`,'Bekijk de prijs, specificaties en bijlagen. Reageren hieronder is een demonstratie.');}
  function response(kind){if(!current||!['approve','question'].includes(kind))return;showModal(kind==='approve'?'Offerte accepteren':'Vraag over de offerte',`<form id="delivery-response-form" data-kind="${kind}"><div class="note">${current.offered?'Je reactie wordt als demoreactie bij de aanvraag vastgelegd.':'Je test de klantweergave. Dit verandert de aanvraag nog niet.'} Er wordt geen echte opdracht geplaatst of e-mail verzonden.</div><label><span class="label">Je naam</span><input class="field" name="name" value="${esc(current.model.contact||'')}" required></label><label><span class="label">${kind==='approve'?'Opmerking (optioneel)':'Je vraag'}</span><textarea class="field" name="message" rows="4" ${kind==='question'?'required':''}></textarea></label>${kind==='approve'?`<label class="calc-check"><input type="checkbox" name="confirm" value="yes" required> Ik ga in deze demo akkoord met de getoonde offerteversie, specificaties en geselecteerde voorwaarden.</label>`:''}<div class="note" data-delivery-error hidden role="alert"></div><div class="actions"><button type="submit" class="btn primary">${kind==='approve'?'Akkoord bevestigen (demo)':'Vraag indienen (demo)'}</button><button type="button" class="btn" data-delivery-customer>Terug naar offerte</button></div></form>`);}
@@ -329,6 +355,6 @@ const QuoteDelivery=(()=>{
   try{confirmSent();}catch(err){error(err.message);}
  });
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-delivery-customer],[data-delivery-compose],[data-delivery-save],[data-delivery-response]');if(!b)return;e.preventDefault();try{if(b.hasAttribute('data-delivery-customer'))customer();if(b.hasAttribute('data-delivery-compose'))compose();if(b.hasAttribute('data-delivery-save'))saveDraft();if(b.dataset.deliveryResponse)response(b.dataset.deliveryResponse);}catch(err){error(err.message);}});
- document.addEventListener('submit',e=>{if(!['quote-delivery-form','delivery-response-form'].includes(e.target.id))return;e.preventDefault();try{if(e.target.id==='quote-delivery-form')simulate();else{const f=new FormData(e.target);respond(e.target.dataset.kind,f.get('name'),f.get('message'),f.get('confirm')==='yes');}}catch(err){error(err.message);}});
+ document.addEventListener('submit',e=>{if(!['quote-delivery-form','delivery-response-form'].includes(e.target.id))return;e.preventDefault();try{if(e.target.id==='quote-delivery-form'){if(MailRouting.testRecipient)return startQuoteTest(e.target).catch(reason=>error(reason.message));simulate();}else{const f=new FormData(e.target);respond(e.target.dataset.kind,f.get('name'),f.get('message'),f.get('confirm')==='yes');}}catch(err){error(err.message);}});
  return {open,confirmSent,target,defaults,capture,emailHtml,compose,customer,response,respond,simulate,validateDraft,documents,saveDraft};
 })();

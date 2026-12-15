@@ -160,3 +160,23 @@ test('order confirmation stores the mail details on the expected central order r
   conflict = true;
   assert.equal((await reader(request(), owner)).status, 409);
 });
+
+test('test quotes advance centrally with the signed-in owner and return revision conflicts', async () => {
+  const request = () => new Request('https://app.stunnenberg.nl/api/cloud/quote-workflow-test', {
+    method: 'POST', headers: {origin: 'https://app.stunnenberg.nl', 'Content-Type': 'application/json'},
+    body: JSON.stringify({sourceKey:'request:R1',expected:{lines:{R1:2}},acceptance:{name:'Interne proef'}})
+  });
+  let calls=0,stale=false;
+  const reader=createWorkspaceAccess(config,async (url,init)=>{
+    calls++;
+    assert.equal(url.pathname,'/rest/v1/rpc/portal_owner_quote_workflow_test');
+    assert.equal(init.headers.Authorization,'Bearer authenticated-token');
+    assert.deepEqual(JSON.parse(init.body),{p_source:'request:R1',p_expected:{lines:{R1:2}},p_acceptance:{name:'Interne proef'}});
+    return Response.json(stale?null:{records:[{id:'R1',kind:'requests',revision:3,data:{status:'approved'}}]});
+  });
+  assert.equal((await reader(request(),{user:{email:'other@example.test'},accessToken:'token'})).status,403);
+  assert.equal(calls,0);
+  assert.equal((await (await reader(request(),owner)).json()).records[0].data.status,'approved');
+  stale=true;
+  assert.equal((await reader(request(),owner)).status,409);
+});

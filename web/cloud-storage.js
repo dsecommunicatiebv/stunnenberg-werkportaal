@@ -251,9 +251,7 @@ const CloudStorage=(()=>{
   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
   return {token,url:'https://stunnenberg-offerte-akkoord.werkruimte-v-1901.chatgpt.site/#'+token};
  }
- async function issueQuoteLink(id,model,pdf,verify,token){
-  if(clientMode)throw Error('Alleen medewerkers kunnen een klantlink maken.');
-  if(pdf.length>190000)throw Error('De offerte-pdf is te groot voor een persoonlijke link.');
+ async function withQuoteRecords(id,verify,action){
   await idle();
   if(!baseline.size&&mode!=='connected'){
    await upload({flushPending:false});
@@ -279,18 +277,34 @@ const CloudStorage=(()=>{
     lines:Object.fromEntries(lineKeys.map(([line,key])=>[line,baseline.get(key)?.revision]))};
    if((header&&!Number.isInteger(expected.header))||Object.values(expected.lines).some(revision=>!Number.isInteger(revision)))
     throw Error('De offerte is nog niet centraal beschikbaar.');
+   return await action(target.sourceKey,expected);
+  }finally{busy=false;repaint();}
+ }
+ async function issueQuoteLink(id,model,pdf,verify,token){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een klantlink maken.');
+  if(pdf.length>190000)throw Error('De offerte-pdf is te groot voor een persoonlijke link.');
+  return withQuoteRecords(id,verify,async(sourceKey,expected)=>{
    let binary='';
    for(let offset=0;offset<pdf.length;offset+=8192)binary+=String.fromCharCode(...pdf.subarray(offset,offset+8192));
-   const {token:issued}=await api('issue-quote-link',{sourceKey:target.sourceKey,expected,token,offer:{
+   const {token:issued}=await api('issue-quote-link',{sourceKey,expected,token,offer:{
     number:String(model.number),title:model.title,version:Number(model.version)||1,pdf:btoa(binary)
    }});
    if(issued!==token)throw Error('De persoonlijke klantlink kon niet worden gemaakt.');
-  }finally{busy=false;repaint();}
+  });
+ }
+ async function advanceQuoteTest(id,verify,acceptance){
+  if(clientMode)throw Error('Alleen medewerkers kunnen de offerte testen.');
+  return withQuoteRecords(id,verify,async(sourceKey,expected)=>{
+   const {records}=await api('quote-workflow-test',{sourceKey,expected,acceptance});
+   if(!Array.isArray(records))throw Error('De teststatus kon niet worden bevestigd.');
+   if(records.length)await acceptCentralRecords(records);
+   return records.length>0;
+  });
  }
  let checkingQuoteReplies=false;
  async function refreshQuoteReplies(){
   const visible=()=>!clientMode&&view==='Overzicht'&&!document.hidden&&!document.querySelector('#overlay .drawer');
-  if(checkingQuoteReplies||mode!=='connected'||busy||!visible())return;
+  if(checkingQuoteReplies||!baseline.size||busy||!visible())return;
   checkingQuoteReplies=true;
   try{
    const result=await api('quote-link-updates');
@@ -424,5 +438,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();

@@ -11,11 +11,12 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const confirmation = request.method === 'POST' && url.pathname === '/api/cloud/order-confirmation';
     const archive = request.method === 'POST' && url.pathname === '/api/cloud/archive-request';
     const issueLink = request.method === 'POST' && url.pathname === '/api/cloud/issue-quote-link';
+    const testQuote = request.method === 'POST' && url.pathname === '/api/cloud/quote-workflow-test';
     const quoteUpdates = request.method === 'GET' && url.pathname === '/api/cloud/quote-link-updates';
     const write = request.method === 'POST' && url.pathname === '/api/cloud/write' &&
       request.headers.get('content-type')?.startsWith('application/json') ? await request.clone().json().catch(() => null) : null;
     const saveDraft = write?.deleted === false && ['requests', 'dossiers'].includes(write.kind);
-    if (!read && !archive && !saveDraft && !issueLink && !quoteUpdates && !confirmation) return null;
+    if (!read && !archive && !saveDraft && !issueLink && !quoteUpdates && !confirmation && !testQuote) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -26,8 +27,8 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
     }
 
-    const payload = archive || issueLink || confirmation ? await request.json().catch(() => null) : null;
-    if ((archive || confirmation) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
+    const payload = archive || issueLink || confirmation || testQuote ? await request.json().catch(() => null) : null;
+    if ((archive || confirmation || testQuote) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
       return Response.json({error: 'Ongeldige aanvraag.'}, {status: 400});
     }
     if (issueLink && (typeof payload?.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token))) {
@@ -41,6 +42,9 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       name = 'portal_issue_owner_quote_link';
       const {token,sourceKey,expected,offer} = payload;
       args = {p_payload: {sourceKey,expected,offer}, p_hash: createHash('sha256').update(token).digest('hex')};
+    } else if (testQuote) {
+      name = 'portal_owner_quote_workflow_test';
+      args = {p_source: payload.sourceKey, p_expected: payload.expected, p_acceptance: payload.acceptance ?? null};
     } else if (confirmation) {
       name = 'portal_save_order_confirmation';
       args = {p_id: payload.id, p_revision: payload.revision, p_confirmation: payload.confirmation};
@@ -69,6 +73,11 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
         if (data?.code === '22023') return Response.json({error: data.message}, {status: 422});
         if (response.ok && data === false) return Response.json({error: 'De offerte is centraal gewijzigd. Open de actuele offerte opnieuw.'}, {status: 409});
         return response.ok && data === true ? Response.json({token: payload.token}) : unavailable();
+      }
+      if (testQuote) {
+        if (data?.code === '22023') return Response.json({error: data.message}, {status: 422});
+        if (response.ok && data === null) return Response.json({error:'De offerte is centraal gewijzigd. Open de actuele offerte opnieuw.'},{status:409});
+        return response.ok && Array.isArray(data?.records) ? Response.json(data) : unavailable();
       }
       if (quoteUpdates) return response.ok && Array.isArray(data?.records) ? Response.json({records: data.records}) : unavailable();
       if ((archive || confirmation) && data?.code === '40001') return Response.json({error: data.message, conflict: true}, {status: 409});
