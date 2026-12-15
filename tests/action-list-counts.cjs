@@ -66,4 +66,22 @@ test('Actielijsten counts the dossiers shown by each list and its active filters
  assert.equal(tileCount('concepts'),1);
  await click({dataset:{alStage:'concepts'}});
  assert.match(lists.page(),/class="recent-calculation"/);
+
+ // A saved calculation may already appear in the worklist for the same dossier.
+ context.db.requests[1].calculationSavedAt='2026-12-15T10:00:00Z';
+ assert.equal(tileCount('concepts'),1);
+ assert.doesNotMatch(lists.page(),/class="recent-calculation"/);
+ assert.equal((lists.page().match(/data-calculation-open="D1-2"/g)||[]).length,1);
+
+ context.CustomerProjects={
+  pendingChanges:()=>[{kind:'requests',r:{id:'D2-1'},c:{id:'C1'}}],
+  changeRequests:()=>'<article>Open wijzigingsverzoek</article>'
+ };
+ assert.equal(tileCount('concepts'),1);
+ assert.match(lists.page(),/Concepten hervatten · 1 wijzigingsverzoek/);
+ assert.match(lists.page(),/Open wijzigingsverzoek/);
+
+ context.db.requests[1].status='sent';
+ assert.equal(tileCount('concepts'),0);
+ assert.doesNotMatch(lists.page(),/class="recent-calculation"/);
 });

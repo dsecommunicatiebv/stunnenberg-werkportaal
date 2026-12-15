@@ -453,10 +453,14 @@ const ActionLists=(()=>{
   const emptyDossiers=(data.dossiers||[]).filter(d=>d.calculationHeaderSaved&&!d.standalonePurpose&&!cancelled(d)&&!usedDossiers.has(d.id)&&!hidden.has('request:'+d.id));
   return {temporary,calculations,offers,orders,emptyDossiers,customerCalculations};
  }
- function visibleRecentCalculation(hidden){
+ function visibleRecentCalculation(hidden,drafts){
   const latest=(db.requests||[]).find(line=>line.id===db.lastCalculatedRequestId);
-  const key=latest?calculationConceptKey(latest):'';
-  return key&&!hidden.has(key)&&typeof recentCalculation==='function'?recentCalculation(dismissConceptButton(key)):'';
+  if(!latest||!['calc','question','ready'].includes(latest.status)||typeof recentCalculation!=='function')return '';
+  const key=calculationConceptKey(latest);
+  if(hidden.has(key)||drafts.temporary.some(line=>calculationConceptKey(line)===key)||
+   drafts.calculations.some(({row})=>row.key===key)||
+   [...drafts.offers,...drafts.customerCalculations].some(row=>row.key===key))return '';
+  return recentCalculation(dismissConceptButton(key));
  }
  function conceptContent(drafts,recent){
   const item=(title,client,button,key)=>`<li><strong>${esc(title)}</strong>${client?` <span class="subtext">· ${esc(client)}</span>`:''}
@@ -503,11 +507,11 @@ const ActionLists=(()=>{
   const hidden=dismissedConcepts();
   const changes=typeof CustomerProjects==='undefined'?[]:CustomerProjects.pendingChanges().filter(item=>!hidden.has(changeConceptKey(item)));
   const showConcepts=selected==='concepts';
-  const drafts=concepts(db,all,hidden),recent=visibleRecentCalculation(hidden);
+  const drafts=concepts(db,all,hidden),recent=visibleRecentCalculation(hidden,drafts);
   const heading=showConcepts?'Concepten en wijzigingsverzoeken':stages.find(([key])=>key===activeStage)?.[1]||'Afgerond na Yuki fiat';
   const department=activeStage==='planned'&&productionDepartment!=='Alles'?' · '+productionDepartment:'';
   const tiles=new Map([...stages.map(([key,name])=>[key,[name,count(key)]]),
-   ['concepts',['Concepten hervatten',Object.values(drafts).reduce((total,rows)=>total+rows.length,changes.length+Number(Boolean(recent)))]]]);
+   ['concepts',['Concepten hervatten',Object.values(drafts).reduce((total,rows)=>total+rows.length,Number(Boolean(recent)))]]]);
   const stageTile=(key,label)=>`<button type="button" class="al-tile" data-al-stage="${key}" data-al-current="${highlighted===key}" aria-expanded="${activeStage===key}" ${activeStage===key?'aria-controls="al-worklist"':''}>
    <span>${label||tiles.get(key)[0]}</span><strong data-al-count="${key}">${tiles.get(key)[1]}</strong>
   </button>`;
@@ -525,7 +529,7 @@ const ActionLists=(()=>{
      ${linkTile('Orders/offertes zoeken/bewerken','Orders zoeken')}
     </div>
     <div class="al-stage-column" role="group" aria-label="Offertes">
-     ${stageTile('concepts')}
+     ${stageTile('concepts',changes.length?`Concepten hervatten · ${changes.length} ${changes.length===1?'wijzigingsverzoek':'wijzigingsverzoeken'}`:undefined)}
      ${stageTile('quote')}
      ${stageTile('waiting','Offertes wachten op fiat')}
     </div>
