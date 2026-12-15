@@ -5,7 +5,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY server/invoice-print.mjs server/invoice-print.mjs
+COPY server/invoice-print.mjs server/graph-mail.mjs server/
 COPY scripts/invoice-test-mail.mjs scripts/invoice-test-mail.mjs
 COPY web/ web/
 

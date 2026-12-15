@@ -2,7 +2,7 @@ import {pathToFileURL} from 'node:url';
 import {loadInvoicePrint} from '../server/invoice-print.mjs';
 import {workInvoiceXml} from '../web/work-invoice-xml.mjs';
 
-export const testRecipient='info@stunnenberg.nl';
+import {graphClient,readGraphMail,testRecipient} from '../server/graph-mail.mjs';
 const dateTime=new Intl.DateTimeFormat('sv-SE',{
  timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'
 });
@@ -35,24 +35,6 @@ function required(env,key){
  const value=env[key]?.trim();
  if(!value)throw Error('Render mist '+key+'.');
  return value;
-}
-
-async function graphClient(env,fetcher){
- const tenant=required(env,'INVOICE_MAIL_TENANT_ID');
- const sender=required(env,'INVOICE_MAIL_SENDER');
- if(!/^[a-z0-9.-]+$/.test(tenant)||!/^[a-z0-9._+-]+@stunnenberg\.nl$/i.test(sender))throw Error('Controleer de Microsoft 365-tenant en verzendmailbox.');
- const response=await fetcher('https://login.microsoftonline.com/'+tenant+'/oauth2/v2.0/token',{
-  method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),body:new URLSearchParams({
-   client_id:required(env,'INVOICE_MAIL_CLIENT_ID'),client_secret:required(env,'INVOICE_MAIL_CLIENT_SECRET'),
-   scope:'https://graph.microsoft.com/.default',grant_type:'client_credentials'
-  })
- });
- if(!response.ok)throw Error('Microsoft 365-verzendtoegang geweigerd (HTTP '+response.status+').');
- const {access_token:token}=await response.json();
- if(!token)throw Error('Microsoft 365 gaf geen verzendtoegang.');
- return async body=>fetcher('https://graph.microsoft.com/v1.0/users/'+encodeURIComponent(sender)+'/sendMail',{
-  method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{authorization:'Bearer '+token,'content-type':'application/json'},body
- });
 }
 
 function database(env,fetcher){
@@ -112,7 +94,7 @@ export async function main(env=process.env,now=new Date(),fetcher=fetch){
  if(env.INVOICE_TEST_MAIL_ENABLED!=='true')throw Error('De nachtmail is uitgeschakeld.');
  const chromium=required(env,'INVOICE_CHROMIUM');
  const rpc=database(env,fetcher);
- const send=await graphClient(env,fetcher);
+ const send=await graphClient(readGraphMail(env),fetcher);
  const print=await loadInvoicePrint();
  const result=await processQueue({rpc,print,chromium,send});
  console.log('Factuurtestmail',result);

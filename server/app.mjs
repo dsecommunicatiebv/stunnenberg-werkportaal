@@ -11,6 +11,7 @@ import {createAccessInvoiceLookup} from './access-invoice-source.mjs';
 import {createAccessOrderEdits} from './access-order-edits.mjs';
 import {withCentralInvoiceBilling} from './customer-directory.mjs';
 import {createWorkInvoiceApi} from './work-invoices.mjs';
+import {createQuoteTestMail} from './quote-test-mail.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
 const proboRelationNumber=5475;
 const json=(error,status)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json'}});
@@ -66,6 +67,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
   return (await withCentralInvoiceBilling(config,response,session.accessToken)).json();
  }});
  const workspaceAccess=createWorkspaceAccess(config);
+ const quoteTestMail=createQuoteTestMail(config.quoteTestMail);
  const planningAccess=createPlanningAccess(config,fetch,async(task,token)=>{
   const result=await invoiceLookup(task,token);
   if(result.source){
@@ -93,6 +95,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
      const session=await auth.authenticate(request);cookies=session.setCookies;
      if(!session.user)result=url.pathname.startsWith('/api/')?json('Aanmelding vereist.',401):new Response(null,{status:303,headers:{Location:'/login?returnTo='+encodeURIComponent(url.pathname+url.search)}});
      else if(url.pathname==='/api/orders/archive/edits')result=await orderEdits.handle(request,session);
+     else if(url.pathname==='/api/quote-test-mail')result=await quoteTestMail(request,session);
      else if(url.pathname==='/api/work-invoices')result=await workInvoices(request,session);
      else if(url.pathname==='/api/quote-document-number'&&request.method==='POST'){
       const input=await request.json().catch(()=>null);

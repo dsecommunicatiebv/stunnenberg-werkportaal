@@ -38,3 +38,10 @@ verzendstatus voor de klant niet. Bij een onzekere uitkomst blijft de testmail
 in de wachtrij met status `submitting` of `review`. Controleer in dat geval
 de verzonden items van de gekozen mailbox voordat de factuur opnieuw wordt
 ingepland.
+
+Voor rechtstreeks verzenden van offerteproeven gebruikt de webservice dezelfde
+vier Microsoft 365-instellingen (`INVOICE_MAIL_TENANT_ID`,
+`INVOICE_MAIL_CLIENT_ID`, `INVOICE_MAIL_CLIENT_SECRET` en
+`INVOICE_MAIL_SENDER`). Na toekenning van verzendrecht op de afzender kan
+`QUOTE_TEST_MAIL_ENABLED` op de webservice op `true`. De server gebruikt
+uitsluitend `info@stunnenberg.nl` als ontvanger.
