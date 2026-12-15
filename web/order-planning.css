@@ -125,7 +125,7 @@
     grid-column: 2;
     grid-row: 6;
   }
-  .op-external-prepress > label:has(> [data-op="start"]) {
+  .op-external-prepress > .op-time-column {
     grid-column: 1;
     grid-row: 6;
   }
@@ -157,20 +157,37 @@
 
 .op-order-summary h3 {margin:0 0 3px; font-size:1rem}
 .op-order-summary p {margin:0 0 10px; color:#6f7068}
-.op-milestones {display:flex; flex-wrap:wrap; align-items:start; gap:8px 14px; margin-bottom:12px}
-.op-milestones .btn {margin-top:20px}
-.op-milestones label {display:grid; grid-column:auto; gap:3px; font-size:.875rem}
-.op-milestones label>span {font-size:inherit; margin:0}
-.op-milestones .field {width:100%; min-height:36px; margin:0; padding:5px 8px; font-size:.875rem}
-.op-milestones small {margin:0}
+.op-milestones{
+ display:grid;
+ max-width:790px;
+ gap:6px;
+ margin-bottom:12px;
+}
+.op-milestones label,.op-stage-list li{
+ display:grid;
+ grid-template-columns:minmax(0,1fr) minmax(8rem,42%);
+ align-items:center;
+ gap:3px 12px;
+ font-size:.875rem;
+}
+.op-milestones label>span,.op-milestones small{font-size:inherit;margin:0}
+.op-milestones .field{width:100%;min-height:34px;margin:0;padding:4px 8px;font-size:.875rem}
+.op-milestones label small{grid-column:2;font-size:.75rem}
+#op-planning-stages:empty{display:none}
+.op-milestones .op-add-work{justify-self:start;margin:1px 0 4px}
+.op-stage-list{border-block:1px solid #e4e6df;padding:4px 0}
+.op-stage-list h4{margin:5px 0 2px;font-size:.875rem}
+.op-stage-list ul{margin:0;padding:0;list-style:none}
+.op-stage-list li{padding:4px 0}
+.op-stage-list li+li{border-top:1px solid #eeefe9}
+.op-stage-dates{font-weight:600;overflow-wrap:anywhere}
+.op-stage-dates small{display:block;color:#526055;font-weight:400;font-size:.75rem}
+.op-delivery-milestone{display:flex;flex-wrap:wrap;align-items:end;gap:6px 8px}
+.op-delivery-milestone label{flex:1 0 100%}
 .op-proposal {margin-top:12px}
 
-.op-delivery-milestone {display:flex; align-items:start; gap:8px; flex-wrap:wrap}
-
 .op-deferred-production h3, .op-deferred-production p {margin:0 0 6px}
-.op-deferred-production summary {cursor:pointer}
-.op-deferred-production summary + .op-production-steps {margin-top:6px}
-.op-production-steps + .op-production-steps {margin-top:8px}
-.op-production-steps ol {margin:3px 0 0; padding-inline-start:1.6em}
 
-.op-preliminary-date {display:inline-block; margin-inline-start:.5rem; font-weight:700}
+.op-main-row .op-hard-date{display:flex;align-items:center;gap:5px;margin-top:3px;font-size:.75rem}
+.op-main-row .op-time-column{display:grid;align-content:start;gap:3px}
+.op-stage-list .textlink{padding:0;text-align:left;font:inherit}

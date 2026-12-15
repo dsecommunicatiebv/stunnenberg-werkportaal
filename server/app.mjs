@@ -128,7 +128,8 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
        requestEnv.LOAD_PROBO_TOKEN=()=>supplierAccess.readApiToken(proboRelationNumber,session.user,session.accessToken);
       if(url.pathname==='/api/orders/archive')requestEnv.READ_ORDER_ARCHIVE=(kind,archiveRequest)=>orderArchive(kind,archiveRequest,session.accessToken);
       if(rosterStore)requestEnv.LOAD_CENTRAL_ROSTERS=()=>rosterStore(session.user,session.accessToken);
-      if(personnelAccess&&url.pathname.startsWith('/api/personnel/'))
+      if(personnelAccess&&(url.pathname.startsWith('/api/personnel/')||
+        ['/api/logistics/proposals','/api/logistics/priority'].includes(url.pathname)))
        requestEnv.CALL_PERSONNEL_ACCESS=(...args)=>personnelAccess(session.user,session.accessToken,...args);
       result=await workspaceAccess(request,session)??await planningAccess(request,session)??await worker.fetch(new Request(request,{headers}),requestEnv);
       if(request.method==='GET'&&url.pathname==='/api/directory/customer'&&
