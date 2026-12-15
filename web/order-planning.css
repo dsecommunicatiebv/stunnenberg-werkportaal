@@ -143,3 +143,13 @@
 .op-row-badges .textlink{font-size:11px;padding:0;margin-right:5px}
 .op-deferred-row{display:flex;flex-wrap:wrap;align-items:center;gap:3px 10px;font-size:12px;background:#fafaf5}
 .op-deferred-row small{color:#526055}
+
+.drawer:has(#op-complete-form),
+.drawer:has([data-production-followup]){
+ width:min(860px,100%);
+ max-width:860px;
+}
+.op-completion-customer{
+ color:#171717;
+ font-weight:700;
+}

@@ -124,7 +124,7 @@ const PlanCompletion=(()=>{
     <dt>Vast nummer</dt><dd>${numberHtml(landline)}</dd><dt>Mobiel</dt><dd>${numberHtml(mobile)}</dd>
    </dl></div>
    <p role="status" data-production-mail-status hidden></p>
-  </section>`,esc('Order '+number+' · '+details.client));
+  </section>`,`Order ${esc(number)} · <strong class="op-completion-customer">${esc(details.client)}</strong>`);
   const panel=document.querySelector('[data-production-followup]');
   const call=panel.querySelector('[data-production-call]');
   const contacts=panel.querySelector('#production-call-details');
@@ -284,7 +284,7 @@ const PlanCompletion=(()=>{
  }
 
  function callContact(details){
-  return `<dt>Bedrijf</dt><dd>${esc(details.client||'—')}</dd><dt>Contactpersoon</dt><dd>${esc(details.contact||'—')}</dd>`;
+  return `<dt>Bedrijf</dt><dd><strong class="op-completion-customer">${esc(details.client||'—')}</strong></dd><dt>Contactpersoon</dt><dd>${esc(details.contact||'—')}</dd>`;
  }
 
  function showCall(details){
