@@ -1,5 +1,5 @@
 const LineArticles=(()=>{
- const external='werk-derden',manual='vast-bedrag',limit=80;
+ const external='werk-derden',manual='vast-bedrag',orderCostKind='orderkosten',limit=80;
  const spray='8',locationMount='10',cutFoil='18',colorado='24';
  const foilWork=kind=>kind===cutFoil||kind===colorado;
  const text=value=>String(value??'').trim();
@@ -9,7 +9,10 @@ const LineArticles=(()=>{
  const isPrint=kind=>kind.startsWith('druk:');
  const printWork=kind=>kind.slice(5);
  const printComponent=kind=>isPrint(kind)&&Object.hasOwn(printTypes,printWork(kind));
- const name=kind=>kind===external?'Werk derden':kind===manual||kind==='druk:vast-bedrag'?'Vast bedrag':
+ const isOrderCost=article=>article.workType===orderCostKind;
+ const products=data=>data.articles.filter(article=>!isOrderCost(article));
+ const legacyOrderCost=article=>[manual,'druk:vast-bedrag'].includes(article.workType)&&text(article.description).toLowerCase()==='orderkosten';
+ const name=kind=>kind===orderCostKind?'Orderkosten':kind===external?'Werk derden':kind===manual||kind==='druk:vast-bedrag'?'Vast bedrag':
   printComponent(kind)?printTypes[printWork(kind)]:Calculation.tariffs.find(row=>String(row[0])===(isPrint(kind)?printWork(kind):kind))?.[1]||kind;
  const signKinds=()=>[...Calculation.tariffs.filter(([id])=>id!==17&&(typeof MasterData==='undefined'||MasterData.isActive('tariffs',id))).map(([id,label])=>[String(id),label]),[external,'Werk derden'],[manual,'Vast bedrag']];
  const paperKinds=()=>[[1,'Opmaak'],[2,'Prepress'],...Object.entries(printTypes),['vast-bedrag','Vast bedrag']].map(([key,label])=>['druk:'+key,label]);
@@ -37,11 +40,13 @@ const LineArticles=(()=>{
  const hasPrintArticles=row=>row.route==='Drukwerk'||model(row).articles.some(article=>printComponent(article.workType));
  const printArticleAction=print=>print?'+ Drukwerkproduct toevoegen':'+ Artikel toevoegen';
  function calculate(data,route='Belettering'){
-  if(!Array.isArray(data.articles)||data.articles.length>limit)throw Error('Maximaal '+limit+' artikelen per regel.');
+  if(!Array.isArray(data.articles))throw Error('Controleer de artikelen per regel.');
+  const items=products(data),fee=data.articles.find(isOrderCost);
+  if(items.length>limit)throw Error('Maximaal '+limit+' artikelen per regel.');
   if(new Set(data.articles.map(article=>article.articleId)).size!==data.articles.length||data.articles.some(article=>!text(article.articleId)))
    throw Error('Elk artikel moet een eigen artikel-ID hebben.');
   let materialCost=0;
-  const articles=data.articles.map(article=>{
+  const articles=items.map(article=>{
    const fields=article.calculation;
    if(article.workType===external){
     const result=WorkThirdParty.calculate({parts:[fields]});
@@ -68,7 +73,8 @@ const LineArticles=(()=>{
    return {...article,price:cents(price)};
   });
   const base=cents(articles.reduce((sum,article)=>sum+article.price,0));
-  const costs=data.orderCosts?Calculation.orderCosts(base,route):0;
+  const costs=(data.orderCosts||fee)?Calculation.orderCosts(base,route):0;
+  if(fee&&items.length)articles.push({...fee,price:costs,calculation:{amount:costs}});
   const extras=cents((data.planningExtras||[]).reduce((sum,part)=>sum+number(part.hours,'extra uren')*number(part.rate,'tarief'),0));
   return {articles,base,costs,extras,final:cents(base+costs+extras),materialCost:cents(materialCost),errors:[]};
  }
@@ -123,7 +129,6 @@ const LineArticles=(()=>{
     <details><summary>Regelbedrag en factuurgegevens</summary><div class="form-grid">
      <label><span class="label">Ex btw</span><input class="field" value="${esc(money(result.final))}" readonly></label>
      <label><span class="label">Factuurnr</span><input class="field" name="invoiceReference" value="${esc(row.invoiceNumber||row.factuurnummer||data.invoiceReference)}" maxlength="40"></label>
-     <label class="calc-check"><input type="checkbox" name="orderCosts" ${data.orderCosts?'checked':''}> Orderkosten meerekenen</label>
     </div></details>
      ${edit?`<div class="actions article-line-actions">
       ${typeof QuoteLetter==='undefined'?'':QuoteLetter.vehicleButton(row,WorkThirdParty.lineWork(row)==='Voertuig')+(hasSpecification?'':QuoteLetter.detailButton(row))}
@@ -134,7 +139,8 @@ const LineArticles=(()=>{
    <div class="table-scroll"><table class="calculation-list calculation-articles">
      <colgroup><col class="calculation-list-number"><col class="calculation-article-work"><col>${printLine?'<col class="calculation-print-quantity">':''}<col class="calculation-list-price"><col class="${edit?'calculation-article-actions':'calculation-list-action'}"></colgroup>
      <thead><tr><th class="money" scope="col">#</th><th scope="col">Werksoort</th><th scope="col">Artikelomschrijving</th>${printLine?'<th class="money" scope="col">Aantal</th>':''}<th class="money" scope="col">Ex btw</th><th scope="col">Actie</th></tr></thead>
-    <tbody>${result.articles.map((article,index)=>`<tr ${highlightArticle===article.articleId?'class="article-copied"':''}><td class="money">${index+1}</td><td>${edit?articleWorkSelect(row,article):esc(name(article.workType))}</td><td>${esc(articleDescription(article))}</td>
+    <tbody>${result.articles.map((article,index)=>isOrderCost(article)?`<tr><td class="money">${index+1}</td><td>Orderkosten</td><td>Volgens de staffel</td>${printLine?'<td class="money">—</td>':''}<td class="money">${money(article.price)}</td><td></td></tr>`:
+     `<tr ${highlightArticle===article.articleId?'class="article-copied"':''}><td class="money">${index+1}</td><td>${edit?articleWorkSelect(row,article):esc(name(article.workType))}</td><td>${esc(articleDescription(article))}</td>
      ${printLine?'<td class="money">'+esc(article.calculation.qty||'—')+'</td>':''}<td class="money">${money(article.price)}</td><td><div class="article-row-actions">
      <button type="button" class="btn primary small" data-line-article-edit="${esc(article.articleId)}" data-line-article-line="${esc(id)}">${edit?'Calculeren':'Bekijken'}</button>
      ${edit?`<button type="button" class="btn small" data-line-article-copy="${esc(article.articleId)}" data-line-article-line="${esc(id)}" title="Artikel kopiëren" aria-label="Artikel kopiëren: ${esc(article.description)}"><span aria-hidden="true">⧉</span> Kopiëren</button>
@@ -154,7 +160,7 @@ const LineArticles=(()=>{
  const printOnly=row=>row.route==='Drukwerk'||WorkThirdParty.lineWork(row)==='Drukwerk';
  function workKindGroups(row,{adding=false}={}){
   if(printOnly(row))return [['Drukwerk',paperKinds()]];
-  const printKinds=adding&&model(row).articles.length?paperKinds().filter(([kind])=>kind==='druk:print'):paperKinds();
+  const printKinds=adding&&products(model(row)).length?paperKinds().filter(([kind])=>kind==='druk:print'):paperKinds();
   return [['Belettering',signKinds()],['Drukwerk',printKinds]];
  }
  const includesKind=(groups,kind)=>groups.some(([,items])=>items.some(([id])=>id===kind));
@@ -169,7 +175,7 @@ const LineArticles=(()=>{
    ${workKindOptions(workKindGroups(row),article.workType)}</select>`;
  }
  function articleRoute(data,fallback){
-  const routes=new Set(data.articles.map(article=>isPrint(article.workType)?'Drukwerk':'Belettering'));
+  const routes=new Set(products(data).filter(article=>!legacyOrderCost(article)).map(article=>isPrint(article.workType)?'Drukwerk':'Belettering'));
   return routes.size===1?[...routes][0]:fallback;
  }
  function articleEntry(row,adding){
@@ -478,7 +484,7 @@ const LineArticles=(()=>{
    const latest=index<0?null:JSON.stringify(data.articles[index]);
    if(sprayEditing?.lineId!==lineId||sprayEditing.articleId!==articleId||sprayEditing.original!==latest)
     throw Error('Het artikel is gewijzigd. Open de orderregel opnieuw.');
-   if(index<0&&data.articles.length>=limit)throw Error('Maximaal '+limit+' artikelen per regel.');
+   if(index<0&&products(data).length>=limit)throw Error('Maximaal '+limit+' artikelen per regel.');
    const calculation=SprayCalculation.read(form),description=text(calculation.subject);
    calculation.subject=description;
    calculation.orderCosts=false;
@@ -486,7 +492,7 @@ const LineArticles=(()=>{
    const article={articleId,workType:spray,description,calculation};
    if(index<0)data.articles.push(article);
    else data.articles[index]=article;
-   const adding=event.submitter?.value==='save-and-add'&&data.articles.length<limit;
+   const adding=event.submitter?.value==='save-and-add'&&products(data).length<limit;
    saveModel(row,data,{route:articleRoute(data,row.route),reopen:!adding,highlightArticle:articleId});
    if(adding){render();sprayScreen(row);}
   }catch(error){
@@ -512,7 +518,7 @@ const LineArticles=(()=>{
     data.articles.splice(index,1);
     return saveModel(row,data);
    }
-   if(index<0&&data.articles.length>=limit)throw Error('Maximaal '+limit+' artikelen per regel.');
+   if(index<0&&products(data).length>=limit)throw Error('Maximaal '+limit+' artikelen per regel.');
    const calculation=CutFoils.read(form),description=text(calculation.subject);
    if(!description||description.length>160)throw Error('Vul de artikelomschrijving in.');
    const article={articleId,workType:kind,description,calculation};
@@ -826,10 +832,19 @@ const LineArticles=(()=>{
    }
   }
  }
+ function withOrderCosts(data,rowId){
+  const articles=products(data).filter(article=>!legacyOrderCost(article));
+  if(articles.length){
+   const existing=data.articles.find(isOrderCost)||data.articles.find(legacyOrderCost);
+   articles.push({articleId:existing?.articleId||rowId+':orderkosten',workType:orderCostKind,description:'Orderkosten',calculation:{amount:0}});
+  }
+  return {...data,orderCosts:articles.length>0,articles};
+ }
  function saveModel(row,data,{ready=false,subject=row.subject,route=row.route,memo=row.memo,reopen=true,work={},highlightArticle='',refreshPrint=false}={}){
-  const result=calculate(data,route);
+  const next=withOrderCosts(data,row.id),result=calculate(next,route);
   if(ready&&(!result.articles.length||result.final<=0))throw Error('Voeg artikelen met een positief totaalbedrag toe.');
-  const next={...data,reviewed:ready,articles:result.articles},previous={...row};
+  Object.assign(next,{reviewed:ready,articles:result.articles});
+  const previous={...row};
   const specification=typeof QuoteLetter==='undefined'||Object.hasOwn(work,'productSpecification')?{}:
    QuoteLetter.refreshSpecification(previous,{...row,route,calculation:next},{force:refreshPrint});
   Object.assign(row,specification,work,{subject,route,memo,calculation:next,calculationResult:result,materialCost:result.materialCost,status:ready?'ready':'calc',
@@ -846,14 +861,13 @@ const LineArticles=(()=>{
   const data=model(row),subject=text(fields.get('subject')),
    invoiceReference=text(fields.get('invoiceReference')),memo=text(fields.get('memo'));
   if(!subject||memo.length>10000||invoiceReference.length>40)throw Error('Controleer de omschrijving en regelinfo.');
-  const orderCosts=fields.has('orderCosts');
   const work=WorkThirdParty.lineWorkFields(row,fields.get('lineWorkType'));
   const qty=fields.has('qty')?readQuantity(fields.get('qty')):row.qty;
   const specification=typeof QuoteLetter==='undefined'?{}:QuoteLetter.specificationChanges(row,fields);
   const specificationChanged=Object.hasOwn(specification,'productSpecification');
   const reviseOffer=specificationChanged&&['sent','approved','question'].includes(row.status);
   if(!reviseOffer&&subject===row.subject&&memo===(row.memo??row.regelmemo??'')&&
-   invoiceReference===data.invoiceReference&&orderCosts===data.orderCosts&&qty===row.qty){
+   invoiceReference===data.invoiceReference&&qty===row.qty){
    if(!specificationChanged){
     if(Object.entries(work).some(([key,value])=>row[key]!==value))WorkThirdParty.saveLineWork(row,work);
     return;
@@ -868,7 +882,7 @@ const LineArticles=(()=>{
    }
    return;
   }
-  data.orderCosts=orderCosts;data.invoiceReference=invoiceReference;
+  data.invoiceReference=invoiceReference;
   if(qty!==undefined)work.qty=qty;
   saveModel(row,data,{subject,memo,reopen,work:{...work,...specification}});
  }
@@ -881,13 +895,13 @@ const LineArticles=(()=>{
   const row=line(lineArticleLine),articleId=lineArticleCopy||lineArticleDelete;
   if(!writable(row)||!articleId||button.disabled)return;
   const article=model(row).articles.find(article=>article.articleId===articleId);
-  if(!article)return;
+  if(!article||isOrderCost(article))return;
   if(!lineArticleCopy&&!window.confirm('Artikel “'+article.description+'” verwijderen?'))return;
   saveOpenHeader(row);
   const data=model(row),index=data.articles.findIndex(article=>article.articleId===articleId);
   if(index<0)return;
   if(lineArticleCopy){
-   if(data.articles.length>=limit)throw Error('Maximaal '+limit+' artikelen per regel.');
+   if(products(data).length>=limit)throw Error('Maximaal '+limit+' artikelen per regel.');
    const newId='ART-'+crypto.randomUUID();
    data.articles.splice(index+1,0,{...data.articles[index],articleId:newId});
    saveModel(row,data,{highlightArticle:newId});
@@ -937,7 +951,7 @@ const LineArticles=(()=>{
   if(data.lineArticleReturn)return open(data.lineArticleReturn);
   if(data.lineArticleEdit){
    const row=line(data.lineArticleLine),article=row&&model(row).articles.find(entry=>entry.articleId===data.lineArticleEdit);
-   if(article){
+   if(article&&!isOrderCost(article)){
     try{
      const kind=button.closest?.('tr')?.querySelector('[data-article-work-type]')?.value||article.workType;
      saveOpenHeader(row);
@@ -1079,7 +1093,7 @@ const LineArticles=(()=>{
     const kind=text(fields.get('workType')),description=text(fields.get('articleDescription'));
     if(!description||description.length>160)
      throw Error('Kies een werksoort en vul de artikelomschrijving in.');
-    if(data.articles.length>=limit)throw Error('Maximaal '+limit+' artikelen per regel.');
+    if(products(data).length>=limit)throw Error('Maximaal '+limit+' artikelen per regel.');
     saveOpenHeader(row);
     if(!includesKind(workKindGroups(row,{adding:true}),kind))throw Error('Kies een beschikbare werksoort.');
     workScreen(row.id,kind,{newDescription:description});

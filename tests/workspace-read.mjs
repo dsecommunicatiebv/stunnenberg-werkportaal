@@ -70,3 +70,27 @@ test('removing a request uses the signed-in owner token and propagates revision 
   conflict = true;
   assert.equal((await reader(archive(), owner)).status, 409);
 });
+
+test('draft writes forward only the authenticated owner and keep the calculated total', async () => {
+  const write={kind:'requests',id:'R1',revision:2,deleted:false,data:{id:'R1',calculationResult:{final:105}}};
+  const request=body=>new Request('https://app.stunnenberg.nl/api/cloud/write',{
+    method:'POST',headers:{origin:'https://app.stunnenberg.nl','Content-Type':'application/json'},body:JSON.stringify(body)
+  });
+  const endpoint='https://supabase.example/functions/v1/workspace';
+  let calls=0;
+  const reader=createWorkspaceAccess({...config,workerEnv:{WORKSPACE_FUNCTION_URL:endpoint}},async (url,init)=>{
+    calls++;
+    assert.equal(url,endpoint);
+    assert.equal(init.headers.Authorization,'Bearer authenticated-token');
+    const envelope=JSON.parse(init.body);
+    assert.equal(envelope.siteUser,'owner');
+    assert.deepEqual(envelope.payload,{...write,actorEmail:'arnoud@stunnenberg.nl'});
+    return Response.json({ok:true,id:'R1',revision:3,data:envelope.payload.data});
+  });
+  assert.equal((await reader(request(write),{user:{email:'other@example.test'},accessToken:'token'})).status,403);
+  assert.equal(await reader(request({...write,deleted:true}),owner),null);
+  assert.equal(await reader(request({...write,kind:'orders'}),owner),null);
+  assert.equal(calls,0);
+  const saved=await reader(request({...write,actorEmail:'other@example.test'}),{...owner,user:{...owner.user,id:'owner'}});
+  assert.equal((await saved.json()).data.calculationResult.final,105);
+});

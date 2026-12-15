@@ -3,20 +3,43 @@ const gatewayHash='c1f61cec4b0907e896285c30abe414e3bf8561f88e774dcb58da8f466e9d3
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
 export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHash}){
  const out=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
- async function db(table,{query='',method='GET',data}={}){const r=await fetcher(env('SUPABASE_URL')+'/rest/v1/'+table+query,{method,headers:{apikey:env('SUPABASE_SERVICE_ROLE_KEY'),Authorization:'Bearer '+env('SUPABASE_SERVICE_ROLE_KEY'),'Content-Type':'application/json',Prefer:'return=representation'},...(data?{body:JSON.stringify(data)}:{})});if(!r.ok){let error;try{error=await r.json();}catch{}const e=Error('storage');e.code=error?.code;e.status=r.status;throw e;}return r.status===204?[]:r.json();}
+ async function db(table,{query='',method='GET',data}={}){const r=await fetcher(env('SUPABASE_URL')+'/rest/v1/'+table+query,{method,headers:{apikey:env('SUPABASE_SERVICE_ROLE_KEY'),Authorization:'Bearer '+env('SUPABASE_SERVICE_ROLE_KEY'),'Content-Type':'application/json',Prefer:'return=representation'},...(data?{body:JSON.stringify(data)}:{})});if(!r.ok){let error;try{error=await r.json();}catch{}const e=Error('storage');e.code=error?.code;e.invoiceMessage=error?.message;e.status=r.status;throw e;}return r.status===204?[]:r.json();}
  const present=v=>!!String(v??'').trim()&&!['0','—','-'].includes(String(v).trim());
  const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
  const identical=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
  async function poState(h){const n=Number(h.customerNumber||0),mutations=n?await db(TABLES.customerRecords,{query:'?id=eq.'+encodeURIComponent(n+':company:default')+'&select=data,deleted'}):[],values=mutations[0]?.deleted?null:mutations[0]?.data?.values,required=typeof values?.poRequired==='boolean'?values.poRequired:h.poRequired===true;return {required,missing:required&&!present(h.po)};}
  async function orderHead(n){const rows=await db(TABLES.orderHeaders,{query:'?order_number=eq.'+encodeURIComponent(n)+'&select=data,deleted'});return rows[0]&&!rows[0].deleted?rows[0].data:null;}
- return async request=>{if(request.method!=='POST')return out({error:'Alleen POST.'},405);if(await digest(request.headers.get('x-personnel-gateway')||'')!==expectedHash)return out({error:'Geen toegang.'},403);let body;try{body=await request.json();}catch{return out({error:'Ongeldige invoer.'},400);}const {action,siteUser,payload={}}=body||{};if(!siteUser||payload.actorEmail!=='arnoud@stunnenberg.nl')return out({error:'Alleen de interne beheerder kan deze overstap uitvoeren.'},403);try{
+ async function signedInOwner(request,siteUser){
+  const authorization=request.headers.get('authorization')||'';
+  if(!authorization.startsWith('Bearer '))return false;
+  try{
+   const identity=await fetcher(new URL('/auth/v1/user',env('SUPABASE_URL')),{
+    headers:{Authorization:authorization,apikey:env('SUPABASE_ANON_KEY')},redirect:'error',signal:AbortSignal.timeout(8000)
+   });
+   if(!identity.ok)return false;
+   const user=await identity.json();
+   return user.id===siteUser&&user.email?.toLowerCase()==='arnoud@stunnenberg.nl'&&!!user.email_confirmed_at&&
+    user.identities?.some(entry=>entry.provider==='azure')===true;
+  }catch{return false;}
+ }
+ return async request=>{
+  if(request.method!=='POST')return out({error:'Alleen POST.'},405);
+  const gateway=request.headers.get('x-personnel-gateway');
+  const legacy=!!gateway&&await digest(gateway)===expectedHash;
+  if(!legacy&&(gateway||!request.headers.get('authorization')?.startsWith('Bearer ')))return out({error:'Geen toegang.'},403);
+  let body;
+  try{body=await request.json();}catch{return out({error:'Ongeldige invoer.'},400);}
+  const {action,siteUser,payload={}}=body||{};
+  if(!siteUser||payload?.actorEmail!=='arnoud@stunnenberg.nl')return out({error:'Alleen de interne beheerder kan dit uitvoeren.'},403);
+  if(!legacy&&(action!=='write'||!['dossiers','requests'].includes(payload.kind)||payload.deleted!==false||
+   !await signedInOwner(request,siteUser)))return out({error:'Geen toegang.'},403);
+  try{
  if(action==='approve-print-price'){
  const d=payload.decision;
  if(!d||typeof d.sourceId!=='string'||d.sourceId.length>200||!Number.isSafeInteger(d.customerNumber)||d.customerNumber<0||!Number.isFinite(d.net)||d.net<=10000||![d.markup,d.discount].every(v=>Number.isFinite(v)&&v>=0&&v<=100))return out({error:'Controleer de netto inkoop, opslag en korting.'},422);
  const approval={decision:{sourceId:d.sourceId,customerNumber:d.customerNumber,net:d.net,markup:d.markup,discount:d.discount},by:'Arnoud',actor:siteUser,at:new Date().toISOString()};
  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(request.headers.get('x-personnel-gateway')),{name:'HMAC',hash:'SHA-256'},false,['sign']);approval.proof=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(JSON.stringify(stable(approval))))),b=>b.toString(16).padStart(2,'0')).join('');return out({approval});
  }
-
  if(action==='access-order-archive'){
   const {kind,digest,part}=payload;
   if(!['orders','planning'].includes(kind))return out({error:'Onbekend archief.'},400);
@@ -34,6 +57,18 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
   return rows[0]?out(rows[0]):out({error:'Archiefdeel ontbreekt.'},404);
  }
  if(action==='status'){const counts={};for(const [kind,table] of Object.entries(TABLES)){const records=await db(table,{query:'?select=id&deleted=eq.false&limit=1'});counts[kind]=records.length>0;}return out({available:true,hasData:Object.values(counts).some(Boolean),collections:counts});}
+ if(action==='archive-request'){
+  const {id,groupRevision,lines}=payload;
+  if(typeof id!=='string'||!id||id.length>150||groupRevision!==null&&(!Number.isSafeInteger(groupRevision)||groupRevision<1)||
+     !lines||typeof lines!=='object'||Array.isArray(lines)||!Object.keys(lines).length||
+     Object.entries(lines).some(([key,revision])=>!key||key.length>150||!Number.isSafeInteger(revision)||Number(revision)<1))
+   return out({error:'Ongeldige aanvraagversie.'},400);
+ }
+ const orderActions={'register-invoice':'portal_register_invoice','register-credit-notes':'portal_register_credit_notes','add-order-repair':'portal_add_order_repair','paste-order-line':'portal_paste_order_line','archive-request':'portal_archive_request'};
+ if(Object.hasOwn(orderActions,action)){
+  try{return out(await db('rpc/'+orderActions[action],{method:'POST',data:{p_payload:payload,p_actor:siteUser}}));}
+  catch(e){if(['22023','40001','23505'].includes(e.code)&&typeof e.invoiceMessage==='string')return out({error:e.invoiceMessage},e.code==='22023'?422:409);throw e;}
+ }
  if(action==='create-order'){
  const sourceKey=String(payload.sourceKey||''),expected=payload.expected,values=payload.values||{};
  if(!/^(dossier|request):.{1,150}$/.test(sourceKey)||!expected||!expected.lines||typeof expected.lines!=='object'||Array.isArray(expected.lines)||!Object.keys(expected.lines).length||Object.keys(expected.lines).length>100||Object.values(expected.lines).some(n=>!Number.isSafeInteger(n)||n<1)||sourceKey.startsWith('dossier:')&&(!Number.isSafeInteger(expected.header)||expected.header<1))return out({error:'Ongeldige bronversie.'},400);
@@ -54,6 +89,7 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
  const p=data.printCalculation.pricing,net=Math.round((data.printCalculation.components||[]).filter(c=>c.kind==='print').reduce((s,c)=>s+Number(String(c.purchase).replace(',','.')),0)*100)/100;
  const agreementRows=customer>0?await db(TABLES.customerRecords,{query:'?id=eq.'+encodeURIComponent(customer+':company:default')+'&select=data,deleted'}):[],agreement=agreementRows[0]?.deleted?null:agreementRows[0]?.data?.values,hasDiscount=typeof agreement?.printDiscountEnabled==='boolean'?agreement.printDiscountEnabled:customer===3932;
  if(!hasDiscount&&net>10000){
+ if(!legacy)return out({error:'Voor deze drukwerkprijs is een bestaande goedkeuringskoppeling nodig.'},422);
  const a=p.approval;if(!a?.proof||a.by!=='Arnoud'||a.decision?.sourceId!==(kind==='orders'?data.sourceRequestId:id)||a.decision?.customerNumber!==customer||a.decision?.net!==net||a.decision?.markup!==Number(String(p.manualMarkup).replace(',','.'))||a.decision?.discount!==Number(String(p.discountOverride).replace(',','.')))return out({error:'Arnoud moet deze drukwerkprijs expliciet bevestigen.'},422);
  const {proof,...signed}=a,key=await crypto.subtle.importKey('raw',new TextEncoder().encode(request.headers.get('x-personnel-gateway')),{name:'HMAC',hash:'SHA-256'},false,['verify']);if(!/^[a-f0-9]{64}$/.test(proof)||!await crypto.subtle.verify('HMAC',key,Uint8Array.from(proof.match(/../g),x=>parseInt(x,16)),new TextEncoder().encode(JSON.stringify(stable(signed)))))return out({error:'De prijsbevestiging van Arnoud is niet geldig. Bevestig opnieuw.'},422);
  }
@@ -69,6 +105,8 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
  const po=await poState({...old,po:data.po});data.poRequired=po.required;data.poWorkflow??={};
  for(const key of ['orderOverride','deliveryOverride']){const value=data.poWorkflow[key],was=old.poWorkflow?.[key];if(value&&!identical(value,was)){if(!String(value.reason||'').trim()||String(value.reason).length>4000)return out({error:'Vul de reden voor het forceren door Arnoud in.'},422);data.poWorkflow[key]={at:new Date().toISOString(),reason:String(value.reason).trim(),by:'Arnoud',actor:siteUser};}}
  if(po.missing&&data.poWorkflow.deliveryReleasedAt&&!data.poWorkflow.deliveryOverride?.reason)return out({error:'PO ontbreekt: Arnoud moet aflevering afzonderlijk forceren.'},422);
+ if(!identical(data.billingWorkflow?.creditNotes||[],old.billingWorkflow?.creditNotes||[]))
+  return out({error:'Creditfacturen kunnen alleen via de centrale factuuractie worden gewijzigd.'},409);
  const fiscalChanged=(['invoiced','invoicePending'].includes(data.status)&&data.status!==old.status)||!identical(data.billingWorkflow?.invoice,old.billingWorkflow?.invoice)||!identical(data.billingWorkflow?.yukiFiat,old.billingWorkflow?.yukiFiat)||data.invoiceNumber!==old.invoiceNumber;
  if(po.missing&&fiscalChanged)return out({error:'Factureren geblokkeerd: verplicht PO-nummer ontbreekt.'},422);
  row.data={...data,poWorkflow:data.poWorkflow};
@@ -111,7 +149,7 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
  }
 
  let result;
- if(expected===0){result=await db(table,{method:'POST',data:row});}else{result=await db(table,{method:'PATCH',query:'?id=eq.'+encodeURIComponent(id)+'&revision=eq.'+expected,data:row});if(!result.length)return out({error:'Dit record is elders gewijzigd. Haal de centrale gegevens opnieuw op; je lokale kopie is behouden.',conflict:true,id,kind},409);}
+ if(expected===0){result=await db(table,{method:'POST',data:row});}else{result=await db(table,{method:'PATCH',query:'?id=eq.'+encodeURIComponent(id)+'&revision=eq.'+expected+(legacy?'':'&deleted=eq.false'),data:row});if(!result.length)return out({error:'Dit record is elders gewijzigd. Haal de centrale gegevens opnieuw op; je lokale kopie is behouden.',conflict:true,id,kind},409);}
  return out({ok:true,id,kind,revision:result[0].revision,data:result[0].data});
  }catch(e){if(e.code==='40001')return out({error:'De aanvraag of calculatie is gewijzigd. Haal de centrale gegevens opnieuw op en controleer de order.',conflict:true},409);if(e.code==='22023'||e.code==='22P02'||e.code==='22007'||e.code==='22008')return out({error:'Controleer klant, akkoord, leverdatum en de volledige gecontroleerde calculatie.'},422);if(e.code==='23505')return out({error:'Dit record bestaat al centraal. Je lokale kopie is behouden.',conflict:true},409);return out({error:'Centrale opslag is niet bereikbaar. Je lokale kopie blijft behouden.'},503);}};
 }
