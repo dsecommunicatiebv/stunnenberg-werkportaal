@@ -245,7 +245,7 @@ export function createWorker(assets={},options={}){
   if(!parts)return json({error:'De projectmap past niet bij de afgesproken orderstructuur.'},400);
   if(typeof options.createProjectFolders==='function'){
    try{await options.createProjectFolders(parts);return json({ready:true});}
-   catch{return json({error:'De projectmappen konden niet op P: worden aangemaakt.'},503);}
+   catch(error){return json({error:error.code==='PROJECTS_OFFLINE'?error.message:'De projectmappen konden niet op P: worden aangemaakt.'},503);}
   }
   const service=env.CUSTOMER_HTTP_PROJECTS;
   if(!service)return json({error:'De P:-schijf is in deze omgeving nog niet aangesloten.'},503);
@@ -265,7 +265,7 @@ export function createWorker(assets={},options={}){
   if(!parts)return json({error:'Kies een map onder P:\\Projects.'},400);
   if(typeof options.projectFolders==='function'){
    try{return json(await options.projectFolders(parts,{countOnly}));}
-   catch(error){return json({error:error.code==='ENOENT'?'Deze projectmap is niet gevonden.':'De projectmap kon niet worden gelezen.'},error.code==='ENOENT'?404:503);}
+   catch(error){return json({error:error.code==='ENOENT'?'Deze projectmap is niet gevonden.':error.code==='PROJECTS_OFFLINE'?error.message:'De projectmap kon niet worden gelezen.'},error.code==='ENOENT'?404:503);}
   }
   const service=env.CUSTOMER_HTTP_PROJECTS;
   if(!service)return json({error:'De verbinding met de Projects-map op P: is nog niet ingesteld.'},503);

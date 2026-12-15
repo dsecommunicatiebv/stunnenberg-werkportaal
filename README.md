@@ -45,3 +45,22 @@ vier Microsoft 365-instellingen (`INVOICE_MAIL_TENANT_ID`,
 `INVOICE_MAIL_SENDER`). Na toekenning van verzendrecht op de afzender kan
 `QUOTE_TEST_MAIL_ENABLED` op de webservice op `true`. De server gebruikt
 uitsluitend `info@stunnenberg.nl` als ontvanger.
+
+## P:-schijf koppelen
+
+De webservice op Render gebruikt `PROJECTS_CONNECTOR_TOKEN` met 32 willekeurige
+bytes in hex op de webservice. De Windows-koppeling loopt via uitgaand HTTPS
+naar het Werkportaal. Laat de Windows-agent draaien op een pc of server die
+de map `P:\Projects` al kan lezen en er submappen in mag maken. Gebruik voor
+onbeheerd draaien het UNC-pad van de Projects-map onder een Windows-account
+met toegang tot die map.
+
+Download [p-schijf-koppeling.ps1](https://app.stunnenberg.nl/p-schijf-koppeling.ps1)
+en start het script op Windows vanuit PowerShell. Geef het pad naar de
+Projects-map en de overeenkomende koppelsleutel op wanneer het script daarom
+vraagt. De sleutel is een geheime Render-variabele en gaat niet in GitHub of
+in de chat. Het agentvenster moet voor de eerste test open blijven.
+
+Deze koppeling gebruikt één webservice-instantie op Render. Na een onderbreking
+kan de opdracht vanuit het Werkportaal opnieuw worden uitgevoerd. De agent
+kan mappen aanmaken en mapnamen en bestandstellingen ophalen binnen Projects.

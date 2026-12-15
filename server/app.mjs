@@ -11,6 +11,7 @@ import {createAccessInvoiceLookup} from './access-invoice-source.mjs';
 import {createAccessOrderEdits} from './access-order-edits.mjs';
 import {withCentralInvoiceBilling} from './customer-directory.mjs';
 import {createWorkInvoiceApi} from './work-invoices.mjs';
+import {createProjectConnector} from './project-connector.mjs';
 import {createQuoteTestMail} from './quote-test-mail.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
 const proboRelationNumber=5475;
@@ -51,7 +52,12 @@ export function projectCreator(directory){
   for(const folder of orderProjectSubfolders)await directoryAt(current,folder);
  };
 }
-export function createApp(config,{auth,assets={},data={},worker=createWorker(assets,{...data,projectFolders:projectReader(config.projectsDir),createProjectFolders:projectCreator(config.projectsDir)})}={}){
+export function createApp(config,{auth,assets={},data={},worker}={}){
+ const projects=createProjectConnector(config.projectsConnectorToken);
+ worker??=createWorker(assets,{...data,
+  projectFolders:projectReader(config.projectsDir)??projects?.read,
+  createProjectFolders:projectCreator(config.projectsDir)??projects?.create
+ });
  const supplierAccess=createSupplierAccess(config,data);
  const rosterStore=config.rosterAccessGatewayKey?createRosterStore(config):null;
  const personnelAccess=config.personnelAccessGatewayKey?createPersonnelAccessStore(config):null;
@@ -83,6 +89,8 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
    const url=new URL(request.url);
    if(url.pathname==='/healthz')result=new Response('ok');
    else if(url.origin!==config.origin)result=json('Ongeldige host.',400);
+   else if(url.pathname.startsWith('/api/internal/project-connector/'))result=projects?
+    await projects.handle(request):json('De Windows-koppeling is nog niet ingesteld.',503);
    else if(!['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'].includes(request.method))result=json('Verkeerde methode.',405);
    else if(!['GET','HEAD','OPTIONS'].includes(request.method)&&request.headers.get('origin')!==config.origin)result=json('Niet toegestaan.',403);
    else if(url.pathname==='/login'&&request.method==='GET'){
