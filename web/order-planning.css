@@ -68,22 +68,25 @@
 .op-order-summary p {margin:0 0 10px; color:#6f7068}
 .op-milestones{
  display:grid;
- max-width:790px;
- gap:6px;
- margin-bottom:12px;
+ justify-items:start;
+ gap:4px;
+ margin-bottom:6px;
 }
 .op-milestones label{
  display:grid;
- grid-template-columns:minmax(0,1fr) minmax(8rem,42%);
+ grid-template-columns:12rem 6.7rem;
  align-items:center;
- gap:3px 12px;
- font-size:.875rem;
+ gap:4px 8px;
+ font-size:.85rem;
 }
-.op-milestones label>span,.op-milestones small{font-size:inherit;margin:0}
-.op-milestones .field{width:100%;min-height:34px;margin:0;padding:4px 8px;font-size:.875rem}
-.op-milestones label small{grid-column:2;font-size:.75rem}
-.op-delivery-milestone{display:flex;flex-wrap:wrap;align-items:end;gap:6px 8px}
-.op-delivery-milestone label{flex:1 0 100%}
+.op-milestones label>span{font-size:inherit;margin:0}
+.op-milestones .field{min-height:29px;height:29px;margin:0;padding:3px 6px;font-size:.85rem}
+.op-delivery-milestone{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.op-delivery-milestone .btn{min-height:29px;padding:4px 8px;font-size:.8rem}
+#order-plan-form input[data-date]{width:6.7rem;max-width:100%;font-variant-numeric:tabular-nums}
+@media(max-width:480px){
+ .op-milestones label{grid-template-columns:minmax(0,10.5rem) 6.7rem}
+}
 .op-proposal{margin-top:4px}
 #order-plan-form .op-main-row{
  grid-template-columns:minmax(8rem,1.3fr) 4rem minmax(7rem,.85fr) minmax(9.4rem,1fr) minmax(7.5rem,1fr);
@@ -132,3 +135,11 @@
  .op-line-header{display:flex}
  .op-line-header strong,.op-line-header small{margin:0}
 }
+
+.op-montage-crew{display:flex;flex-wrap:wrap;gap:1px 5px;padding:0;border:0;margin:0;min-inline-size:0}
+.op-montage-crew legend{padding:0;margin:0 0 1px;color:#6e7066;font-size:10px}
+.op-montage-crew label{display:flex;align-items:center;gap:2px;white-space:nowrap;font-size:11px}
+.op-montage-crew input{margin:0}
+.op-row-badges .textlink{font-size:11px;padding:0;margin-right:5px}
+.op-deferred-row{display:flex;flex-wrap:wrap;align-items:center;gap:3px 10px;font-size:12px;background:#fafaf5}
+.op-deferred-row small{color:#526055}

@@ -1,6 +1,24 @@
 // Browser-local order/work planning. Calculation input is read, never edited here.
 const OrderPlanning=(()=>{
- const works=[['design','Opmaak / ontwerp','Studio',''],['prepress','Prepress','Logistiek',''],['preprint','Preprint','Logistiek',''],['print','Printen Colorado','Logistiek','Colorado'],['cut','Snijden Summa rol','Logistiek','Summa rol'],['laminate','Lamineren','Logistiek','Laminator'],['flat','Snijden / contouren vlakbed','Logistiek','Summa F1612'],['pel','Pellen','Logistiek',''],['apply','Appliceren','Logistiek',''],['complete','Completeren / afwerken','Logistiek',''],['workshop','Werkplaats / montage','Montage',''],['travel','Reizen','Montage',''],['location','Montage op locatie','Montage',''],['pack','Verpakken','Logistiek',''],['delivery','Afleveren / verzenden','Logistiek',''],['saw','Zagen','Logistiek','Frees / zaag'],['mill','Frezen','Logistiek','Frees / zaag'],['bend','Buigen','Logistiek',''],['spray','Spuiten','Montage',''],['tint','Ramen tinten','Montage',''],['other','Andere werkzaamheden','Logistiek','']];
+ const works=[
+  ['design','Opmaak / ontwerp','Studio',''],['prepress','Prepress','Logistiek',''],
+  ['preprint','Preprint','Logistiek',''],['external','Werk derden','Logistiek',''],
+  ['print','Printen Colorado','Logistiek','Colorado'],['laminate','Lamineren','Logistiek','Laminator'],
+  ['flat','Snijden / contouren vlakbed','Logistiek','Summa F1612'],['cut','Snijden Summa rol','Logistiek','Summa rol'],
+  ['pel','Pellen','Logistiek',''],['saw','Zagen','Logistiek','Frees / zaag'],['mill','Frezen','Logistiek','Frees / zaag'],
+  ['bend','Buigen','Logistiek',''],['apply','Appliceren','Logistiek',''],['complete','Completeren / afwerken','Logistiek',''],
+  ['spray','Spuiten','Montage',''],['tint','Ramen tinten','Montage',''],['pack','Verpakken','Logistiek',''],
+  ['workshop','Werkplaats / montage','Montage',''],['travel','Reizen','Montage',''],
+  ['location','Montage op locatie','Montage',''],['delivery','Afleveren / verzenden','Logistiek',''],
+  ['other','Andere werkzaamheden','Logistiek','']
+ ];
+ const isExternal=row=>row.code==='external'||row.code==='prepress'&&Boolean(row.purchaseSupplier||row.purchaseExternal);
+ function workOrder(row){
+  const code=isExternal(row)?'external':row.code==='cut'?'flat':row.code;
+  return works.findIndex(work=>work[0]===code)+1;
+ }
+ const canDivide=row=>['design','workshop','location'].includes(row.code);
+ const montageCrew=row=>row.dept==='Montage'&&['workshop','location'].includes(row.code);
  const people={Studio:['Jennifer','Luc'],Logistiek:['Luc','Jennifer'],Montage:['Berry','Jeffrey','John','Thom']};
  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const preferredDepartment=dept=>dept==='Studio'||dept==='Logistiek'?people[dept].slice(0,1):[];
@@ -69,19 +87,34 @@ const OrderPlanning=(()=>{
    const code=prepress?'prepress':(typeof MasterData!=='undefined'?MasterData.planningCode(kind):'')||codes[kind];
    const hours=num(prepress?article.calculation.prepressHours:article.calculation.hours);
    if(!code||!(hours>0))continue;
-   const task=grouped.get(code)||{hours:0,notes:[]};
+   const task=grouped.get(code)||{hours:0,notes:[],purchases:[],internal:false};
    task.hours+=hours;
-   task.notes.push([article.description,prepress?(article.calculation.supplierName||article.calculation.supplier):''].filter(Boolean).join(' · '));
+   const vendor=article.calculation.supplierName||article.calculation.supplier;
+   task.notes.push([article.description,prepress?vendor:''].filter(Boolean).join(' · '));
+   if(prepress)task.purchases.push({name:String(vendor||'').trim(),description:article.description});
+   else task.internal=true;
    grouped.set(code,task);
   }
-  for(const [code,task] of grouped)add(code,task.hours,task.notes.join(' / '));
+  for(const [code,task] of grouped){
+   add(code,task.hours,task.notes.join(' / '));
+   if(!task.purchases.length||task.internal)continue;
+   const vendors=[...new Set(task.purchases.map(purchase=>purchase.name).filter(Boolean))];
+   Object.assign(out.at(-1),{purchaseExternal:true,
+    purchaseItem:task.purchases.map(purchase=>purchase.description).filter(Boolean).join(' / '),
+    purchaseSupplier:vendors.length===1?vendors[0]:''});
+  }
  }
  else if(line.calculation?.workThirdParty){
   const parts=(line.calculation.parts||[]).filter(part=>num(part.prepressHours)>0);
   add('prepress',parts.reduce((sum,part)=>sum+num(part.prepressHours),0),parts.map(part=>[part.subject,part.supplierName].filter(Boolean).join(' · ')).join(' / '));
+  if(parts.length){
+   const vendors=[...new Set(parts.map(part=>String(part.supplierName||'').trim()).filter(Boolean))];
+   Object.assign(out.at(-1),{purchaseExternal:true,purchaseItem:parts.map(part=>part.subject).filter(Boolean).join(' / '),
+    purchaseSupplier:vendors.length===1?vendors[0]:''});
+  }
  }
  else if(line.calculation){for(const l of line.calculation.lines||[]){if(l.planningExtraId)continue;const code=(typeof MasterData!=='undefined'?MasterData.planningCode(l.tariff):'')||({1:'design',2:'prepress',3:'laminate',4:'pel',7:'travel',8:'workshop',9:'workshop',10:'location',11:'complete',12:'other',13:'design',18:'cut',19:'flat',20:'flat',21:'complete',23:'delivery',24:'print',25:'apply',26:'pel',27:'design',28:'design',29:'preprint',30:'workshop',32:'mill'})[Number(l.tariff)];if(code)add(code,l.qty,l.description);}}
- const savedCalc=line.vehicleCalculation||line.displayCalculation||line.printCalculation||line.clothCalculation||line.calculation;for(const x of savedCalc?.planningExtras||[]){if(!out.some(r=>r.extraId===x.id))add(x.code,x.duration??x.hours,'Extra uit planning');}return out.map(r=>({...r,customerNumber:line.customerNumber||0,date:'',start:'',people:preferred(r.code),overtimeHours:0,priorityRank:'',priorityNote:'',fixed:false,enabled:true,instructions:(line.calculation?.articleBased?line.memo||line.regelmemo:'')||line.description||'',sourceAddress:structuredClone(line.executionAddress||null),executionMode:line.executionMode||''}));}
+ const savedCalc=line.vehicleCalculation||line.displayCalculation||line.printCalculation||line.clothCalculation||line.calculation;for(const x of savedCalc?.planningExtras||[]){if(!out.some(r=>r.extraId===x.id))add(x.code,x.duration??x.hours,'Extra uit planning');}return out.map(r=>({...r,sequence:workOrder(r),customerNumber:line.customerNumber||0,date:'',start:'',people:preferred(r.code),overtimeHours:0,priorityRank:'',priorityNote:'',fixed:false,enabled:true,instructions:(line.calculation?.articleBased?line.memo||line.regelmemo:'')||line.description||'',sourceAddress:structuredClone(line.executionAddress||null),executionMode:line.executionMode||''}));}
  const workCode=p=>p.workCode||works.find(w=>w[1]===p.action)?.[0]||(/DTP|opmaak|ontwerp|vormgeving/i.test(p.action||'')?'design':/prepress/i.test(p.action||'')?'prepress':'');
  const eligibleTasks=g=>(g.lines||[]).flatMap(line=>proposals(line));
  const inactiveTask=task=>cancelled(task)||task.deleted||task.deletedAt||['deleted','verwijderd','lost','declined'].includes(String(task.status||'').toLowerCase());
@@ -145,7 +178,7 @@ const OrderPlanning=(()=>{
   }
   return rows;
  }
- function draft(data,g){const tasks=eligibleTasks(g),ids=new Set(g.lines.filter(availableLine).map(line=>String(line.id))),existing=(data.plan||[]).filter(p=>same(p,g)&&ids.has(String(p.sourceLineId||p.order))&&(p.manualExtra||tasks.some(t=>String(t.lineId)===String(p.sourceLineId||p.order)&&t.code===workCode(p))));if(existing.length){const mapped=existing.map(p=>({...Object.fromEntries(Object.entries(tasks.find(t=>String(t.lineId)===String(p.sourceLineId||p.order)&&t.code===workCode(p))||{}).filter(([k])=>k.startsWith('purchase'))),...structuredClone(p),key:uid(),planId:p.id,originalDate:p.date,lineId:p.sourceLineId||p.order,label:p.subject,code:workCode(p),sequence:p.workSequence||tasks.find(t=>String(t.lineId)===String(p.sourceLineId||p.order)&&t.code===workCode(p))?.sequence||1,budgetHours:p.budgetHours??tasks.find(t=>String(t.lineId)===String(p.sourceLineId||p.order)&&t.code===workCode(p))?.budgetHours??null,priorityRank:p.priorityRank||'',priorityNote:p.priorityNote||'',overtimeHours:p.overtimeHours||0,fixed:!!p.hard,enabled:true,endTime:p.planningTimeBasis==='end'?endFromStart(p):''}));return shareVehicleDates([...mapped,...tasks.filter(t=>!mapped.some(r=>String(r.lineId)===String(t.lineId)&&r.code===t.code))],g.lines);}return tasks;}
+ function draft(data,g){const tasks=eligibleTasks(g),ids=new Set(g.lines.filter(availableLine).map(line=>String(line.id))),existing=(data.plan||[]).filter(p=>same(p,g)&&ids.has(String(p.sourceLineId||p.order))&&(p.manualExtra||tasks.some(t=>String(t.lineId)===String(p.sourceLineId||p.order)&&t.code===workCode(p))));if(existing.length){const mapped=existing.map(p=>({...Object.fromEntries(Object.entries(tasks.find(t=>String(t.lineId)===String(p.sourceLineId||p.order)&&t.code===workCode(p))||{}).filter(([k])=>k.startsWith('purchase'))),...structuredClone(p),key:uid(),planId:p.id,originalDate:p.date,lineId:p.sourceLineId||p.order,label:p.subject,code:workCode(p),sequence:p.workSequence||tasks.find(t=>String(t.lineId)===String(p.sourceLineId||p.order)&&t.code===workCode(p))?.sequence||1,budgetHours:p.budgetHours??tasks.find(t=>String(t.lineId)===String(p.sourceLineId||p.order)&&t.code===workCode(p))?.budgetHours??null,priorityRank:p.priorityRank||'',priorityNote:p.priorityNote||'',overtimeHours:p.overtimeHours||0,fixed:!!p.hard,enabled:true,endTime:p.planningTimeBasis==='end'?endFromStart(p):''}));return shareVehicleDates([...mapped.map(row=>({...row,sequence:workOrder(row)})),...tasks.filter(t=>!mapped.some(r=>String(r.lineId)===String(t.lineId)&&r.code===t.code))],g.lines);}return tasks;}
  function outside(data,g,editable=[]){const ids=new Set(editable.map(r=>r.planId).filter(Boolean));return (data.plan||[]).filter(p=>!ids.has(p.id)&&!p.done&&!p.parked);}
  function compare(a,b){return String(a.date).localeCompare(String(b.date))||rank(a)-rank(b)||(a.sort||0)-(b.sort||0);}
  function validations(rows,data,g,options={}){const errors=[],enabled=rows.filter(r=>r.enabled),eligible=eligibleTasks(g);const datesByWork=new Map();for(const row of enabled){
@@ -184,11 +217,11 @@ const OrderPlanning=(()=>{
  const hasOpmaak=tasks=>tasks.some(task=>task.code==='design');
  function preparation(row,g,rows){
   if(row.dept==='Studio')return true;
-  if(row.code!=='prepress')return false;
-  return supplierTask(row,g)?!hasOpmaak(rows):!rows.some(task=>task.lineId===row.lineId&&task.dept==='Studio');
+  if(row.code!=='prepress'&&row.code!=='external')return false;
+  return isExternal(row)?!hasOpmaak(rows):!rows.some(task=>task.lineId===row.lineId&&task.dept==='Studio');
  }
  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
- function allPeople(data,dept,date){const dynamic=typeof PlanningCapacity!=='undefined'?PlanningCapacity.names(dept,date?[date]:[]):null;return [...new Set([...(dynamic||people[dept]||[]),...(preferredDepartment(dept).length?people[dept]:[]),...(data.plan||[]).filter(p=>p.dept===dept).flatMap(p=>p.people||[])])].filter(n=>!['degan','niels','medewerker productie'].includes(n.toLowerCase()));}
+ function allPeople(data,dept,date){const dynamic=typeof PlanningCapacity!=='undefined'?PlanningCapacity.names(dept,date?[date]:[]):null;return [...new Set([...(dynamic||people[dept]||[]),...(preferredDepartment(dept).length||dept==='Montage'?people[dept]:[]),...(data.plan||[]).filter(p=>p.dept===dept).flatMap(p=>p.people||[])])].filter(n=>!['degan','niels','medewerker productie'].includes(n.toLowerCase()));}
  function load(data,g,rows,r,date,capacity){const all=[...outside(data,g,rows),...rows.filter(p=>p.enabled&&p.key!==r.key&&!p.done&&!p.parked)],who=r.people||[];const duration=num(r.hours)||0;const metrics=who.length?who.map(name=>{const source=capacity.person(name,date),available=source?.available;const planned=all.filter(p=>p.date===date&&(p.people||[]).includes(name)).reduce((n,p)=>n+Number(p.hours||0),0);return {name,available,planned,extra:duration,source};}):[{name:r.dept+' (nog niet toegewezen)',available:capacity.day(r.dept,date)?.available,planned:all.filter(p=>p.date===date&&p.dept===r.dept).reduce((n,p)=>n+Number(p.hours||0)*Math.max(1,p.people?.length||0),0),extra:duration,source:null}];return metrics;}
  function suggest(rows,data,g,r,dates,capacity,target=(typeof MasterData!=='undefined'?MasterData.get('planningTarget',80)/100:.8),options={}){
   const day=options.today||today(),later=rows.filter(p=>p.enabled&&p.lineId===r.lineId&&Number(p.sequence)>Number(r.sequence)&&p.date);
@@ -275,7 +308,7 @@ const OrderPlanning=(()=>{
  const proof=proofState(related),existing=proof.task;
  const hasDesign=eligible.some(task=>String(task.lineId)===String(r.lineId)&&task.code==='design');
  p={createdAt:new Date().toISOString(),plannedAt:new Date().toISOString(),id:typeof CloudStorage!=='undefined'?CloudStorage.nextPlanId():nextId,done:false,worked:0,parked:false,logs:[],proof:proof.state==='proef ok'?'proef OK':proof.state||(hasDesign?'opmaak loopt':'geen proef'),
- proofChangedAt:existing?.proofChangedAt||'',proofSentAt:proof.sentAt,proofOkAt:proof.okAt,sort:next,orderregelid:r.lineId};data.plan??=[];data.plan.push(p);}if(typeof PrintOrderPlanning!=='undefined'){if(PrintOrderPlanning.is(r,g.route))Object.assign(p,PrintOrderPlanning.values({...r,route:g.route}));else if(!PrintOrderPlanning.isPrepress(r)&&PrintOrderPlanning.isPrepress(p))clearOrdering(p);}Object.assign(p,{planningGroup:g.key,orderNumber:g.number,order:r.order||((data.orders||[]).some(o=>String(o.id)===String(r.lineId))?r.lineId:g.number+' / '+r.lineId),sourceLineId:r.lineId,route:g.route.toLowerCase(),client:g.client,subject:r.label||g.title,dept:r.dept,action:r.action,workCode:r.code,workSequence:Number(r.sequence),budgetHours:r.budgetHours,date:r.date,start:r.start||'',planningTimeBasis:r.planningTimeBasis==='end'?'end':'start',hours:num(r.hours),people:[...r.people],machine:r.machine||'',hard:!!r.fixed,instructions:r.instructions||'',priorityRank:r.priorityRank===''?null:Number(r.priorityRank),priorityNote:r.priorityNote||'',overtimeHours:num(r.overtimeHours||0),manualExtra:!!r.manualExtra,extraId:r.extraId||'',extraRate:r.extraRate??'',extraInCalculation:!!r.extraInCalculation,extraDecisionFingerprint:r.extraDecisionFingerprint||'',forcedToday:r.forcedToday||false,forcedTodayOn:r.forcedTodayOn||'',forcedTodayReason:r.forcedTodayReason||'',executionAddress:r.executionAddress||r.sourceAddress||p.executionAddress||null,executionMode:r.executionMode||p.executionMode||'',address:r.address||p.address||(r.code==='workshop'?'Werkplaats Stunnenberg, Elst':'')});}return data;}
+ proofChangedAt:existing?.proofChangedAt||'',proofSentAt:proof.sentAt,proofOkAt:proof.okAt,sort:next,orderregelid:r.lineId};data.plan??=[];data.plan.push(p);}if(typeof PrintOrderPlanning!=='undefined'){if(PrintOrderPlanning.is(r,g.route))Object.assign(p,PrintOrderPlanning.values({...r,route:g.route}));else if(!PrintOrderPlanning.isPrepress(r)&&(PrintOrderPlanning.isPrepress(p)||PrintOrderPlanning.is(p)))clearOrdering(p);}Object.assign(p,{planningGroup:g.key,orderNumber:g.number,order:r.order||((data.orders||[]).some(o=>String(o.id)===String(r.lineId))?r.lineId:g.number+' / '+r.lineId),sourceLineId:r.lineId,route:g.route.toLowerCase(),client:g.client,subject:r.label||g.title,dept:r.dept,action:r.action,workCode:r.code,workSequence:Number(r.sequence),budgetHours:r.budgetHours,date:r.date,start:r.start||'',planningTimeBasis:r.planningTimeBasis==='end'?'end':'start',hours:num(r.hours),people:[...r.people],machine:r.machine||'',hard:!!r.fixed,instructions:r.instructions||'',priorityRank:r.priorityRank===''?null:Number(r.priorityRank),priorityNote:r.priorityNote||'',overtimeHours:num(r.overtimeHours||0),manualExtra:!!r.manualExtra,extraId:r.extraId||'',extraRate:r.extraRate??'',extraInCalculation:!!r.extraInCalculation,extraDecisionFingerprint:r.extraDecisionFingerprint||'',forcedToday:r.forcedToday||false,forcedTodayOn:r.forcedTodayOn||'',forcedTodayReason:r.forcedTodayReason||'',executionAddress:r.executionAddress||r.sourceAddress||p.executionAddress||null,executionMode:r.executionMode||p.executionMode||'',address:r.address||p.address||(r.code==='workshop'?'Werkplaats Stunnenberg, Elst':'')});}return data;}
  let active=null,rows=[],productionForecast=null,proposedDates=new Map(),target=(typeof MasterData!=='undefined'?MasterData.get('planningTarget',80)/100:.8),search='',queueFilter='new',seq=0,forceToday=false,forceReason='',saving=false,originView='Orders inplannen';const disclosure=new Set();
  const testDrafts=new Map();
  function testOrders(){
@@ -441,7 +474,7 @@ const OrderPlanning=(()=>{
  async function saveCompletion(key,department=''){if(clientMode||completing)return false;completing=true;const button=document.querySelector('[data-op-complete-save]');if(button){button.disabled=true;button.textContent='Productie afmelden…';}let local=false;const orderNumber=groups(db).find(g=>g.key===key)?.number;try{const proposed=structuredClone(db);completeProduction(proposed,key,undefined,department);localStorage.setItem('dse-prototype-v1',JSON.stringify(typeof QuickCalculations==='undefined'?proposed:QuickCalculations.persistentSnapshot(proposed)));db=proposed;local=true;if(typeof CloudStorage==='undefined')throw Error('Centrale opslag is niet aangesloten.');await CloudStorage.sync();if(typeof CloudStorage.snapshot==='function'){const managed=CloudStorage.snapshot(),g=groups(db).find(g=>g.key===key);if(g&&(db.plan||[]).filter(p=>same(p,g)&&(!department||p.dept===department)).some(p=>!managed.has('plan|'+p.id)))throw Error('Deze oudere order staat nog alleen lokaal. Neem hem eerst centraal over.');}closeModal();if(completionOrigin==='Overzicht'&&typeof ActionLists!=='undefined')ActionLists.resume(department?'planned':'invoice','order:'+orderNumber,department||'Alles');else{view='Orders inplannen';queueFilter='planned';render();markSelection(true);}const release=typeof ActionLists==='undefined'?'':ActionLists.releaseButton(orderNumber);if(release)showModal('Afmelding opgeslagen',`<div class="actions">${release}<button type="button" class="btn" data-action="close">Sluiten</button></div>`,'Order '+esc(orderNumber));else toast(department?department+' afgemeld.':'Productie afgemeld. De order blijft zichtbaar tot facturering.');return true;}catch(e){const box=document.querySelector('[data-op-complete-error]');if(box){box.hidden=false;box.textContent=(local?'De lokale afmelding is bewaard; centraal opslaan is niet bevestigd. ':'')+e.message;}return false;}finally{completing=false;if(button){button.disabled=false;button.textContent='Productie afmelden';}}}
  document.addEventListener('submit',e=>{if(e.target.id!=='op-complete-form')return;e.preventDefault();saveCompletion(e.target.dataset.key,e.target.dataset.department);});
  function clearOrdering(row){for(const key of Object.keys(row))if(key.startsWith('purchase')||key==='productionStartDate')delete row[key];}
- function applyOrdering(r,line,reset=false){if(reset)clearOrdering(r);if(r.code!=='prepress'||typeof PrintOrderPlanning==='undefined')return r;const derived=PrintOrderPlanning.fromLine(line);if(!derived)return r;const saved=Object.fromEntries(Object.entries(r).filter(([k])=>k.startsWith('purchase')));Object.assign(r,derived,saved,{purchaseExternal:derived.purchaseExternal,customerNumber:line.customerNumber||r.customerNumber||0});return r;}
+ function applyOrdering(r,line,reset=false){if(reset)clearOrdering(r);if(!['prepress','external'].includes(r.code)||typeof PrintOrderPlanning==='undefined')return r;const derived=PrintOrderPlanning.fromLine(line);if(!derived)return r;const saved=Object.fromEntries(Object.entries(r).filter(([k])=>k.startsWith('purchase')));Object.assign(r,derived,saved,{purchaseExternal:r.code==='external'||derived.purchaseExternal,customerNumber:line.customerNumber||r.customerNumber||0});return r;}
  function markSelection(scroll=false){let selected=null;for(const el of document.querySelectorAll?.('[data-op-order-key]')||[]){const yes=el.dataset.opOrderKey===active?.key;el.classList.toggle('op-last-selected',yes);if(yes){el.setAttribute('aria-current','true');selected=el;}else el.removeAttribute('aria-current');}if(scroll)selected?.scrollIntoView?.({block:'nearest'});}
  function open(key,{lineId,testOrders:examples,completeSchedule=false}={}){if(clientMode)return;Planning.ensure();
   active=groups(examples?{orders:examples}:db).find(g=>g.key===key);if(!active)return;
@@ -494,12 +527,30 @@ const OrderPlanning=(()=>{
    ${end?input(row,'endTime','Eindtijd','time'):input(row,'start','Starttijd','time')}</div>`;
  }
  const badges=r=>`${r.manualExtra?'<span class="op-mark">Extra · '+(r.extraInCalculation?'ook calculatie':'planning')+'</span>':''}${r.done?'<span class="op-mark">Gereed</span>':''}${r.forcedToday?'<span class="op-mark op-warning">'+(r.date===today()?'Vandaag geforceerd':'Eerder geforceerd')+'</span>':''}${r.fixed?'<span class="op-mark">Vaste afspraak</span>':''}${Number(r.priorityRank)>0?'<span class="op-mark">Prio '+esc(r.priorityRank)+'</span>':''}${num(r.overtimeHours)>0?'<span class="op-mark op-overtime">Overwerk '+Calculation.decimalText(r.overtimeHours)+' u</span>':''}`;
- function rowHtml(r,i){const crewKey=r.key+':crew',detailsKey=r.key+':details';const purchase={...r,route:active.route};const atSupplier=typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(purchase);if(atSupplier)purchase.customerNumber=PrintOrderPlanning.customerNumber(r)||active.lines.find(l=>String(l.id)===String(r.lineId))?.customerNumber;return `<section class="op-row" data-op-key="${r.key}"><div class="op-main-row"><label class="op-work"><span>Werksoort${r.manualExtra?' (extra)':''}</span>${r.manualExtra?`<select class="field" data-op="code">${opt(works.map(w=>[w[0],w[1]]),r.code)}</select>`:`<input class="field" value="${esc(r.action)}" readonly aria-label="Werksoort uit calculatie">`}</label>${input(r,'hours','Duur (u)')}<div class="op-date-column">${input(r,'date','Plandag')}<label class="op-hard-date" title="Harde datum"><input type="checkbox" data-op="fixed" aria-label="Harde datum" ${r.fixed?'checked':''}> Hard</label></div>${timeFields(r)}<div class="op-crew"><label><span>${typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(r,active.route)?'Wie bestelt':'Medewerker'}</span><select class="field" data-op-person-select ${r.people.length>1?'hidden':''}><option value="">Nog toewijzen</option>${opt(allPeople(db,r.dept,r.date).map(n=>[n,n]),r.people[0]||'')}</select><input class="field" data-op-crew-summary readonly aria-label="Gekozen medewerkers" value="${esc(r.people.join(', '))}" ${r.people.length>1?'':'hidden'}></label></div></div><div class="op-row-footer"><div class="op-row-badges">${badges(r)}</div><details class="op-details" data-op-disclosure="${detailsKey}" ${disclosure.has(detailsKey)?'open':''}><summary>${atSupplier&&r.purchaseSupplier?'Werk derden · '+esc(r.purchaseSupplier):'Details / afspraken'}</summary><div class="op-details-body">
+ function rowHtml(r,i){const crewKey=r.key+':crew',detailsKey=r.key+':details';const purchase={...r,route:active.route};const atSupplier=typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(purchase);if(atSupplier)purchase.customerNumber=PrintOrderPlanning.customerNumber(r)||active.lines.find(l=>String(l.id)===String(r.lineId))?.customerNumber;return `<section class="op-row" data-work-code="${esc(r.code)}" data-op-key="${r.key}"><div class="op-main-row"><label class="op-work"><span>Werksoort${r.manualExtra?' (extra)':''}</span>${r.manualExtra?`<select class="field" data-op="code">${opt(works.map(w=>[w[0],w[1]]),r.code)}</select>`:`<input class="field" value="${esc(isExternal(r)?'Werk derden':r.action)}" readonly aria-label="Werksoort uit calculatie">`}</label>${input(r,'hours','Duur (u)')}<div class="op-date-column">${input(r,'date','Plandag')}<label class="op-hard-date" title="Harde datum"><input type="checkbox" data-op="fixed" aria-label="Harde datum" ${r.fixed?'checked':''}> Hard</label></div>${timeFields(r)}${montageCrew(r)?`<fieldset class="op-crew op-montage-crew"><legend>Montageteam</legend>
+     ${allPeople(db,r.dept,r.date).map(n=>`<label><input type="checkbox" data-op-person="${esc(n)}" ${r.people.includes(n)?'checked':''}> ${esc(n)}</label>`).join('')}</fieldset>`:`<div class="op-crew"><label><span>${typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(r,active.route)?'Wie bestelt':'Medewerker'}</span><select class="field" data-op-person-select ${r.people.length>1?'hidden':''}><option value="">Nog toewijzen</option>${opt(allPeople(db,r.dept,r.date).map(n=>[n,n]),r.people[0]||'')}</select><input class="field" data-op-crew-summary readonly aria-label="Gekozen medewerkers" value="${esc(r.people.join(', '))}" ${r.people.length>1?'':'hidden'}></label></div>` }</div><div class="op-row-footer"><div class="op-row-badges">${badges(r)}${canDivide(r)&&!r.done?`<button class="textlink" type="button" data-op-split="${r.key}">Verdelen over dagen</button>`:''}</div><details class="op-details" data-op-disclosure="${detailsKey}" ${disclosure.has(detailsKey)?'open':''}><summary>${atSupplier&&r.purchaseSupplier?'Werk derden · '+esc(r.purchaseSupplier):'Details / afspraken'}</summary><div class="op-details-body">
  <div class="op-detail-work-meta"><span class="op-work-meta"><span>${r.budgetHours==null?'Begrote uren onbekend':Calculation.decimalText(r.budgetHours)+' u begroot'}</span><span>${esc(r.dept)}</span></span></div>
- <div class="op-crew op-extra-crew"><details data-op-disclosure="${crewKey}" ${disclosure.has(crewKey)?'open':''}><summary>Meerdere ${r.dept==='Montage'?'monteurs':'medewerkers'}</summary><label class="op-multiple"><input type="checkbox" data-op-multiple ${r.people.length>1?'checked':''}> Meerdere toewijzen</label><div class="op-crew-options" ${r.people.length>1?'':'hidden'}>${allPeople(db,r.dept,r.date).map(n=>`<label><input type="checkbox" data-op-person="${esc(n)}" ${r.people.includes(n)?'checked':''}> ${esc(n)}</label>`).join('')}</div></details></div>
+ ${montageCrew(r)?'':`<div class="op-crew op-extra-crew"><details data-op-disclosure="${crewKey}" ${disclosure.has(crewKey)?'open':''}><summary>Meerdere ${r.dept==='Montage'?'monteurs':'medewerkers'}</summary><label class="op-multiple"><input type="checkbox" data-op-multiple ${r.people.length>1?'checked':''}> Meerdere toewijzen</label><div class="op-crew-options" ${r.people.length>1?'':'hidden'}>${allPeople(db,r.dept,r.date).map(n=>`<label><input type="checkbox" data-op-person="${esc(n)}" ${r.people.includes(n)?'checked':''}> ${esc(n)}</label>`).join('')}</div></details></div>`}
  ${atSupplier?`<div class="op-row-purchase">${PrintOrderPlanning.fields(purchase)}</div>`:''}
- <div class="op-detail-grid"><label class="op-machine"><span>Machine</span><select class="field" data-op="machine">${opt(machineOptions(r.machine),r.machine)}</select></label>${!r.planId&&r.budgetHours==null?`<label><span>Orderregel</span><select class="field" data-op="lineId">${opt(active.lines.map(l=>[l.id,l.subject||l.id]),r.lineId)}</select></label>`:''}<label><span>Afdeling</span><select class="field" data-op="dept">${opt(Object.keys(people).map(n=>[n,n]),r.dept)}</select></label>${r.manualExtra?input(r,'extraRate','Uurtarief extra (€)'):''}${input(r,'sequence','Werkvolgorde','number')}${input(r,'overtimeHours','Waarvan overwerk (u)')}${input(r,'priorityRank','Vaste dagprioriteit','number')}${input(r,'priorityNote','Afspraak / reden prioriteit')}</div><label><span class="label">Uitvoeringsinstructies</span><textarea class="field" data-op="instructions" rows="2">${esc(r.instructions||r.note||'')}</textarea></label><div class="op-detail-actions"><button class="btn small" type="button" data-op-split="${r.key}">Splitsen over dagen</button>${!r.planId?`<button class="textlink" type="button" data-op-remove="${r.key}">Werksoort wegnemen</button>`:''}</div><div class="op-suggestions" id="op-suggest-${i}" aria-live="polite"></div><div class="op-row-capacity" data-op-capacity="${r.key}"></div></div></details></div></section>`;}
- function groupedRows(){const enabled=rows.filter(r=>r.enabled!==false),ids=[...new Set(enabled.map(r=>r.lineId))];return ids.map((id,i)=>{const items=enabled.filter(r=>r.lineId===id),duration=items.reduce((n,r)=>n+(num(r.hours)||0),0);return `<section class="op-line-group"><header class="op-line-header"><div><span>REGEL ${i+1}</span><strong>${esc(items[0].label||active.title)}</strong></div><small>${items.length} werksoorten · ${Calculation.decimalText(duration)} taakuren</small></header>${items.map(r=>rowHtml(r,rows.indexOf(r))).join('')}</section>`;}).join('')||(active?.flexProduction?'<p class="empty">Productie staat in het logistieke dagvoorstel.</p>':'<p class="empty">Geen werksoorten met uren in een opgeslagen calculatie gevonden. Vul eerst de calculatie aan; hier worden geen extra taken verzonnen.</p>');}
+ <div class="op-detail-grid"><label class="op-machine"><span>Machine</span><select class="field" data-op="machine">${opt(machineOptions(r.machine),r.machine)}</select></label>${!r.planId&&r.budgetHours==null?`<label><span>Orderregel</span><select class="field" data-op="lineId">${opt(active.lines.map(l=>[l.id,l.subject||l.id]),r.lineId)}</select></label>`:''}<label><span>Afdeling</span><select class="field" data-op="dept">${opt(Object.keys(people).map(n=>[n,n]),r.dept)}</select></label>${r.manualExtra?input(r,'extraRate','Uurtarief extra (€)'):''}${input(r,'overtimeHours','Waarvan overwerk (u)')}${input(r,'priorityRank','Vaste dagprioriteit','number')}${input(r,'priorityNote','Afspraak / reden prioriteit')}</div><label><span class="label">Uitvoeringsinstructies</span><textarea class="field" data-op="instructions" rows="2">${esc(r.instructions||r.note||'')}</textarea></label><div class="op-detail-actions"><button class="btn small" type="button" data-op-suggest="${r.key}" ${r.fixed?'disabled':''}>3 dagen voorstellen</button>${!canDivide(r)?`<button class="btn small" type="button" data-op-split="${r.key}">Splitsen over dagen</button>`:''}${!r.planId?`<button class="textlink" type="button" data-op-remove="${r.key}">Werksoort wegnemen</button>`:''}</div><div class="op-suggestions" id="op-suggest-${i}" aria-live="polite"></div><div class="op-row-capacity" data-op-capacity="${r.key}"></div></div></details></div></section>`;}
+ function deferredRow(row){
+  const blocks=(productionForecast?.blocks||[]).filter(block=>block.line===String(row.lineId)&&block.code===row.code);
+  const dates=[...new Set(blocks.map(block=>block.date))].sort().map(DateFields.show);
+  return `<div class="op-row op-deferred-row" data-work-code="${esc(row.code)}"><strong>${esc(row.action)}</strong>
+   <span>${dates.length?esc(dates.join(', ')):'Nog te plannen'}</span><small>${dates.length?'Voorlopig · ':''}Via Dagvoorstel</small></div>`;
+ }
+ function groupedRows(){
+  const visible=rows.filter(row=>row.enabled!==false||(active.flexProduction&&row.dept==='Logistiek'&&!row.parked));
+  const ids=[...new Set(visible.map(row=>row.lineId))];
+  return ids.map((id,i)=>{
+   const items=visible.filter(row=>row.lineId===id).sort((a,b)=>workOrder(a)-workOrder(b)||
+    String(a.date||'9999').localeCompare(String(b.date||'9999')));
+   const duration=items.reduce((hours,row)=>hours+(num(row.hours)||0),0);
+   return `<section class="op-line-group"><header class="op-line-header"><div><span>REGEL ${i+1}</span>
+    <strong>${esc(items[0].label||active.title)}</strong></div><small>${items.length} werksoorten · ${Calculation.decimalText(duration)} taakuren</small></header>
+    ${items.map(row=>row.enabled===false?deferredRow(row):rowHtml(row,rows.indexOf(row))).join('')}</section>`;
+  }).join('')||'<p class="empty">Geen werksoorten met uren in een opgeslagen calculatie gevonden.</p>';
+ }
  function deferredProduction(){
   const deferred=rows.filter(row=>row.dept==='Logistiek'&&row.enabled===false&&!row.done&&!row.parked);
   if(!deferred.length)return '';
@@ -510,29 +561,21 @@ const OrderPlanning=(()=>{
    else if(productionForecast.blocks.some(block=>block.date>block.target))notices.push('De productie past vóór de uiterste klaar-datum. De voorkeursbuffer van twee werkdagen wordt kleiner.');
    if(productionForecast.untimed)notices.push('Bij bestaande afspraken zonder starttijd is er rekening gehouden met de gereserveerde uren. Controleer de tijdvakken bij het dagvoorstel.');
   }
-  const blocks=productionForecast?.blocks||[];
-  const byWork=new Map();
-  for(const block of blocks){
-   const key=block.line+'|'+block.code;
-   if(!byWork.has(key))byWork.set(key,{block,dates:new Set()});
-   byWork.get(key).dates.add(block.date);
-  }
-  const dated=[...byWork.values()].map(({block,dates})=>{
-   const work=works.find(([code])=>code===block.code)?.[1]||(block.code==='control'?'Onderdelen controleren':block.code);
-   const name=active.lines.length>1?block.line+' · '+work:work;
-   return '<li>'+esc(name)+' · '+esc([...dates].sort().map(DateFields.show).join(', '))+'</li>';
-  }).join('');
   return '<details class="op-deferred-production" data-op-disclosure="forecast"'+(disclosure.has('forecast')?' open':'')+'>'+
    '<summary>Productie via Dagvoorstel · '+esc(Calculation.decimalText(duration))+' u begroot</summary><p class="subtext">'+
    (productionForecast?'Voorlopige datums. Het dagvoorstel kan ze na Proef OK bijstellen.':
     'Het dagvoorstel verdeelt het werk na Proef OK.')+'</p>'+
-   (dated?'<ul>'+dated+'</ul>':'')+notices.map(note=>'<p class="note">'+esc(note)+'</p>').join('')+'</details>';
+   notices.map(note=>'<p class="note">'+esc(note)+'</p>').join('')+'</details>';
  }
  function clearProductionForecast(){
   if(!productionForecast)return;
   productionForecast=null;
   const panel=document.querySelector('#op-production-forecast');
   if(panel)panel.innerHTML=deferredProduction();
+  for(const entry of document.querySelectorAll('.op-deferred-row')){
+   entry.querySelector('span').textContent='Nog te plannen';
+   entry.querySelector('small').textContent='Via Dagvoorstel';
+  }
  }
  function totals(){const enabled=rows.filter(r=>r.enabled!==false),duration=enabled.reduce((n,r)=>n+(num(r.hours)||0),0),personHours=enabled.reduce((n,r)=>n+(num(r.hours)||0)*Math.max(1,r.people.length),0),missing=enabled.filter(r=>!r.date||!r.people.length).length;return `<span><b>${enabled.length}</b> werksoorten in dit voorstel</span><span><b>${Calculation.decimalText(duration)}</b> taakuren</span><span><b>${Calculation.decimalText(personHours)}</b> personeelsuren*</span><span class="${missing?'op-needs-input':''}"><b>${missing}</b> nog aanvullen</span>`;}
  function applyFlexProduction(){
@@ -550,16 +593,15 @@ const OrderPlanning=(()=>{
   return workload?LogisticsDayProposal.designRisk(active.proofExpected,targetDate,lastDate,workload):'';
  }
  function milestoneFields(){
-  const field=(name,label,value,css='',hint='')=>`<label class="${css}"><span>${label}</span><input class="field" name="${name}"
+  const field=(name,label,value,css='')=>`<label class="${css}"><span>${label}</span><input class="field" name="${name}"
    type="text" data-date data-calendar-open-on-click inputmode="numeric"
-   placeholder="dd-mm-jjjj" value="${esc(DateFields.show(value))}">${hint?`<small class="subtext">${hint}</small>`:''}</label>`;
+   placeholder="dd-mm-jjjj" value="${esc(DateFields.show(value))}"></label>`;
   const opmaak=hasOpmaak(rows);
   return '<div class="op-milestones">'+field('designStart',opmaak?'Start order / opmaak':'Start order / prepress',active.designStart)+
    (opmaak?field('proofExpected','Verwachte datum proef OK',active.proofExpected):'')+
-   '<div class="op-delivery-milestone">'+field('planningDue','Gewenste leverdatum',active.due,'op-order-due','Verzenden of montage klaar')+
+   '<div class="op-delivery-milestone">'+field('planningDue','Gewenste leverdatum',active.due,'op-order-due')+
    '<button class="btn" type="button" data-op-end-date>Stel einddatum voor</button>'+
-   '<button class="btn primary" type="button" data-op-backwards>Planning voorstellen</button>'+
-   '<button type="button" class="btn small" data-op-add>Werksoort toevoegen</button></div></div>';
+   '<button class="btn primary" type="button" data-op-backwards>Planning voorstellen</button></div></div>';
  }
  function milestoneError(required,needsDue=true){
   const opmaak=hasOpmaak(rows),startStage=opmaak?'opmaak':'prepress';
@@ -582,11 +624,11 @@ const OrderPlanning=(()=>{
  <div class="op-proposal">
  <div id="op-rows">${groupedRows()}</div>
  <div id="op-production-forecast">${deferredProduction()}</div>
- <div class="op-editor-tools">
+ <div class="op-editor-tools"><button type="button" class="btn small" data-op-add>Werksoort toevoegen</button>
  <details class="op-help op-settings" data-op-disclosure="settings" ${disclosure.has('settings')?'open':''}><summary>Planinstellingen</summary>
  <label class="op-target"><span>Plandoel</span><input class="field" name="planningTarget" type="number" min="1" max="100" value="${Math.round(target*100)}">%</label><div class="op-force-today"><label><input type="checkbox" name="forceToday" ${forceToday?'checked':''}> Vandaag geforceerd toestaan</label><input class="field" name="forceReason" placeholder="Reden voor spoedplanning" value="${esc(forceReason)}" ${forceToday?'':'hidden'}><small>Standaard vanaf morgen</small></div></details><div class="op-totals" id="op-totals">${totals()}</div><button type="button" class="btn small" data-op-flex-production>${active.flexProduction?'Logistiek handmatig plannen':'Productie via dagvoorstel'}</button>${active.flexProduction?'<span class="subtext">Productie voor Luc volgt na Proef OK in het logistieke dagvoorstel.</span>':''}${active.lines.filter(l=>(db.requests||[]).some(r=>r.id===l.id)).map(l=>`<button type="button" class="btn small" data-open="${esc(l.id)}">Calculatie / dossier openen</button>`).join('')}<details class="op-resources" data-op-disclosure="resources" ${disclosure.has('resources')?'open':''}><summary>Beschikbaarheid medewerkers</summary><div id="op-day-resources">Kies een dag bij een werksoort.</div></details><details class="op-help"><summary>Planregels en vervanging</summary><p>Jennifer is standaard voor Studio en Luc voor Logistiek. Beiden zijn in beide afdelingen te kiezen. Bij afwezigheid van Luc kan de suggestie Jennifer voorstellen, rekening houdend met haar ingeplande uren.</p><p>Uren gelden per medewerker; reistijd is een eigen taak. * Bij nog niet toegewezen werk telt de samenvatting voorlopig één persoon. De werkvolgorde staat onder Details. De dagvolgorde zonder starttijden moet nog worden gecontroleerd. Overwerk kleurt de dag paars. Exacte vrije tijdvakken en machinecapaciteit zijn nog niet aangesloten.</p></details></div><div class="op-save-bar"><small data-op-save-status role="status">${active.testOrder?'Testplanning tot herladen':'Opslag in de centrale planning'}</small><p class="op-save-error" data-op-save-error role="alert" hidden></p><button type="button" class="btn" data-action="close">Annuleren</button><button type="submit" class="btn primary" data-op-save data-save-action>${active.testOrder?'Testplanning bewaren':'Planning opslaan'}</button></div></div></form>`,active.client);if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.hydrate();updateCapacity();}
  function crewSelection(row,changed){const select=row.querySelector('[data-op-person-select]'),multiple=row.querySelector('[data-op-multiple]'),checks=[...row.querySelectorAll('[data-op-person]')];if(!select||!multiple)return checks.filter(x=>x.checked).map(x=>x.dataset.opPerson);if(!multiple.checked){if(changed===multiple)select.value=checks.find(x=>x.checked)?.dataset.opPerson||'';for(const x of checks)x.checked=x.dataset.opPerson===select.value;}const names=multiple.checked?checks.filter(x=>x.checked).map(x=>x.dataset.opPerson):select.value?[select.value]:[];select.hidden=multiple.checked;const summary=row.querySelector('[data-op-crew-summary]');if(summary){summary.hidden=!multiple.checked;summary.value=names.join(', ');}const options=row.querySelector('.op-crew-options');if(options)options.hidden=!multiple.checked;return names;}
- function capture(){const f=document.querySelector('#order-plan-form');if(!f)return;for(const el of f.querySelectorAll('[data-op-key]')){const r=rows.find(r=>r.key===el.dataset.opKey);if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.syncExecutionDate(el.querySelector('[data-op="date"]'));for(const x of el.querySelectorAll('[data-op]'))r[x.dataset.op]=['date','purchaseExpectedDate','productionStartDate'].includes(x.dataset.op)?(DateFields.iso(x.value)||(x.value.trim()?x.value:'')):x.dataset.op==='fixed'?x.checked:x.value;if(r.planningTimeBasis==='end')r.start=startFromEnd(r);r.people=crewSelection(el);if(typeof PrintOrderPlanning!=='undefined')Object.assign(r,PrintOrderPlanning.readDelivery(el,r));}target=Number(f.elements.planningTarget.value)/100;active.due=DateFields.iso(f.elements.planningDue.value);active.designStart=DateFields.iso(f.elements.designStart?.value||'');active.proofExpected=hasOpmaak(rows)?DateFields.iso(f.elements.proofExpected?.value||''):active.designStart;forceToday=f.elements.forceToday.checked;forceReason=f.elements.forceReason.value.trim();
+ function capture(){const f=document.querySelector('#order-plan-form');if(!f)return;for(const el of f.querySelectorAll('[data-op-key]')){const r=rows.find(r=>r.key===el.dataset.opKey);if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.syncExecutionDate(el.querySelector('[data-op="date"]'));for(const x of el.querySelectorAll('[data-op]'))r[x.dataset.op]=['date','purchaseExpectedDate','productionStartDate'].includes(x.dataset.op)?(DateFields.iso(x.value)||(x.value.trim()?x.value:'')):x.dataset.op==='fixed'?x.checked:x.value;if(r.planningTimeBasis==='end')r.start=startFromEnd(r);r.people=crewSelection(el);if(typeof PrintOrderPlanning!=='undefined')Object.assign(r,PrintOrderPlanning.readDelivery(el,r));r.sequence=workOrder(r);}target=Number(f.elements.planningTarget.value)/100;active.due=DateFields.iso(f.elements.planningDue.value);active.designStart=DateFields.iso(f.elements.designStart?.value||'');active.proofExpected=hasOpmaak(rows)?DateFields.iso(f.elements.proofExpected?.value||''):active.designStart;forceToday=f.elements.forceToday.checked;forceReason=f.elements.forceReason.value.trim();
   const notice=f.querySelector?.('[data-op-design-risk]');
   if(notice){const warning=designNotice();notice.textContent=warning;notice.hidden=!warning;}
  }
@@ -672,7 +714,7 @@ const OrderPlanning=(()=>{
  }
  if(r&&e.target.dataset.op==='date'&&sharedVehicleKey(r,active.lines)){
  shareVehicleDates(rows,active.lines,r);draw();
- }else if(r&&e.target.dataset.op==='lineId'){const l=active.lines.find(l=>String(l.id)===String(r.lineId));r.label=l?.subject||'';r.sourceAddress=l?.executionAddress||null;r.executionMode=l?.executionMode||'';applyOrdering(r,l,true);draw();}else if(r&&e.target.dataset.op==='code'){const w=works.find(w=>w[0]===r.code);r.action=w[1];r.dept=w[2];r.machine=w[3];r.sequence=works.indexOf(w)+1;r.people=preferred(r.code);if(r.manualExtra)r.extraRate=extraRate(r.code);applyOrdering(r,active.lines.find(l=>String(l.id)===String(r.lineId)),true);draw();}else if(r&&e.target.dataset.op==='dept'){r.people=preferredDepartment(r.dept);draw();}else updateCapacity();});
+ }else if(r&&e.target.dataset.op==='lineId'){const l=active.lines.find(l=>String(l.id)===String(r.lineId));r.label=l?.subject||'';r.sourceAddress=l?.executionAddress||null;r.executionMode=l?.executionMode||'';applyOrdering(r,l,true);draw();}else if(r&&e.target.dataset.op==='code'){const w=works.find(w=>w[0]===r.code);r.action=w[1];r.dept=w[2];r.machine=w[3];r.sequence=works.indexOf(w)+1;r.people=preferred(r.code);if(r.manualExtra)r.extraRate=extraRate(r.code);applyOrdering(r,active.lines.find(l=>String(l.id)===String(r.lineId)),true);r.sequence=workOrder(r);draw();}else if(r&&e.target.dataset.op==='purchaseSupplier'){draw();}else if(r&&e.target.dataset.op==='dept'){r.people=preferredDepartment(r.dept);draw();}else updateCapacity();});
  document.addEventListener('click',e=>{if(clientMode)return;const b=e.target.closest?.('[data-op-complete],[data-op-details],[data-op-open],[data-op-add],[data-op-remove],[data-op-split],[data-op-suggest],[data-op-use],[data-op-filter],[data-op-backwards],[data-op-end-date],[data-op-flex-production]');if(!b)return;if(b.dataset.opComplete)return completionForm(b.dataset.opComplete);if(b.dataset.opDetails)return details(b.dataset.opDetails);if(b.hasAttribute('data-op-backwards'))return proposeBackwards();if(b.hasAttribute('data-op-end-date'))return proposeEndDate();if(b.dataset.opOpen)return open(b.dataset.opOpen);if(b.dataset.opFilter){queueFilter=b.dataset.opFilter==='planned'?'planned':'new';render();return;}capture();
  if(b.hasAttribute('data-op-flex-production')){
  clearProductionForecast();active.flexProduction=!active.flexProduction;applyFlexProduction();
@@ -689,8 +731,31 @@ const OrderPlanning=(()=>{
   draw();
   document.querySelector('[data-op-key="'+key+'"] [data-op="code"]')?.focus();
   return;
- }if(b.dataset.opRemove){rows=rows.filter(r=>r.key!==b.dataset.opRemove);draw();}if(b.dataset.opSplit){const r=rows.find(r=>r.key===b.dataset.opSplit);rows.splice(rows.indexOf(r)+1,0,{...structuredClone(r),key:uid(),planId:null,extraId:r.manualExtra?uid():null,extraDecisionFingerprint:'',originalSnapshot:null,date:'',productionStartDate:typeof PrintOrderPlanning!=='undefined'?PrintOrderPlanning.productionOverride(r,active.route):r.productionStartDate,start:'',endTime:'',fixed:false,hours:'',priorityRank:'',priorityNote:'',overtimeHours:0,done:false,worked:0,logs:[]});draw();}if(b.dataset.opSuggest)offer(b.dataset.opSuggest);if(b.dataset.opUse){const r=rows.find(r=>r.key===b.dataset.opUse);if(!r||r.fixed)return;if(typeof PrintOrderPlanning!=='undefined')r.productionStartDate=PrintOrderPlanning.productionOverride(r,active.route);r.date=b.dataset.opDay;r.start='';r.endTime='';shareVehicleDates(rows,active.lines,r);if(b.dataset.opCrew)r.people=b.dataset.opCrew.split('|');draw();}});
- const extraTariff=code=>(typeof MasterData!=='undefined'?MasterData.planningTariff(code)?.[0]:undefined)??({design:1,prepress:2,preprint:29,print:24,cut:18,laminate:3,flat:19,pel:26,apply:25,complete:11,pack:21,workshop:9,travel:7,location:10,delivery:23,mill:32,spray:8})[code];
+ }if(b.dataset.opRemove){rows=rows.filter(r=>r.key!==b.dataset.opRemove);draw();}if(b.dataset.opSplit){
+  const row=rows.find(item=>item.key===b.dataset.opSplit);
+  if(!row||row.done)return;
+  const copy={...structuredClone(row),key:uid(),planId:null,extraId:row.manualExtra?uid():null,
+   extraDecisionFingerprint:'',originalSnapshot:null,date:'',start:'',endTime:'',fixed:false,hours:'',
+   priorityRank:'',priorityNote:'',overtimeHours:0,done:false,worked:0,logs:[],
+   productionStartDate:typeof PrintOrderPlanning!=='undefined'?PrintOrderPlanning.productionOverride(row,active.route):row.productionStartDate};
+  if(canDivide(row)){
+   const total=num(row.hours);
+   const elapsed=Math.max(0,Number(row.worked)||0,Number(row.overtimeHours)||0);
+   const share=round((total-elapsed)/2);
+   if(!(share>0)){toast('Vul de nog te verdelen uren in.');return;}
+   copy.hours=share;
+   row.hours=round(total-share);
+   if(row.budgetHours!=null){
+    copy.budgetHours=round(row.budgetHours*share/total);
+    row.budgetHours=round(row.budgetHours-copy.budgetHours);
+   }
+  }
+  rows.splice(rows.indexOf(row)+1,0,copy);
+  draw();
+  document.querySelector('[data-op-key="'+copy.key+'"] [data-op="date"]')?.focus();
+  return;
+ }if(b.dataset.opSuggest)offer(b.dataset.opSuggest);if(b.dataset.opUse){const r=rows.find(r=>r.key===b.dataset.opUse);if(!r||r.fixed)return;if(typeof PrintOrderPlanning!=='undefined')r.productionStartDate=PrintOrderPlanning.productionOverride(r,active.route);r.date=b.dataset.opDay;r.start='';r.endTime='';shareVehicleDates(rows,active.lines,r);if(b.dataset.opCrew)r.people=b.dataset.opCrew.split('|');draw();}});
+ const extraTariff=code=>(typeof MasterData!=='undefined'?MasterData.planningTariff(code)?.[0]:undefined)??({design:1,prepress:2,preprint:29,external:2,print:24,cut:18,laminate:3,flat:19,pel:26,apply:25,complete:11,pack:21,workshop:9,travel:7,location:10,delivery:23,mill:32,spray:8})[code];
  function extraRate(code){const configured=typeof MasterData!=='undefined'?MasterData.planningRate(code):undefined;if(configured!==undefined)return configured;return Calculation.tariffs?.find(t=>t[0]===extraTariff(code))?.[2]??'';}
  const fingerprint=r=>[r.code,num(r.hours),Math.max(1,r.people.length),r.extraRate].join('|');
  const extraChoices=()=>rows.filter(r=>r.manualExtra&&r.extraDecisionFingerprint!==fingerprint(r));

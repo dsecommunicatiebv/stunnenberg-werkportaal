@@ -2,7 +2,8 @@
 const PrintOrderPlanning=(()=>{
  const suppliers=[['probo','Probo'],['print.com','Print.com'],['Ro-Wi','Ro-Wi'],['Damen drukkers','Damen'],['Veldhuizen','Veldhuizen']];
  const isPrepress=p=>p.code||p.workCode?String(p.code||p.workCode).toLowerCase()==='prepress':/\bprepress\b/i.test(p.action||'');
- const is=(p,route=p.route)=>isPrepress(p)&&(['drukwerk','drij'].includes(String(route||'').toLowerCase())||p.purchaseExternal===true);
+ const isExternal=p=>(p.code||p.workCode)==='external';
+ const is=(p,route=p.route)=>isExternal(p)||isPrepress(p)&&(['drukwerk','drij'].includes(String(route||'').toLowerCase())||p.purchaseExternal===true);
  const destinations=new Map(),loading=new Map();
  const productionOverride=(p,route=p.route)=>is(p,route)&&p.productionStartDate===p.date?'':p.productionStartDate||'';
  const executionDate=p=>p.productionStartDate||(is(p)?p.date||'':'');
@@ -53,7 +54,7 @@ const PrintOrderPlanning=(()=>{
   const selected=String(p.purchaseSupplier||'').toLowerCase();
   const known=suppliers.some(([value])=>value.toLowerCase()===selected);
   const extra=p.purchaseSupplier&&!known?[[p.purchaseSupplier,p.purchaseSupplier]]:[];
-  const heading='<h4>Prepress · bestellen bij derden</h4>';
+  const heading='<h4>Bestellen bij derden</h4>';
   const description=`<label><span class="label">Wat wordt besteld</span><input class="field" ${attr('purchaseItem')} value="${esc(p.purchaseItem||p.subject||p.label||'')}" placeholder="Bijvoorbeeld brochures"></label>`;
   const supplier=`<label><span class="label">Waar wordt besteld</span><select class="field" ${attr('purchaseSupplier')}><option value="">Kies leverancier</option>${[...suppliers,...extra].map(([value,label])=>`<option value="${esc(value)}" ${value.toLowerCase()===selected?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`;
   const delivery=deliveryFields(p,mode);
@@ -86,7 +87,7 @@ const PrintOrderPlanning=(()=>{
   return errors;
  }
  function summary(p){
-  if(!isPrepress(p))return '';
+  if(!isPrepress(p)&&!isExternal(p))return '';
   const dates=[p.productionStartDate?'uitvoering '+DateFields.show(p.productionStartDate):'',p.purchaseExpectedDate?'verwachte levering '+DateFields.show(p.purchaseExpectedDate):''];
   if(!is(p))return dates.filter(Boolean).join(' · ');
   const delivery=p.purchaseDeliveryMode==='other'?p.purchaseOtherAddress:p.purchaseDeliveryMode==='customer'?addressText(p.purchaseDeliveryAddress):'Stunnenberg';
