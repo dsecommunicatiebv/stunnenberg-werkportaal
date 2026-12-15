@@ -115,3 +115,27 @@ test('the signed-in Werkportaal owner can retry plan items and their settings wi
  }
  assert.equal(stored.size,2);
 });
+
+test('the signed-in owner can read just the current production records for one order',async()=>{
+ const config={supabase:'https://database.example',publicKey:'public',workerEnv:{WORKSPACE_FUNCTION_URL:'https://database.example/functions/v1/workspace'}};
+ const owner={user:{id:'owner',email:'arnoud@stunnenberg.nl'},accessToken:'verified'};
+ const checked=[];
+ const edge=createWorkspaceHandler({env:key=>key==='SUPABASE_URL'?config.supabase:'fixture',
+  async fetcher(url,options){
+   const target=new URL(url);
+   if(target.pathname==='/auth/v1/user')return Response.json({...owner.user,email_confirmed_at:'confirmed',identities:[{provider:'azure'}]});
+   checked.push(target.pathname);
+   const id=target.pathname.endsWith('_headers')?'order:600007':target.pathname.endsWith('_lines')?'600007-1':'123456';
+   assert.equal(target.searchParams.get('deleted'),'eq.false');
+   return Response.json([{id,data:{productionResetAt:'2026-12-15T20:34:39.513607Z'},revision:2,deleted:false}]);
+  }});
+ const {createWorkspaceAccess}=await import('../server/workspace-read.mjs');
+ const access=createWorkspaceAccess(config,(url,options)=>edge(new Request(url,options)));
+ const request=()=>new Request('https://app.stunnenberg.nl/api/cloud/production-state?number=600007');
+ assert.equal((await access(request(),{...owner,user:{...owner.user,email:'other@example.com'}})).status,403);
+ assert.equal(checked.length,0);
+ const result=await access(request(),owner);
+ assert.equal(result.status,200);
+ assert.deepEqual((await result.json()).records.map(row=>[row.kind,row.id,row.revision]),
+  [['orderHeaders','order:600007',2],['orders','600007-1',2],['plan','123456',2]]);
+});

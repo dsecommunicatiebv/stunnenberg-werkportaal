@@ -19,9 +19,9 @@ const CloudStorage=(()=>{
   return {...record,data};
  }
  // An explicit central reset also clears a pending completion from another browser.
- function applyProductionReset(local,central){
+ function applyProductionReset(local,central,{force=false}={}){
   const at=central.data?.productionResetAt;
-  if(!at||!local||central.deleted||String(local.data.productionResetAt||'')>=at)return local;
+  if(!at||!local||central.deleted||!force&&String(local.data.productionResetAt||'')>=at)return local;
   const fields=central.kind==='plan'?['done','doneDate','parked','planCompletion']:
    ['orders','orderHeaders'].includes(central.kind)?['productionDone','productionCompletedAt','status']:[];
   if(!fields.length)return local;
@@ -44,7 +44,7 @@ const CloudStorage=(()=>{
  }
  function snapshot(source=db){const clean=typeof QuickCalculations==='undefined'?source:QuickCalculations.persistentSnapshot(source),records=new Map();for(const kind of kinds){const rows=arrays.has(kind)?(clean[kind]||[]).map(data=>[data.id,data]):Object.entries(clean[kind]||{});for(const [id,data] of rows)if(id&&data&&managed(kind,data,clean,id)){const value=structuredClone(data);if(kind==='plan')value.central=true;const key=recordKey(kind,id);records.set(key,restoreOrderFormatting({id:String(id),kind,data:value,deleted:false},baseline.get(key)));}}return records;}
  async function signature(record){return stamp({data:record.data,deleted:record.deleted});}
- async function api(action,payload){const path=action==='read'?'read?kind='+encodeURIComponent(payload.kind)+'&offset='+payload.offset:action;const post=!['read','status','quote-link-updates'].includes(action);const r=await fetch('/api/cloud/'+path,{method:post?'POST':'GET',credentials:'same-origin',cache:'no-store',...(post?{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});const data=await r.json();if(!r.ok)throw Error(data.error||'Centrale opslag is niet bereikbaar.');return data;}
+ async function api(action,payload){const path=action==='read'?'read?kind='+encodeURIComponent(payload.kind)+'&offset='+payload.offset:action;const post=!['read','status','quote-link-updates'].includes(action)&&!action.startsWith('production-state?');const r=await fetch('/api/cloud/'+path,{method:post?'POST':'GET',credentials:'same-origin',cache:'no-store',...(post?{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});const data=await r.json();if(!r.ok)throw Error(data.error||'Centrale opslag is niet bereikbaar.');return data;}
  async function remote(){
   const pages=await Promise.all(kinds.map(async kind=>{
    const records=[];
@@ -91,6 +91,37 @@ const CloudStorage=(()=>{
   }
   const local=(db.plan||[]).filter(row=>!rows.has(String(row.id))&&!row.central);
   return [...local,...[...rows.values()].filter(row=>!row.deleted).map(row=>row.data)];
+ }
+ async function refreshOrderProduction(number){
+  if(clientMode)throw Error('Alleen medewerkers kunnen de centrale order openen.');
+  await idle();
+  busy=true;
+  try{
+   const {records}=await api('production-state?number='+encodeURIComponent(number));
+   const previous=storedMeta()?.entries||{};
+   let backedUp=false;
+   for(const record of records){
+    const id=String(record.id),key=recordKey(record.kind,id);
+    const rows=db[record.kind]??=[];
+    const index=rows.findIndex(row=>String(row.id)===id);
+    const local=index<0?null:{id,kind:record.kind,deleted:false,data:rows[index]};
+    const updated=applyProductionReset(local,record,{force:true});
+    const old=baseline.get(key)||previous[key];
+    const hash=await signature(record);
+    const unchanged=local&&old&&await signature(local)===old.hash;
+    if(local&&updated===local&&!unchanged)continue;
+    if(local&&updated!==local&&!backedUp){backup();backedUp=true;}
+    const data=structuredClone(updated!==local?updated.data:record.data);
+    if(index<0)rows.push(data);
+    else rows[index]=data;
+    if(!local||unchanged||await signature({data,deleted:false})===hash||old&&record.revision===old.revision+1){
+     baseline.set(key,{...record,id,hash});
+     persistMeta({onlyKey:key});
+    }
+   }
+   cache();
+   return true;
+  }finally{busy=false;repaint();}
  }
  async function refreshAccessPlanning(){
   await idle();
@@ -581,5 +612,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,saveOrderProjects,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,syncOrderProduction,productionPending,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveOrderProjects,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,syncOrderProduction,productionPending,refreshForActions,currentPlanning,refreshOrderProduction,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();

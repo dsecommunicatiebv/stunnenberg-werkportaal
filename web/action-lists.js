@@ -324,7 +324,9 @@ const ActionLists=(()=>{
   if(r.accessBilling)return `<button class="btn small" type="button" data-invoice-edit-access="${esc(r.key)}">Factuurregel aanpassen</button>
    <button class="btn small" type="button" data-al-action="planningDetails" data-al-key="${esc(r.key)}">Orderdetails</button>`;
   const action=!r.head?.central&&r.tasks.length?'planningDetails':'details';
-  return `<button class="btn small" data-al-action="${action}" data-al-key="${esc(r.key)}">${r.head?.central?'Orderdetails':'Ordergegevens aanvullen'}</button>`;
+  const productionLink=r.head?.central&&/^\d{1,15}$/.test(r.id)?
+   `<a class="btn small" href="#productie-${esc(r.id)}">Actuele orderstatus ophalen</a>`:'';
+  return `<button class="btn small" data-al-action="${action}" data-al-key="${esc(r.key)}">${r.head?.central?'Orderdetails':'Ordergegevens aanvullen'}</button>`+productionLink;
  }
  function invoiceOrderActions(r){
   if(!r.head?.central)return '';
@@ -613,8 +615,9 @@ const ActionLists=(()=>{
    ${!recent&&Object.values(drafts).every(rows=>!rows.length)?'<p class="empty">Geen opgeslagen concepten om te hervatten.</p>':''}</div>`;
  }
  let centralLoading=false,centralError='',centralConflicts=0;
+ let productionLinkPending=typeof window!=='undefined'&&/^#productie-\d{1,15}$/.test(window.location?.hash||'');
  async function refreshCentral(){
-  if(clientMode||centralLoading||typeof CloudStorage==='undefined'||typeof CloudStorage.refreshForActions!=='function')return;
+  if(clientMode||centralLoading||productionLinkPending||typeof CloudStorage==='undefined'||typeof CloudStorage.refreshForActions!=='function')return;
   centralLoading=true;
   centralError='';
   try{
@@ -1112,6 +1115,30 @@ const ActionLists=(()=>{
  function resumeOrder(number){
   const key='order:'+number;
   resume(find(key)?.stage||'schedule',key);
+ }
+ async function openProductionOrderFromLink(){
+  const match=typeof window==='undefined'?null:(window.location?.hash||'').match(/^#productie-(\d{1,15})$/);
+  if(clientMode||!match||typeof CloudStorage==='undefined')return;
+  productionLinkPending=true;
+  try{
+   await CloudStorage.refreshOrderProduction(match[1]);
+   const order=find('order:'+match[1]);
+   if(!order)throw Error('De productie van deze order staat niet meer open.');
+   resumeOrder(match[1]);
+   if(order.stage==='planned'){
+    query=match[1];
+    render();
+   }
+   document.querySelector('#al-worklist-title')?.scrollIntoView?.({block:'nearest'});
+   if(['planned','schedule','proof'].includes(order.stage)&&order.tasks.some(task=>!task.done&&!cancelled(task))){
+    showOrder(order,'complete');
+   }
+  }catch(error){toast(error.message);}
+  finally{productionLinkPending=false;}
+ }
+ if(typeof window!=='undefined'){
+  window.addEventListener?.('hashchange',openProductionOrderFromLink);
+  if(window.location?.hash?.startsWith('#productie-'))queueMicrotask(openProductionOrderFromLink);
  }
  function spokenProof({number,customer='',lineId=''}){
   const row=find('order:'+number);

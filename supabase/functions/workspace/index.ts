@@ -34,11 +34,24 @@ export function createWorkspaceHandler({env,fetcher=fetch,expectedHash=gatewayHa
   if(!legacy){
    const canWrite=['dossiers','requests','orderPlanningSettings'].includes(payload.kind)||
     payload.kind==='plan'&&!String(payload.data?.sourceLineId||'').startsWith('access:102:');
-   if(!(['complete-production','production-mail-ready'].includes(action)||action==='write'&&canWrite&&payload.deleted===false)||!await signedInOwner(request,siteUser)){
+   if(!(['complete-production','production-mail-ready','production-state'].includes(action)||action==='write'&&canWrite&&payload.deleted===false)||!await signedInOwner(request,siteUser)){
     return out({error:'Geen toegang.'},403);
    }
   }
   try{
+ if(action==='production-state'){
+  const number=String(payload.number||'');
+  if(!/^[1-9]\d{0,14}$/.test(number))return out({error:'Ongeldig ordernummer.'},400);
+  const fields='&deleted=eq.false&select=id,data,revision,deleted';
+  const [header]=await db(TABLES.orderHeaders,{query:'?order_number=eq.'+number+fields});
+  if(!header)return out({error:'Deze order staat niet centraal.'},404);
+  const [lines,plan]=await Promise.all([
+   db(TABLES.orders,{query:'?header_id=eq.'+encodeURIComponent(header.id)+fields}),
+   db(TABLES.plan,{query:'?data->>orderNumber=eq.'+number+fields})
+  ]);
+  return out({records:[{...header,kind:'orderHeaders'},...lines.map(line=>({...line,kind:'orders'})),
+   ...plan.map(task=>({...task,kind:'plan'}))]});
+ }
  if(action==='production-mail-ready'){
   const number=String(payload.number||'');
   if(!/^[1-9]\d{0,14}$/.test(number))return out({error:'Ongeldig ordernummer.'},400);

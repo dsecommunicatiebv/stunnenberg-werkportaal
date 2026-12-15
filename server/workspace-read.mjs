@@ -16,6 +16,7 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const createOrder = request.method === 'POST' && url.pathname === '/api/cloud/create-order';
     const testQuote = request.method === 'POST' && url.pathname === '/api/cloud/quote-workflow-test';
     const quoteUpdates = request.method === 'GET' && url.pathname === '/api/cloud/quote-link-updates';
+    const productionState = request.method === 'GET' && url.pathname === '/api/cloud/production-state';
     const productionCompletion = request.method === 'POST' && url.pathname === '/api/cloud/complete-production';
     const write = request.method === 'POST' && url.pathname === '/api/cloud/write' &&
       request.headers.get('content-type')?.startsWith('application/json') ? await request.clone().json().catch(() => null) : null;
@@ -23,7 +24,7 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       ['requests', 'dossiers', 'orderPlanningSettings'].includes(write.kind) ||
       write.kind === 'plan' && !String(write.data?.sourceLineId || '').startsWith('access:102:')
     );
-    if (!read && !archive && !productionCompletion && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
+    if (!read && !archive && !productionState && !productionCompletion && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -66,11 +67,13 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       args = {};
     }
     try {
-      const endpoint = ownerWrite || productionCompletion ? config.workerEnv?.WORKSPACE_FUNCTION_URL : new URL('/rest/v1/rpc/' + name, config.supabase);
+      const endpoint = ownerWrite || productionCompletion || productionState ? config.workerEnv?.WORKSPACE_FUNCTION_URL : new URL('/rest/v1/rpc/' + name, config.supabase);
       if (!endpoint) return unavailable();
-      const body = ownerWrite || productionCompletion ? {
-        action: productionCompletion ? 'complete-production' : 'write', siteUser: session.user.id,
-        payload: {...(productionCompletion ? payload : write), actorEmail: session.user.email.toLowerCase()}
+      const body = ownerWrite || productionCompletion || productionState ? {
+        action: productionState ? 'production-state' : productionCompletion ? 'complete-production' : 'write',
+        siteUser: session.user.id,
+        payload: {...(productionState ? {number:url.searchParams.get('number')} : productionCompletion ? payload : write),
+          actorEmail: session.user.email.toLowerCase()}
       } : args;
       const response = await fetcher(endpoint, {
         method: 'POST',
@@ -80,6 +83,10 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       });
       const data = await response.json();
       if (response.status === 401 || response.status === 403 || data?.code === '42501') return forbidden();
+      if (productionState) {
+        if (!response.ok) return Response.json({error: data?.error || 'De orderplanning kon niet worden opgehaald.'}, {status: response.status});
+        return Array.isArray(data?.records) ? Response.json(data) : unavailable();
+      }
       if (ownerWrite || productionCompletion) {
         if (!response.ok) return Response.json(data?.error ? data : {error: 'De wijziging kon niet centraal worden opgeslagen.'}, {status: response.status});
         return data?.ok === true && Number.isInteger(data.revision) ? Response.json(data) : unavailable();
