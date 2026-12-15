@@ -258,12 +258,31 @@ const CloudStorage=(()=>{
  async function archiveRequest(id,resolve){
   if(clientMode)throw Error('Alleen medewerkers kunnen een aanvraag verwijderen.');
   await idle();
-  if(mode!=='connected')await sync();
-  const {group,lineIds}=resolve();
-  const groupRevision=group?baseline.get(recordKey('dossiers',id))?.revision:null;
-  const lines=Object.fromEntries(lineIds.map(lineId=>[lineId,baseline.get(recordKey('requests',lineId))?.revision]));
-  if(group&&!Number.isInteger(groupRevision)||Object.values(lines).some(revision=>!Number.isInteger(revision)))
-   throw Error('De aanvraag is nog niet centraal beschikbaar.');
+  function selection(){
+   const {group,lineIds}=resolve();
+   const lineRecords=lineIds.map(lineId=>baseline.get(recordKey('requests',lineId)));
+   const groupRecord=group?baseline.get(recordKey('dossiers',id)):null;
+   const records=group?[groupRecord,...lineRecords]:lineRecords;
+   return {group,lineIds,lineRecords,groupRecord,records};
+  }
+  let target=selection();
+  if(target.records.some(record=>!record)){
+   if(!await refreshForActions())throw Error('Open de actuele aanvraag opnieuw.');
+   target=selection();
+  }
+  if(target.records.some(record=>record?.deleted))throw Error('De aanvraag is intussen verwijderd. Open de actuele actielijst.');
+  if(target.records.every(record=>!record)){
+   backup();
+   const remaining=snapshot();
+   if(target.group)remaining.delete(recordKey('dossiers',id));
+   for(const lineId of target.lineIds)remaining.delete(recordKey('requests',lineId));
+   apply(remaining);
+   return;
+  }
+  if(target.records.some(record=>!Number.isInteger(record?.revision)))
+   throw Error('Deze aanvraag heeft nog lokale en centrale regels. Open de actuele aanvraag opnieuw.');
+  const groupRevision=target.groupRecord?.revision??null;
+  const lines=Object.fromEntries(target.lineIds.map((lineId,index)=>[lineId,target.lineRecords[index].revision]));
   busy=true;repaint();
   try{
    const result=await api('archive-request',{id,groupRevision,lines});

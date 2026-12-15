@@ -1,7 +1,19 @@
 const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{webcrypto}=require('node:crypto');
 (async()=>{
- const store={},rows=new Map(),events={};let offline=false,failLocal=false;
- const ctx=vm.createContext({console,crypto:webcrypto,TextEncoder,structuredClone,Map,Set,URL,Date,Promise,setTimeout,Blob,localStorage:{getItem:k=>store[k]||null,setItem:(k,v)=>{if(failLocal)throw Error('quota');store[k]=v;}},window:{confirm:()=>true,addEventListener(){}},document:{querySelector:()=>null,addEventListener:(k,f)=>(events[k]??=[]).push(f)},fetch:async(path,opts)=>{if(offline)throw Error('offline');const url=new URL(path,'https://example.test');if(path.startsWith('/api/cloud/read')){const kind=url.searchParams.get('kind');return {ok:true,json:async()=>({records:[...rows.values()].filter(r=>r.kind===kind).map(r=>structuredClone(r)),more:false})};}const body=JSON.parse(opts.body),key=body.kind+'|'+body.id,existing=rows.get(key);if(existing?existing.revision!==body.revision:body.revision!==0)return {ok:false,json:async()=>({error:'Conflict: elders gewijzigd'})};const row={...body,revision:body.revision+1};rows.set(key,structuredClone(row));return {ok:true,json:async()=>({revision:row.revision})};}});
+ const store={},rows=new Map(),events={};let offline=false,failLocal=false,denyWrites=false,writeAttempts=0;
+ const ctx=vm.createContext({console,crypto:webcrypto,TextEncoder,structuredClone,Map,Set,URL,Date,Promise,setTimeout,Blob,localStorage:{getItem:k=>store[k]||null,setItem:(k,v)=>{if(failLocal)throw Error('quota');store[k]=v;}},window:{confirm:()=>true,addEventListener(){}},document:{querySelector:()=>null,addEventListener:(k,f)=>(events[k]??=[]).push(f)},fetch:async(path,opts)=>{if(offline)throw Error('offline');const url=new URL(path,'https://example.test');if(path.startsWith('/api/cloud/read')){const kind=url.searchParams.get('kind');return {ok:true,json:async()=>({records:[...rows.values()].filter(r=>r.kind===kind).map(r=>structuredClone(r)),more:false})};}const body=JSON.parse(opts.body);
+ if(url.pathname==='/api/cloud/archive-request'){
+  const archived=Object.entries(body.lines).map(([id,revision])=>{
+   const record=rows.get('requests|'+id);
+   assert.equal(record.revision,revision);
+   record.deleted=true;record.revision++;
+   return structuredClone(record);
+  });
+  return {ok:true,json:async()=>({ok:true,records:archived})};
+ }
+ writeAttempts++;
+ if(denyWrites)return {ok:false,json:async()=>({error:'Geen toegang.'})};
+ const key=body.kind+'|'+body.id,existing=rows.get(key);if(existing?existing.revision!==body.revision:body.revision!==0)return {ok:false,json:async()=>({error:'Conflict: elders gewijzigd'})};const row={...body,revision:body.revision+1};rows.set(key,structuredClone(row));return {ok:true,json:async()=>({revision:row.revision})};}});
  vm.runInContext("let db={dossiers:[{id:'D1',title:'Aanvraag',customerNumber:3932}],requests:[{id:'L1',dossierId:'D1',customerNumber:3932,subject:'Brochures',calculation:{hours:2},calculationResult:{final:123.45}}],customerRecords:{'3932:company:default':{customerNumber:3932,kind:'company',values:{name:'ATAG'}}},orders:[{id:'KEEP'}],billingFinance:{},customerVatRates:{}},clientMode=false,view='Overzicht';function render(){}",ctx);
  vm.runInContext(fs.readFileSync('web/cloud-storage.js','utf8'),ctx);const run=s=>vm.runInContext(s,ctx),C=run('CloudStorage');
  await C.upload();assert.equal(C.status().mode,'connected');assert.equal(rows.size,3);assert.equal(rows.get('requests|L1').data.calculationResult.final,123.45);assert.ok(![...rows.values()].some(r=>r.data.orders));assert.equal(run('db.orders[0].id'),'KEEP');assert.ok(store['dse-before-central-v1']);
@@ -40,5 +52,21 @@ const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{we
  assert.equal(run('JSON.stringify(db)'),beforeOutage);
  assert.equal(C.status().busy,false);
  offline=false;
+ // The old general write endpoint must never block removal of a selected request.
+ run("db.requests.push({id:'PENDING',subject:'Andere lokale aanvraag'})");
+ denyWrites=true;
+ await C.flush();
+ assert.equal(C.status().mode,'error');
+ const failedWriteAttempts=writeAttempts;
+ await C.archiveRequest('SHARED',()=>({group:false,lineIds:['SHARED']}));
+ assert.equal(writeAttempts,failedWriteAttempts);
+ assert.equal(rows.get('requests|SHARED').deleted,true);
+ assert.ok(run("db.requests.some(r=>r.id==='PENDING'&&r.subject==='Andere lokale aanvraag')"));
+ assert.equal(run("db.requests.some(r=>r.id==='SHARED')"),false);
+ await C.archiveRequest('LOCAL',()=>({group:false,lineIds:['LOCAL']}));
+ assert.equal(writeAttempts,failedWriteAttempts);
+ assert.equal(rows.has('requests|LOCAL'),false);
+ assert.equal(run("db.requests.some(r=>r.id==='LOCAL')"),false);
+ assert.ok(JSON.parse(store['dse-before-central-v1-latest']).requests.some(r=>r.id==='LOCAL'));
  console.log('PASS: individual records/calculators preserved, unrelated orders untouched, original/latest backups, cross-browser additions retained, conflict never overwrites local/server data, explicit central reload, soft-delete history, offline and local-storage failures.');
 })().catch(e=>{console.error(e);process.exitCode=1});

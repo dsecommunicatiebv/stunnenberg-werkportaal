@@ -670,7 +670,7 @@ const ActionLists=(()=>{
   if(row.stage!=='request'||row.kind!=='request')return;
   showModal('Aanvraag verwijderen',`<form id="al-archive-request" data-key="${esc(row.key)}">
    <p><strong>${esc(row.reference)} · ${esc(row.title)}</strong></p>
-   <p>Deze aanvraag met ${row.lines.length===1?'de calculatieregel':'alle '+row.lines.length+' calculatieregels'} verdwijnt uit de actielijst en blijft centraal bewaard.</p>
+   <p>Deze aanvraag met ${row.lines.length===1?'de calculatieregel':'alle '+row.lines.length+' calculatieregels'} verdwijnt uit de actielijst. Er blijft een centrale of lokale veiligheidskopie beschikbaar.</p>
    <p class="op-save-error" data-al-error hidden role="alert"></p>
    <div class="actions"><button class="btn" type="button" data-action="close">Annuleren</button>
     <button class="btn primary" type="submit">Aanvraag verwijderen</button></div>
