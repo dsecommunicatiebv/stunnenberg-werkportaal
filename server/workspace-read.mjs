@@ -8,6 +8,7 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const url = new URL(request.url);
     const kind = url.searchParams.get('kind');
     const read = request.method === 'GET' && url.pathname === '/api/cloud/read' && kind !== 'plan';
+    const projectPaths = request.method === 'POST' && url.pathname === '/api/cloud/order-projects';
     const confirmation = request.method === 'POST' && url.pathname === '/api/cloud/order-confirmation';
     const archive = request.method === 'POST' && url.pathname === '/api/cloud/archive-request';
     const issueLink = request.method === 'POST' && url.pathname === '/api/cloud/issue-quote-link';
@@ -18,7 +19,7 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const write = request.method === 'POST' && url.pathname === '/api/cloud/write' &&
       request.headers.get('content-type')?.startsWith('application/json') ? await request.clone().json().catch(() => null) : null;
     const saveDraft = write?.deleted === false && ['requests', 'dossiers'].includes(write.kind);
-    if (!read && !archive && !saveDraft && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder) return null;
+    if (!read && !archive && !saveDraft && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -29,8 +30,8 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
     }
 
-    const payload = archive || issueLink || confirmation || testQuote || acceptQuote || createOrder ? await request.json().catch(() => null) : null;
-    if ((archive || confirmation || testQuote || acceptQuote || createOrder) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
+    const payload = archive || issueLink || confirmation || testQuote || acceptQuote || createOrder || projectPaths ? await request.json().catch(() => null) : null;
+    if ((archive || confirmation || testQuote || acceptQuote || createOrder || projectPaths) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
       return Response.json({error: 'Ongeldige aanvraag.'}, {status: 400});
     }
     if (issueLink && (typeof payload?.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token))) {
@@ -50,6 +51,9 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     } else if (createOrder) {
       name = 'portal_create_owner_order';
       args = {p_source:payload.sourceKey,p_expected:payload.expected,p_values:payload.values};
+    } else if (projectPaths) {
+      name = 'portal_save_owner_order_projects';
+      args = {p_id:payload.id,p_revision:payload.revision,p_locations:payload.locations,p_root:payload.root??null};
     } else if (confirmation) {
       name = 'portal_save_order_confirmation';
       args = {p_id: payload.id, p_revision: payload.revision, p_confirmation: payload.confirmation};
@@ -90,9 +94,9 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
         return response.ok && data?.ok === true && data.header && Array.isArray(data.records) ? Response.json(data) : unavailable();
       }
       if (quoteUpdates) return response.ok && Array.isArray(data?.records) ? Response.json({records: data.records}) : unavailable();
-      if ((archive || confirmation) && data?.code === '40001') return Response.json({error: data.message, conflict: true}, {status: 409});
-      if ((archive || confirmation) && ['22023', '22P02'].includes(data?.code)) return Response.json({error: data.code === '22023' ? data.message : 'Ongeldige aanvraag.'}, {status: 400});
-      if (confirmation) return response.ok && data?.kind === 'orderHeaders' && Number.isInteger(data.revision) ? Response.json(data) : unavailable();
+      if ((archive || confirmation || projectPaths) && data?.code === '40001') return Response.json({error: data.message, conflict: true}, {status: 409});
+      if ((archive || confirmation || projectPaths) && ['22023', '22P02'].includes(data?.code)) return Response.json({error: data.code === '22023' ? data.message : 'Ongeldige aanvraag.'}, {status: 400});
+      if (confirmation || projectPaths) return response.ok && data?.kind === 'orderHeaders' && Number.isInteger(data.revision) ? Response.json(data) : unavailable();
       if (data?.code === '22023') return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
       if (!response.ok || !Array.isArray(data?.records) || (archive ? data.ok !== true : typeof data.more !== 'boolean')) return unavailable();
       return Response.json(data);

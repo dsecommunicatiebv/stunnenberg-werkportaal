@@ -202,3 +202,26 @@ test('quote acceptance and order conversion use the signed-in owner instead of t
     assert.deepEqual(await (await reader(request,owner)).json(),response);
   }
 });
+
+test('order project paths save only against the expected central order revision', async () => {
+  const root='P:\\Projects\\• 2026\\Proefklant\\• 600\\600007_Order';
+  const locations={supplied:root+'\\aangeleverd',photos:root+"\\foto's",design:root+'\\ontwerp',proofs:root+'\\proeven'};
+  const request=()=>new Request('https://app.stunnenberg.nl/api/cloud/order-projects',{
+    method:'POST',headers:{origin:'https://app.stunnenberg.nl','Content-Type':'application/json'},
+    body:JSON.stringify({id:'order:600007',revision:1,locations,root})
+  });
+  const record={kind:'orderHeaders',id:'order:600007',revision:2,data:{workflowHistory:[{root,locations}]}};
+  let stale=false,calls=0;
+  const reader=createWorkspaceAccess(config,async (url,init)=>{
+    calls++;
+    assert.equal(url.pathname,'/rest/v1/rpc/portal_save_owner_order_projects');
+    assert.equal(init.headers.Authorization,'Bearer authenticated-token');
+    assert.deepEqual(JSON.parse(init.body),{p_id:record.id,p_revision:1,p_locations:locations,p_root:root});
+    return stale?Response.json({code:'40001',message:'Gewijzigd'},{status:409}):Response.json(record);
+  });
+  assert.equal((await reader(request(),{user:{email:'other@example.test'},accessToken:'token'})).status,403);
+  assert.equal(calls,0);
+  assert.deepEqual(await (await reader(request(),owner)).json(),record);
+  stale=true;
+  assert.equal((await reader(request(),owner)).status,409);
+});

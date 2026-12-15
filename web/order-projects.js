@@ -27,13 +27,16 @@ const OrderProjects=(()=>{
   const data=await res.json();
   if(!res.ok||data.ready!==true)throw Error(data.error||'De projectmappen zijn nog niet aangemaakt.');
  }
+ function recordLocations(header,entry,history){
+  return header.central?CloudStorage.saveOrderProjects(header.id,entry,history):OrderAddresses.recordChange(header,entry,history);
+ }
  async function configure(header,value,{replace=false,history=header.workflowHistory}={}){
   const previous=locations(header);
   if(replace||!Object.values(previous).some(Boolean)){
    const next=generated(header,value);
    try{
     if(JSON.stringify(previous)!==JSON.stringify(next.locations)||projectEntry(header)?.root!==next.root){
-     await OrderAddresses.recordChange(header,next,history);
+     await recordLocations(header,next,history);
     }
    }
    catch(error){throw Error('De mappaden van order '+header.orderNumber+' zijn nog niet opgeslagen. '+error.message);}
@@ -76,7 +79,7 @@ const OrderProjects=(()=>{
  }
  function editDescription(header){
   const number=String(header.orderNumber),prefix=number+'_',root=projectEntry(header)?.root||'';
-  const folder=root.split('\\').at(-1),suggestion=folder.startsWith(prefix)?folder.slice(prefix.length):'';
+  const folder=root.split('\\').at(-1),suggestion=folder.startsWith(prefix)?folder.slice(prefix.length):String(header.title||'').slice(0,100);
   showModal('Projectmappen aanmaken',`<form id="order-projects-form" class="box">
    <label><span class="label">Ordermapnaam</span>
     <input class="field" name="projectDescription" maxlength="100" required value="${esc(suggestion)}" placeholder="Kropman_Peugeot_308_Z-888-BV"></label>
@@ -213,7 +216,7 @@ const OrderProjects=(()=>{
    else{
     const previous=locations(header),next=paths({...previous,[key]:values.path});
     if(!next[key])throw Error('Kies een map onder P:\\Projects.');
-    if(previous[key]!==next[key])await OrderAddresses.recordChange(header,{action:'orderProjectsChanged',locations:next},history);
+    if(previous[key]!==next[key])await recordLocations(header,{action:'orderProjectsChanged',locations:next},history);
    }
    if(form.isConnected)OrderConversion.show(header.orderNumber,{editable:true});
    toast(message);

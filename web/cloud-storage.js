@@ -332,6 +332,21 @@ const CloudStorage=(()=>{
   }catch{/* Opening the workspace still reloads central records. */}
   finally{checkingQuoteReplies=false;}
  }
+ async function saveOrderProjects(id,entry,history){
+  if(clientMode)throw Error('Alleen medewerkers kunnen projectmappen koppelen.');
+  await idle();
+  const key=recordKey('orderHeaders',id),stored=baseline.get(key),local=snapshot().get(key);
+  if(!stored||stored.deleted||!local)throw Error('Haal de centrale order opnieuw op.');
+  busy=true;
+  try{
+   if(stored.hash!==await signature(local)||JSON.stringify(stored.data.workflowHistory)!==JSON.stringify(history))
+    throw Error('De order is intussen gewijzigd. Open de actuele order opnieuw.');
+   const record=await api('order-projects',{id,revision:stored.revision,locations:entry.locations,root:entry.root});
+   if(record?.kind!=='orderHeaders'||record.id!==id||!Number.isInteger(record.revision))
+    throw Error('Opslaan van de projectmappen kon niet worden bevestigd.');
+   await acceptCentralRecords([record]);
+  }finally{busy=false;repaint();}
+ }
  async function saveOrderConfirmation(id,confirmation){
   if(clientMode)throw Error('Alleen medewerkers kunnen een opdrachtbevestiging opslaan.');
   await idle();
@@ -463,5 +478,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveOrderProjects,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();

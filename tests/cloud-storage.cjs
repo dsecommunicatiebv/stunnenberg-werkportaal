@@ -8,6 +8,13 @@ const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{we
   assert.equal(body.expected.lines.SHARED,rows.get('requests|SHARED').revision);
   return {ok:true,json:async()=>({token:body.token})};
  }
+ if(url.pathname==='/api/cloud/order-projects'){
+  const record=rows.get('orderHeaders|'+body.id);
+  assert.equal(record.revision,body.revision);
+  record.data.workflowHistory=[...(record.data.workflowHistory||[]),{action:'orderProjectsChanged',root:body.root,locations:body.locations}];
+  record.revision++;
+  return {ok:true,json:async()=>structuredClone(record)};
+ }
  if(url.pathname==='/api/cloud/archive-request'){
   const archived=Object.entries(body.lines).map(([id,revision])=>{
    const record=rows.get('requests|'+id);
@@ -58,6 +65,25 @@ const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{we
  assert.equal(run('JSON.stringify(db)'),beforeOutage);
  assert.equal(C.status().busy,false);
  offline=false;
+ // Saving folders is independent of unrelated writes and works for a newly created order.
+ const order={id:'order:600007',orderNumber:'600007',title:'Proeforder',client:'Proefklant',createdAt:'2026-12-15',central:true};
+ rows.set('orderHeaders|'+order.id,{kind:'orderHeaders',id:order.id,data:order,revision:1,deleted:false});
+ await C.refreshForActions();
+ run("db.billingFinance={pending:{terms:14}}");
+ denyWrites=true;
+ await C.flush();
+ vm.runInContext(fs.readFileSync('web/order-projects.js','utf8'),ctx);
+ ctx.fetch=((previous)=>async(path,opts)=>{
+  if(path==='/api/orders/projects/setup')return {ok:false,json:async()=>({error:'P: is niet aangesloten.'})};
+  return previous(path,opts);
+ })(ctx.fetch);
+ const projects=run('OrderProjects'),writesBeforePaths=writeAttempts;
+ const result=await projects.configure(run('db.orderHeaders[0]'),'Proeforder');
+ assert.equal(result,'Mappaden opgeslagen. P: is niet aangesloten.');
+ assert.equal(writeAttempts,writesBeforePaths);
+ assert.match(projects.locations(run('db.orderHeaders[0]')).proofs,/600007_Proeforder\\proeven$/);
+ assert.equal(rows.get('orderHeaders|'+order.id).data.title,order.title);
+ denyWrites=false;
  // The old general write endpoint must never block removal of a selected request.
  run("db.requests.push({id:'PENDING',subject:'Andere lokale aanvraag'})");
  denyWrites=true;
