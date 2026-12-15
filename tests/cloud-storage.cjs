@@ -13,5 +13,27 @@ const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{we
  offline=true;await C.upload();assert.equal(C.status().mode,'error');assert.equal(run('db.orders[0].id'),'KEEP');offline=false;
  const localBefore=run('JSON.stringify(db)');failLocal=true;await C.download();assert.equal(run('JSON.stringify(db)'),localBefore,'local storage failure does not replace current data');failLocal=false;
  const local=new Map([['requests|L1',{kind:'requests',id:'L1',data:{id:'L1',subject:'different'},deleted:false}]]),remote=new Map([['requests|L1',{kind:'requests',id:'L1',data:{id:'L1',subject:'server'},deleted:false,revision:1,hash:'different-hash'}]]);await assert.rejects(()=>C.mergeForUpload(local,remote,null),/versie|verschillen/);
+ // Opening Actielijsten also connects a browser that already has local work.
+ for(const key of Object.keys(store))delete store[key];
+ rows.clear();
+ rows.set('requests|CENTRAL',{kind:'requests',id:'CENTRAL',revision:1,deleted:false,data:{id:'CENTRAL',subject:'Centraal dossier'}});
+ rows.set('requests|SHARED',{kind:'requests',id:'SHARED',revision:4,deleted:false,data:{id:'SHARED',subject:'Centrale versie'}});
+ run(`db={dossiers:[{id:'DRAFT',standalonePurpose:'temporary'}],requests:[{id:'LOCAL',subject:'Lokaal dossier'},
+  {id:'SHARED',subject:'Oude lokale versie'},{id:'TEMP',dossierId:'DRAFT',standalonePurpose:'temporary'}]}`);
+ assert.equal((await C.refreshForActions()).conflicts,1);
+ assert.equal(rows.size,2,'opening Actielijsten performs no writes');
+ assert.ok(run("['LOCAL','TEMP','CENTRAL'].every(id=>db.requests.some(r=>r.id===id))"));
+ assert.equal(run("db.requests.find(r=>r.id==='SHARED').subject"),'Centrale versie');
+ assert.equal(JSON.parse(store['dse-before-central-v1']).requests.find(r=>r.id==='SHARED').subject,'Oude lokale versie');
+ rows.get('requests|CENTRAL').data.subject='Centraal gewijzigd';rows.get('requests|CENTRAL').revision++;
+ await C.refreshForActions();
+ assert.equal(run("db.requests.find(r=>r.id==='CENTRAL').subject"),'Centraal gewijzigd');
+ assert.equal(rows.size,2);
+ const beforeOutage=run('JSON.stringify(db)');
+ offline=true;
+ await assert.rejects(()=>C.refreshForActions(),/offline/);
+ assert.equal(run('JSON.stringify(db)'),beforeOutage);
+ assert.equal(C.status().busy,false);
+ offline=false;
  console.log('PASS: individual records/calculators preserved, unrelated orders untouched, original/latest backups, cross-browser additions retained, conflict never overwrites local/server data, explicit central reload, soft-delete history, offline and local-storage failures.');
 })().catch(e=>{console.error(e);process.exitCode=1});

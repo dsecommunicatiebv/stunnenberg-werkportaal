@@ -477,8 +477,24 @@ const ActionLists=(()=>{
    ${section('Opgeslagen orders die nog ingepland moeten worden',drafts.orders.map(row=>item(row.reference+' · '+row.title,row.client,action(row,'plan','Order inplannen'),row.key)))}
    ${!recent&&Object.values(drafts).every(rows=>!rows.length)?'<p class="empty">Geen opgeslagen concepten om te hervatten.</p>':''}</div>`;
  }
+ let centralLoading=false,centralError='',centralConflicts=0;
+ async function refreshCentral(){
+  if(clientMode||centralLoading||typeof CloudStorage==='undefined'||typeof CloudStorage.refreshForActions!=='function')return;
+  centralLoading=true;
+  centralError='';
+  try{
+   const result=await CloudStorage.refreshForActions();
+   if(result?.conflicts)centralConflicts=result.conflicts;
+  }catch(error){
+   centralError=error.message||'Verbinding met de centrale opslag mislukt.';
+  }finally{
+   centralLoading=false;
+   if(!clientMode&&view==='Overzicht')render();
+  }
+ }
  function page(){
   if(clientMode)return '';
+  if(centralLoading)return '<section class="al-overview" data-al-overview aria-label="Actielijsten"><p role="status">Centrale dossiers ophalen…</p></section>';
   const activeStage=productionView()?'planned':selected;
   const all=derive(db),production=productionGroups(db,all);
   const selections=new Map([...stages.map(([key])=>key),'archive'].map(key=>[key,listSelection(all,key,production)]));
@@ -497,7 +513,10 @@ const ActionLists=(()=>{
   const linkTile=(label,destination,count)=>`<button type="button" class="al-tile" data-nav="${destination}">
    <span>${label}</span>${count===undefined?'':`<strong>${count}</strong>`}
   </button>`;
-  return `<section class="al-overview" aria-label="Actielijsten">
+  return `<section class="al-overview" data-al-overview aria-label="Actielijsten">
+   ${centralError?`<div class="note"><p role="alert">Centrale dossiers konden niet worden opgehaald. Je ziet de laatst beschikbare gegevens. ${esc(centralError)}</p>
+    <button type="button" class="btn small" data-al-refresh>Opnieuw ophalen</button></div>`:''}
+   ${centralConflicts?`<p class="note" role="status">Bij ${centralConflicts} ${centralConflicts===1?'record':'records'} week de lokale versie af. Je ziet de centrale versie. De lokale gegevens staan in de veiligheidskopie bij Centrale opslag.</p>`:''}
    <div class="al-tiles al-stage-tiles">
     <div class="al-stage-column" role="group" aria-label="Aanvragen en zoeken">
      <button type="button" class="al-tile al-tile-new" data-action="new" data-al-new aria-haspopup="dialog" data-al-current="${highlighted==='new'}">Aanvraag invoeren</button>
@@ -547,7 +566,7 @@ const ActionLists=(()=>{
   if(selected)highlighted=selected;
   productionDepartment=productionDepartments.includes(department)?department:'Alles';
   query='';view='Overzicht';render();
-  if(selected==='invoice'&&typeof CloudStorage!=='undefined'&&typeof CloudStorage.refreshAccessPlanning==='function'){
+  if(selected==='invoice'&&!centralLoading&&typeof CloudStorage!=='undefined'&&typeof CloudStorage.refreshAccessPlanning==='function'){
    void CloudStorage.refreshAccessPlanning().then(()=>{if(view==='Overzicht'&&selected==='invoice')render();})
     .catch(error=>toast(error.message||'Gereedgemelde planning ophalen mislukt.'));
   }
@@ -756,7 +775,12 @@ const ActionLists=(()=>{
   group.classList.add('al-current-quote');
   group.setAttribute('aria-current','true');
  },true);
- document.addEventListener('click',async e=>{const b=e.target.closest?.('[data-al-stage],[data-al-action],[data-al-group],[data-al-new],[data-al-dismiss-concept],[data-al-undo-concept],[data-al-test-orders],[data-al-test-order]');if(!b||clientMode)return;
+ document.addEventListener('click',async e=>{const b=e.target.closest?.('[data-al-stage],[data-al-action],[data-al-group],[data-al-new],[data-al-dismiss-concept],[data-al-undo-concept],[data-al-test-orders],[data-al-test-order],[data-al-refresh]');if(!b||clientMode)return;
+ if(b.hasAttribute?.('data-al-refresh')){
+  void refreshCentral();
+  render();
+  return;
+ }
  if(b.hasAttribute?.('data-al-test-orders')&&selected==='schedule'){
   showTestOrders=!showTestOrders;
   render();
@@ -846,7 +870,7 @@ const ActionLists=(()=>{
   return null;
  }
  function invoiceFlag(){
-  if(clientMode)return '';
+  if(clientMode||view==='Overzicht'&&centralLoading)return '';
   const count=invoiceCount(matchingRows(derive(db),'invoice',''));
   const label=count+' '+(count===1?'order':'orders')+' te factureren';
   return `<button type="button" class="al-invoice-flag${count?'':' is-empty'}" data-al-stage="invoice" aria-label="${label}">
@@ -871,6 +895,6 @@ const ActionLists=(()=>{
   if(!row.proofLines?.some(line=>!lineId||line.id===lineId))throw Error('Bij deze orderregel staat geen proef open voor fiat.');
   return row;
  }
- return {releaseButton,openRelease,invoicePreparationIssue,invoiceQueueReason,invoiceFlag,orderedRows,applyQuoteFollowUp,sortDate,stages,since,sinceText,poState,fulfilment,openPO:n=>{const r=find('order:'+n);if(r)poForm(r);},resume,resumeOrder,spokenProof,openSpokenProof:intent=>proofForm(spokenProof(intent),'proef OK',intent.lineId),applyProof,openConfirmation:n=>{const r=find('order:'+n);if(r)confirmationForm(r);},derive,combinedOrders,page,openStage,openHome,openRequest,applyQuoteAcceptance,applyQuoteOutcome,applyInvoice,applyFiat,applyConfirmation,confirmed,find,persist};
+ return {releaseButton,openRelease,invoicePreparationIssue,invoiceQueueReason,invoiceFlag,orderedRows,applyQuoteFollowUp,sortDate,stages,since,sinceText,poState,fulfilment,openPO:n=>{const r=find('order:'+n);if(r)poForm(r);},resume,resumeOrder,spokenProof,openSpokenProof:intent=>proofForm(spokenProof(intent),'proef OK',intent.lineId),applyProof,openConfirmation:n=>{const r=find('order:'+n);if(r)confirmationForm(r);},derive,combinedOrders,page,refreshCentral,openStage,openHome,openRequest,applyQuoteAcceptance,applyQuoteOutcome,applyInvoice,applyFiat,applyConfirmation,confirmed,find,persist};
 })();
 if(typeof clientMode!=='undefined'&&!clientMode)render();

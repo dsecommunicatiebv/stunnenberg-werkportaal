@@ -125,6 +125,7 @@ function render(){
  const customerPage=!clientMode&&view==='Klantgegevens';
  const openingCustomerPage=customerPage&&(lastScreen?.view!==view||lastScreen?.clientMode!==clientMode);
  const app=$('#app');
+ if(!clientMode&&view==='Overzicht'&&typeof ActionLists!=='undefined'&&!app.querySelector('[data-al-overview]'))void ActionLists.refreshCentral();
  const customerSearch=app.querySelector('#directory-customer-search-input');
  const keepCustomerSearch=customerPage&&!openingCustomerPage&&customerSearch&&document.activeElement===customerSearch;
  if(typeof CustomerNames!=='undefined')CustomerNames.hydrate();
@@ -181,7 +182,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,[da
  if(!clientMode&&typeof ActionLists!=='undefined'){
   const stage=({Aanvragen:'request',Calculaties:'request',Offertes:'quote',Opvolging:'waiting'})[b.dataset.nav];
   if(b.dataset.nav==='Overzicht'||stage){
-   if(stage)ActionLists.openStage(stage);else ActionLists.openHome();
+   if(stage)ActionLists.openStage(stage);else{
+    if(view==='Overzicht')void ActionLists.refreshCentral();
+    ActionLists.openHome();
+   }
    window.scrollTo(0,0);
    return;
   }
