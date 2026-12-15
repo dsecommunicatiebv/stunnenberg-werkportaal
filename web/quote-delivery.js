@@ -121,20 +121,27 @@ const QuoteDelivery=(()=>{
  function compose(){if(!current)return;const {draft:d,model:m}=current;const canConfirm=!MailRouting.testRecipient&&canConfirmSent(target(current.id));
   const heading=`<h2>Offerte verzenden</h2>
    <p>${MailRouting.notice?'Opent een Outlook-concept. '+MailRouting.notice:'Open het gedownloade concept in Outlook en bevestig daarna de verzending.'}</p>`;
-  showModal('Offerte verzenden',`<form id="quote-delivery-form"><div class="delivery-heading"><div><span class="eyebrow">Offerte ${esc(QuoteLetter.referenceNumber(m))}</span><h3>${esc(m.title)}</h3><p>${esc(m.client)}${m.contact?' · '+esc(m.contact):''}</p></div><button type="button" class="btn" data-delivery-customer>Klantweergave bekijken</button></div><div class="delivery-layout"><section class="box delivery-editor"><h3>E-mailinfo</h3>${emailFields(d)}<div class="delivery-attachment-heading"><h3>Bijlagen</h3><input class="field" data-delivery-search aria-label="Bijlagen zoeken" placeholder="Bijlagen zoeken…"></div><div class="delivery-documents">${documents.map(doc=>`<div class="delivery-document" data-delivery-document="${doc.id}"><label class="calc-check"><input type="checkbox" data-delivery-attachment value="${doc.id}" ${d.attachments.includes(doc.id)?'checked':''}><span><strong>${esc(doc.label)}</strong><small>${esc(doc.name)}</small></span></label><a class="textlink" href="${doc.path}" target="_blank" rel="noopener">Bekijken ↗</a></div>`).join('')}</div></section><div class="delivery-preview-column">
+  showModal('Offerte verzenden',`<form id="quote-delivery-form"><div class="delivery-heading"><div><span class="eyebrow">Offerte ${esc(QuoteLetter.referenceNumber(m))}</span><h3>${esc(m.title)}</h3><p>${esc(m.client)}${m.contact?' · '+esc(m.contact):''}</p></div><button type="button" class="btn" data-delivery-customer>Klantweergave bekijken</button></div><div class="delivery-layout"><section class="box delivery-editor"><h3>E-mailinfo</h3>${emailFields(d)}<div class="delivery-attachment-heading"><h3>Bijlagen</h3><input class="field" data-delivery-search aria-label="Bijlagen zoeken" placeholder="Bijlagen zoeken…"></div><div class="delivery-documents">${documents.map(doc=>`<div class="delivery-document" data-delivery-document="${doc.id}"><label class="calc-check"><input type="checkbox" data-delivery-attachment value="${doc.id}" ${d.attachments.includes(doc.id)?'checked':''}><span><strong>${esc(doc.label)}</strong><small>${esc(doc.name)}</small></span></label><a class="textlink" href="${doc.path}" target="_blank" rel="noopener">Bekijken ↗</a></div>`).join('')}</div></section>
    <section class="delivery-preview"><h3>E-mailpreview</h3><div data-delivery-mail>${emailHtml(d,m)}</div></section>
-   <button type="button" class="btn primary delivery-preview-send" data-delivery-pdf>E-mail verzenden</button>
-   <p data-delivery-pdf-status role="status" hidden></p>
-   <div class="note" data-delivery-error hidden role="alert"></div>
-  </div></div><footer class="delivery-actions"><button type="button" class="btn" data-delivery-save data-save-action>Opslaan</button>${current.pdfOnly?'':'<button type="submit" class="btn primary" data-delivery-simulate>Aanbieden testen · geen e-mail</button>'}<button type="button" class="btn" data-delivery-confirm-sent ${canConfirm?'':'hidden style="display:none"'}>Verzending bevestigen</button>
-  <div data-delivery-archive ${current.pdf?'':'hidden'}>
+   <div class="delivery-send-actions">
+    <button type="button" class="btn primary" data-delivery-pdf>E-mail verzenden</button>
+    <p data-delivery-pdf-status role="status" hidden></p>
+    <div class="note" data-delivery-error hidden role="alert"></div>
+   </div>
+   <div class="delivery-editor-actions">
+    <button type="button" class="btn" data-delivery-save data-save-action>Opslaan</button>
+    ${current.pdfOnly?'':'<button type="submit" class="btn" data-delivery-simulate>Aanbieden testen · geen e-mail</button>'}
+    <button type="button" class="btn" data-delivery-confirm-sent ${canConfirm?'':'hidden style="display:none"'}>Verzending bevestigen</button>
+   </div>
+  </div>
+  <footer class="delivery-archive" data-delivery-archive ${current.pdf?'':'hidden'}>
    <button type="button" class="btn" data-delivery-save-pdf data-save-action>PDF opslaan</button>
    <button type="button" class="btn" data-delivery-link-archive ${QuoteMailFile.canLinkArchive(current.pdf)?'':'hidden'}>Offertemap kiezen</button>
    <p class="subtext" data-delivery-archive-help ${QuoteMailFile.canLinkArchive(current.pdf)?'':'hidden'}>Kies bij de eerste keer de map voor deze werkroute.</p>
    ${QuoteMailFile.fileDetails(m).archives.map(({route,path})=>
     `<p class="subtext">Offertemap ${esc(route)} <code>${esc(path)}</code></p>`).join('')}
    <p data-delivery-archive-status role="status">${esc(current.archiveStatus||'')}</p>
-  </div></footer></form>`,'','',heading);}
+  </footer></form>`,'','',heading);}
  async function open(id,{pdf=false}={}){if(clientMode)return false;let t=target(id);ready(t,{pdf});if(typeof ProspectFlow!=='undefined'&&ProspectFlow.is(t.record)&&ProspectFlow.offerIssues(t.record).length)return ProspectFlow.open(t.id,'quote');if(typeof QuoteNumbers!=='undefined'&&QuoteNumbers.annual?.()){await QuoteNumbers.ensure(t.record);t=target(id);ready(t,{pdf});}const initial=fingerprint(t,false),m=model(t);if(typeof CustomerVAT!=='undefined'){const ok=await CustomerVAT.ensure(m.head,{fresh:true}),tax=CustomerVAT.resolve(m.head);if((!ok&&!CustomerVAT.hasOverride?.(m.head))||!(CustomerVAT.isComplete?CustomerVAT.isComplete(tax):tax.rate!==null))throw Error('Controleer eerst de btw-regeling bij Factuurgegevens.');}if(typeof Directory!=='undefined'&&m.head.customerNumber&&(!m.contact||!m.email)){try{const data=await Directory.customer(m.head.customerNumber);if(Number(data.customer?.number)===Number(m.head.customerNumber)){const contact=data.contacts?.find(c=>String(c.id)===String(t.record.contactId))||data.contacts?.find(c=>m.contact&&c.name===m.contact);if(contact){m.contact=contact.name||m.contact;m.email=contact.email||m.email;}}}catch{}}
  t=target(id);ready(t,{pdf});if(initial!==fingerprint(t,false))throw Error('De calculatie is gewijzigd. Open het verzendvoorbeeld opnieuw.');const finalModel=model(t),plannedVersion=await offerRevision(t,finalModel);if(initial!==fingerprint(target(id),false))throw Error('De calculatie is gewijzigd. Open het verzendvoorbeeld opnieuw.');finalModel.version=plannedVersion.revision;if(pdf)finalModel.showDraftPrices=true;if(!finalModel.contact&&m.contact)finalModel.contact=m.contact;if(!finalModel.email&&m.email)finalModel.email=m.email;current={id:t.id,model:structuredClone(finalModel),plannedVersion,draft:defaults(t,finalModel),fingerprint:fingerprint(t),offered:false,pdfOnly:t.rows.some(r=>r.status==='calc')};
  if(pdf&&finalModel.email){
