@@ -28,6 +28,12 @@ function billingFor(customer,source){
 }
 
 function taxFor(address,source){
+ if(address.vatPolicyDefault==='nl-debtor'&&(str(source.vatCode)||str(source.vatPercentage)!==''&&Number(source.vatPercentage)!==21)){
+  const rule=rates[source.vatCode];
+  if(!rule||str(source.vatPercentage)!==''&&Number(source.vatPercentage)!==rule.rate)
+   stop('Controleer de btw-regeling die op de order is vastgelegd.');
+  return {rate:rule.rate,code:source.vatCode,label:rule.label};
+ }
  const configuredId=address.vatId??address.btwId??address.BTWDefaultID_C;
  const configuredCode=str(address.vatCode??address.btwCode).toUpperCase();
  const configuredRate=address.vatPercentage??address.vatRate;

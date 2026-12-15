@@ -65,3 +65,22 @@ test('yearly invoice numbers retain direct lookup and searchable route and year'
   {records:[{number}],more:false});
  assert.equal((await api(new Request(url+'?list=1&year=27'),session)).status,400);
 });
+
+test('a saved Access VAT rule precedes the new Dutch debtor default',async()=>{
+ const defaultBilling={...address,vatId:6,vatCode:'O21',vatPercentage:21,vatPolicyDefault:'nl-debtor'};
+ const api=createWorkInvoiceApi({supabase:'https://db.test.invalid',publicKey:'public'},{
+  async lookup(){return {state:'linked',source:{...source,vatCode:'O9',vatPercentage:9}};},
+  orderEdits:{async find(){return {revision:2,po:'PO-BEWAARD',customerReference:'Referentie 44'};}},
+  async loadCustomer(){return {customer:{number:25},billing:[defaultBilling]};}
+ },async(endpoint,request)=>{
+  if(endpoint.pathname.endsWith('portal_read_issued_work_invoice'))return Response.json(null);
+  if(endpoint.pathname.endsWith('portal_access_invoice_candidates'))return Response.json([candidate]);
+  const {p_document}=JSON.parse(request.body);
+  assert.equal(p_document.lines[0].vat.code,'O9');
+  assert.equal(p_document.total,248520);
+  return Response.json({number:'WP-2026-000001'});
+ });
+ const input={...payload,items:[{...payload.items[0],vatRate:9}],total:248520};
+ const result=await api(new Request(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}),session);
+ assert.equal(result.status,200);
+});

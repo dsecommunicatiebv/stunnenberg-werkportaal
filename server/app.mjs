@@ -115,7 +115,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
       if(personnelAccess&&url.pathname.startsWith('/api/personnel/'))
        requestEnv.CALL_PERSONNEL_ACCESS=(...args)=>personnelAccess(session.user,session.accessToken,...args);
       result=await planningAccess(request,session)??await worker.fetch(new Request(request,{headers}),requestEnv);
-      if(request.method==='GET'&&url.pathname==='/api/directory/customer'&&url.searchParams.get('invoice')==='1'&&
+      if(request.method==='GET'&&url.pathname==='/api/directory/customer'&&
         session.user.email.toLowerCase()==='arnoud@stunnenberg.nl'){
         result=await withCentralInvoiceBilling(config,result,session.accessToken);
       }

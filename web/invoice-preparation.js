@@ -220,9 +220,10 @@ const InvoicePreparation=(()=>{
    const address=billing(head,data);
    let tax=address?resolveTax({...head,invoiceId:str(address.id),invoiceAddress:address}):null;
    const source=head.accessInvoiceSource;
-   if(address&&source&&(!tax||!CustomerVAT.isComplete(tax))&&(!source.invoiceId||str(address.id)===str(source.invoiceId))){
+   if(address&&source&&(!tax||!CustomerVAT.isComplete(tax)||tax.policyDefault==='nl-debtor'&&(str(source.vatCode)||str(source.vatPercentage)!==''&&Number(source.vatPercentage)!==21))&&(!source.invoiceId||str(address.id)===str(source.invoiceId))){
     const rule=typeof VATCatalog==='undefined'?null:VATCatalog.find(source.vatCode);
-    if(rule&&rule.rate===source.vatPercentage)tax={rate:rule.rate,rule,source:'Vastgelegd op de order in MDB 102'};
+    if(rule&&(str(source.vatPercentage)===''||rule.rate===Number(source.vatPercentage)))tax={rate:rule.rate,rule,source:'Vastgelegd op de order in MDB 102'};
+    else if(tax?.policyDefault==='nl-debtor')tax=null;
    }
    if(data&&!address)errors.add('Order '+id+': kies een geldig factuuradres.');
    if(address){
