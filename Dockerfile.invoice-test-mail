@@ -1,0 +1,14 @@
+FROM node:24-bookworm-slim
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium fonts-liberation ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY server/invoice-print.mjs server/invoice-print.mjs
+COPY scripts/invoice-test-mail.mjs scripts/invoice-test-mail.mjs
+COPY web/ web/
+
+ENV INVOICE_CHROMIUM=/usr/bin/chromium
+USER node
+CMD ["node", "scripts/invoice-test-mail.mjs"]

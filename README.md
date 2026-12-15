@@ -18,3 +18,23 @@ If you want to learn more about creating good readme files then refer the follow
 - [ASP.NET Core](https://github.com/aspnet/Home)
 - [Visual Studio Code](https://github.com/Microsoft/vscode)
 - [Chakra Core](https://github.com/Microsoft/ChakraCore)
+## Nachtmail voor facturen in teststand
+
+De Render Cron Job gebruikt `Dockerfile.invoice-test-mail` en het UTC-schema
+`0 0,1 * * *`. De taak draait om 02:00 Nederlandse tijd en om 03:00 op de
+dag waarop 02:00 door de zomertijd vervalt. De tweede 02:00 bij de overgang
+naar wintertijd wordt overgeslagen.
+
+Stel voor de taak `SUPABASE_URL`, `INVOICE_MAIL_SUPABASE_KEY` (server-side
+Supabase-sleutel met de rol `service_role`), `INVOICE_MAIL_TENANT_ID`,
+`INVOICE_MAIL_CLIENT_ID`, `INVOICE_MAIL_CLIENT_SECRET` en
+`INVOICE_MAIL_SENDER` in. Beperk Microsoft 365-verzendrecht tot de gekozen
+afzender. Zet `INVOICE_TEST_MAIL_ENABLED` pas na configuratie op `true`.
+
+De taak stuurt uitsluitend naar `info@stunnenberg.nl`, met PDF, UBL/XML,
+leveringsvoorwaarden en tips & tricks. Bestaande facturen zonder bekende
+verzendstatus worden niet automatisch toegevoegd. Testverzending verandert de
+verzendstatus voor de klant niet. Bij een onzekere uitkomst blijft de testmail
+in de wachtrij met status `submitting` of `review`. Controleer in dat geval
+de verzonden items van de gekozen mailbox voordat de factuur opnieuw wordt
+ingepland.

@@ -574,13 +574,16 @@ const InvoicePreparation=(()=>{
   if(!response.ok)throw Error(data.error||'Werkportaalfactuur ophalen of opslaan mislukt.');
   return data;
  }
- function showIssuedInvoice(invoice){
+ function issuedDocument(invoice){
   const orders=[...new Map(invoice.lines.map(line=>[line.order,{
    number:line.order,title:line.title,po:line.po,reference:line.customerReference,contact:line.orderContact
   }])).values()];
   const lines=invoice.lines.map(line=>({...line,layoutWork:['uur','opdracht'].includes(line.unit),volume:line.volume??line.quantity}));
+  return invoiceDocument({...invoice,orders,lines});
+ }
+ function showIssuedInvoice(invoice){
   const canMail=WorkInvoiceMail.validRecipient(invoice);
-  showModal('Factuur '+invoice.number,`${invoiceDocument({...invoice,orders,lines})}
+  showModal('Factuur '+invoice.number,`${issuedDocument(invoice)}
    <div class="actions">${canMail?'<button type="button" class="btn primary" data-work-invoice-mail-open aria-expanded="false" aria-controls="work-invoice-mail">Factuur mailen</button>':''}
     <button type="button" class="btn" data-work-invoice-print>Afdrukken / opslaan als pdf</button>
     <button type="button" class="btn" data-work-invoices>Werkportaalfacturen</button>
@@ -722,5 +725,5 @@ const InvoicePreparation=(()=>{
   finally{preparing=false;button.disabled=false;}
  });
 
- return {queue,queueOrderCount,prepare,selectable,commissionText,preview,rowWarnings};
+ return {issuedDocument,attachments,queue,queueOrderCount,prepare,selectable,commissionText,preview,rowWarnings};
 })();
