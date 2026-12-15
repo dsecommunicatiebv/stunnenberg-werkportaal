@@ -625,24 +625,36 @@ const InvoicePreparation=(()=>{
    if(row)editAccessLine(row);
    return;
   }
-  const candidate=event.target.closest?.('[data-invoice-payer-group]');
-  const choose=candidate?.dataset?.invoicePayerGroup?candidate:null;
+  const choose=event.target.closest?.('[data-invoice-payer-group]');
   const button=choose||event.target.closest?.('[data-invoice-prepare]');
   if(clientMode||!button||button.disabled||preparing)return;
+  if(choose&&payerSelection)return prepareSelection(payerSelection,button,choose.dataset.invoicePayerGroup);
+  if(!choose)return prepareSelection(snapshot,button);
+ });
+
+ let payerSelection=null;
+ function openForDossier(rows,button){
+  return prepareSelection(()=>rows().filter(selectable),button);
+ }
+ async function prepareSelection(source,button,payerKey){
+  if(preparing)return;
   const groups=new Map();
-  for(const row of snapshot()){
+  for(const row of source()){
    const key=payerGroup(row);
    if(!groups.has(key))groups.set(key,[]);
    groups.get(key).push(row);
   }
-  if(!choose&&groups.size>1){
+  if(!payerKey&&groups.size>1){
+   payerSelection=source;
    showModal('Kies factuurontvanger', `<div class="actions">${[...groups].map(([key,rows])=>
     `<button type="button" class="btn" data-invoice-payer-group="${esc(key)}">${esc(payer(rows[0])?.name||rows[0].client)}${payer(rows[0])?.addressLabel?' · '+esc(payer(rows[0]).addressLabel):''} · ${rows[0].commission?'Provisie':'Factuur'} · ${rows.length} regels</button>`).join('')}</div>`);
    return;
   }
-  const key=choose?.dataset.invoicePayerGroup||groups.keys().next().value;
-  const planned=groups.get(key)||[],stamp=JSON.stringify(planned);
-  const current=()=>snapshot().filter(row=>payerGroup(row)===key);
+  const key=payerKey||groups.keys().next().value;
+  const planned=groups.get(key)||[];
+  if(!planned.length)return toast('Er staan geen factureerbare regels klaar.');
+  const stamp=JSON.stringify(planned);
+  const current=()=>source().filter(row=>payerGroup(row)===key);
   const label=button.textContent;
   preparing=true;
   button.disabled=true;
@@ -658,9 +670,9 @@ const InvoicePreparation=(()=>{
   finally{
    preparing=false;
    button.textContent=label;
-   button.disabled=!snapshot().length;
+   button.disabled=!source().length;
   }
- });
+ };
 
  document.addEventListener('submit',async event=>{
   const form=event.target;
@@ -725,5 +737,5 @@ const InvoicePreparation=(()=>{
   finally{preparing=false;button.disabled=false;}
  });
 
- return {issuedDocument,attachments,queue,queueOrderCount,prepare,selectable,commissionText,preview,rowWarnings};
+ return {openForDossier,issuedDocument,attachments,queue,queueOrderCount,prepare,selectable,commissionText,preview,rowWarnings};
 })();

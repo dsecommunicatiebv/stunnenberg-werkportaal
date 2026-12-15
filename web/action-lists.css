@@ -354,3 +354,52 @@
 
 .al-test-orders {border-bottom:1px solid #e4e5dd}
 .al-test-orders h3, .al-real-orders-title {margin:0; padding:10px 18px; font-size:.875rem}
+
+/* Dossiervoortgang onder het zoekveld en in de vaste kop van het dossier. */
+#al-progress:empty,[data-al-drawer-progress]:empty{display:none}
+.al-progress{
+ margin:6px 0 10px;
+ padding:6px 8px;
+ border:1px solid #e6bf38;
+ border-radius:7px;
+ background:#fffdf2;
+ color:#243730;
+ font-size:12px;
+}
+.drawer-head .al-progress{margin:6px 0 0}
+.al-progress-top,.al-progress-actions{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}
+.al-progress-top{justify-content:space-between;margin-bottom:4px}
+.al-progress-dossier{min-width:0;overflow-wrap:anywhere}
+.al-progress-dossier small,.al-progress-step-detail{display:block;color:#46564e;font-size:11px}
+.al-progress-step-detail[hidden]{display:none}
+.al-progress-actions .btn{min-height:25px;padding:3px 7px;font-size:11px}
+.al-progress-actions .primary{background:#ffdf65;color:#251d00;border-color:#e6b500}
+.al-progress-steps{
+ display:grid;
+ grid-template-columns:repeat(10,minmax(0,1fr));
+ gap:3px;
+ list-style:none;
+ padding:0;
+ margin:0;
+}
+.al-progress-steps li{background:#eeefed;border-radius:4px;color:#51605a;text-align:center;min-width:0}
+.al-progress-steps .done{background:#dceee0;color:#204e2e}
+.al-progress-steps .current{background:#ffdf65;color:#251d00;font-weight:700}
+.al-progress-steps li>button,.al-progress-steps li>span{
+ display:block;
+ padding:4px 2px;
+ width:100%;
+ font:inherit;
+ line-height:1.15;
+ overflow-wrap:anywhere;
+}
+.al-progress-steps button{color:inherit;background:none;border:0;border-radius:4px}
+.al-progress-steps button:hover{text-decoration:underline}
+.al-progress-steps button:focus-visible{outline:2px solid #3b543f;outline-offset:-2px}
+@media(max-width:740px){
+ .al-progress-steps{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media print{
+ .al-progress{display:none!important}
+}
+.drawer:has([data-al-drawer-progress] .al-progress) .dossier-workflow ol{display:none}

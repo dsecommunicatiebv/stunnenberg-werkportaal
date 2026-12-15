@@ -113,6 +113,7 @@ const LineArticles=(()=>{
  function open(id,{adding=false,highlightArticle=''}={}){
   const row=line(id);
   if(!row||clientMode)return;
+  if(typeof ActionLists!=='undefined')ActionLists.trackRequest(row.id);
   const d=Dossiers.get(row.dossierId),data=model(row),result=totalsLine(row),edit=writable(row);
   const printLine=hasPrintArticles(row)||(!row.route&&WorkThirdParty.lineWork(row)==='Drukwerk');
   const hasSpecification=typeof QuoteLetter!=='undefined'&&(printLine||typeof row.productSpecification==='string');

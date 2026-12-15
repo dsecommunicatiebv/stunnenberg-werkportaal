@@ -3,6 +3,8 @@ const ActionLists=(()=>{
  const stages=[['request','Te calculeren aanvragen','aanvraag / calculatie'],['quote','Te versturen offertes','calculatie klaar · nog niet verzonden'],['waiting','Offertes · wacht op fiat','wacht op fiat klant'],['order','Orders maken','offerte gefiatteerd'],['proof','Proef wacht op fiat','Opmaak wacht op fiat'],['schedule','Productie plannen','Productie plannen'],['planned','In productie','ingepland / in uitvoering'],['invoice','Gereedgemeld / te factureren','gereed - verzonden/afgeleverd - te factureren'],['fiat','Gefactureerd / naar Yuki','factuur · verzending / Yuki afhandelen']];
  const productionDepartments=['Alles','Studio','Logistiek','Montage'];
  let selected='',highlighted='new',productionDepartment='Alles',query='',last='',busy=false,showInactive=false,showTestOrders=true;
+ let progressSelection=null,drawerTracking=false;
+ const progressSteps=['Aanvraag','Calculatie','Offerte','Fiat','Order','Planning','Productie','Gereed','Factuur','Yuki'];
  const number=o=>String(o.orderNumber||String(o.order||o.id||'').split('-')[0]);
  const statusOf=row=>String(row?.status||'').trim().toLowerCase();
  const zeroInvoice=line=>['zeroinvoice','0-factuur','nulfactuur'].includes(statusOf(line));
@@ -171,6 +173,130 @@ const ActionLists=(()=>{
   return row?.stage==='waiting'&&row.lines.every(line=>line.quoteTestWaitingAt&&!line.emailSentAt);
  }
  function mailState(r){const po=poState(r);if(isTestQuoteWaiting(r))return 'Testofferte · wacht op fiat';if(r.kind==='request'&&r.head.deliveryHandoff&&!r.head.deliveryHandoff.confirmedAt&&(!r.head.emailSentAt||r.head.deliveryHandoff.revision))return po.missing?'PO ontbreekt · Outlook-concept klaargezet':'Outlook-concept klaargezet';if(po.missing&&r.kind==='request')return 'PO ontbreekt';if(po.missing)return 'PO ontbreekt'+(po.orderAllowed?' · order geforceerd door Arnoud':' · order nog niet vrijgegeven')+(po.released?' · aflevering vrijgegeven, factureren geblokkeerd':' · opnieuw vrijgeven bij afleveren/ophalen');if(r.planningOnly)return r.total===null?'Orderregel gereed · ordergegevens aanvullen':'Orderregel gereed · centrale orderkop ontbreekt';if(r.invoiceLine&&!r.wholeOrderReady)return 'Orderregel gereed';if(r.kind==='request')return r.head.emailSentAt?'Offertemail bevestigd':r.head.deliveryPreview?'Verzendvoorbeeld · geen verzendbevestiging':r.stage==='waiting'?'Verzendstatus controleren':'';const m=r.head?.billingWorkflow;return ['invoice','fiat'].includes(r.stage)?[r.invoice.number?'Factuur '+r.invoice.number:'Factuur nog opmaken',r.invoice.sentAt?'Klantmail bevestigd':'Klantmail nog bevestigen',r.invoice.yukiBookedAt?'Yuki geboekt'+(r.invoice.yukiReference?' · '+r.invoice.yukiReference:''):'Yuki nog boeken'].join(' · '):m?.confirmation?.sentAt?'Opdrachtbevestiging verzonden':'Opdrachtbevestiging nog verzorgen';}
+ function progressRecord(all=derive(db)){
+  if(!progressSelection)return null;
+  const {key,requestIds,fallback}=progressSelection;
+  const exact=all.find(row=>row.key===key);
+  if(exact&&exact.kind==='request')return exact;
+  if(exact?.invoiceLine&&exact.key!=='order:'+exact.id)return exact;
+  const id=key.slice(key.indexOf(':')+1);
+  const number=exact?.id||(key.startsWith('order:')?id:fallback?.id);
+  if(exact)return exact;
+  if(number)return find('order:'+number)||fallback;
+  if(!key.startsWith('request:'))return null;
+  const converted=derive(db,{groupReady:true}).find(row=>row.kind==='order'&&(
+   [`dossier:${id}`,key].includes(row.head?.sourceKey)||
+   row.head?.sourceRequestIds?.some(source=>requestIds.includes(source))||
+   row.lines.some(line=>line.sourceDossierId===id||requestIds.includes(line.sourceRequestId))
+  ));
+  return converted||null;
+ }
+ function track(key,{drawer=true,fallback=null}={}){
+  if(clientMode||!key)return;
+  const row=find(key);
+  progressSelection={key,requestIds:row?.kind==='request'?row.lines.map(line=>line.id):[],fallback};
+  if(drawer)drawerTracking=true;
+  refreshProgress();
+ }
+ function trackRequest(id){
+  if(clientMode)return;
+  const line=(db.requests||[]).find(line=>line.id===id);
+  if(line?.standalonePurpose)return;
+  const requestId=line?.dossierId||id;
+  if(!find('request:'+requestId)&&!line&&!db.dossiers?.some(dossier=>dossier.id===requestId))return;
+  track('request:'+requestId);
+  if(line?.orderNumber)trackOrder(line.orderNumber);
+ }
+ function trackOrder(number,details){
+  if(clientMode||!number)return;
+  const id=String(number);
+  const fallback=details?{...details,id,key:'order:'+id,kind:'order',lines:[],reference:details.reference||id}:null;
+  const current=progressSelection?.key!=='order:'+id?progressRecord():null;
+  if(current?.kind==='order'&&current.id===id){
+   drawerTracking=true;
+   refreshProgress();
+   return;
+  }
+  track('order:'+id,{fallback});
+ }
+ function trackPlanning(task){
+  if(clientMode||!task)return;
+  const order=number(task);
+  const related=derive(db).find(row=>row.kind==='order'&&row.stage==='invoice'&&
+   row.tasks.some(item=>String(item.id)===String(task.id)));
+  if(related)return track(related.key);
+  trackOrder(order,{client:task.client,title:task.subject});
+ }
+ function progressIndex(row){
+  if(row.stage==='request')return row.lines.every(line=>line.status==='new')?0:1;
+  return {calculation:1,quote:2,waiting:3,order:4,schedule:5,planned:6,proof:6,invoice:8,fiat:9,archive:10}[row.stage];
+ }
+ function invoiceProgressRows(row){
+  return derive(db).filter(candidate=>candidate.stage==='invoice'&&candidate.id===row.id&&
+   (row.invoiceLine&&row.key!=='order:'+row.id?candidate.key===row.key:!candidate.commission));
+ }
+ function progressActions(row){
+  const action=(id,label,primary=true)=>`<button type="button" class="btn small ${primary?'primary':''}" data-al-action="${id}" data-al-key="${esc(row.key)}">${label}</button>`;
+  if(row.stage==='request'||row.stage==='calculation')return action('calculation','Calculatie openen');
+  if(row.stage==='quote')return action('quoteMail','Offerte mailen')+action('quote','Offerte bekijken',false);
+  if(row.stage==='waiting')return action('quoteAcceptance',isTestQuoteWaiting(row)?'Testakkoord vastleggen':'Akkoord ontvangen');
+  if(row.stage==='order')return action('convert','Order maken mét mappen')+action('convertWithoutProjects','Order maken zonder mappen',false);
+  if(row.stage==='schedule')return poState(row).orderAllowed?action('scheduleProduction','Planning openen'):action('po','PO / order vrijgeven');
+  if(row.stage==='proof')return action('proofOk','Proef OK vastleggen');
+  if(row.stage==='planned')return row.studioLines.length?action('proofSent','Proef verstuurd'):
+   action('complete','Productie afmelden')+action('plan','Planning bewerken',false);
+  if(row.stage==='invoice'){
+   if(typeof InvoicePreparation!=='undefined'&&invoiceProgressRows(row).some(InvoicePreparation.selectable)){
+    return action('prepareInvoice','Factuur voorbereiden');
+   }
+   if(row.planningOnly)return action('invoiceIssue','Ordergegevens controleren');
+   return poState(row).missing?action('po','PO-nummer aanvullen'):action('details','Orderdetails');
+  }
+  if(row.stage==='fiat'){
+   if(row.head?.billingWorkflow?.registeredInvoices?.length)return action('registeredInvoices','Geregistreerde facturen');
+   return confirmed(row.invoice)?action('fiat','Yuki fiat'):action('invoice','Factuur / Yuki verwerken');
+  }
+  return '';
+ }
+ function progressHtml(all){
+  const row=progressRecord(all);
+  if(!row)return '';
+  const index=progressIndex(row);
+  const first=row.kind==='order'&&!/^(request|dossier):/.test(row.head?.sourceKey||'')&&!row.lines.some(line=>line.sourceRequestId)?4:0;
+  const detail=row.stage==='proof'?'Proef wacht op fiat':row.stage==='invoice'&&row.invoiceLine&&!row.wholeOrderReady?
+   'Gereedgemelde orderregel':row.stage==='archive'?'Afgerond na Yuki fiat':index===undefined?'Voortgang niet geregistreerd':'';
+  return `<section class="al-progress" aria-label="Voortgang dossier">
+   <div class="al-progress-top"><div class="al-progress-dossier"><strong>${esc([row.head?.documentNumber||row.reference,row.client,row.title].filter(Boolean).join(' · '))}</strong>
+    ${detail?`<small>${esc(detail)}</small>`:''}</div><div class="al-progress-actions">${progressActions(row)}</div></div>
+   <ol class="al-progress-steps">${progressSteps.map((label,step)=>{
+    const done=index>step&&step>=first;
+    const active=index===step;
+    const linked=done||active;
+    const state=done?'done':active?'current':'';
+    const name=`${label}, ${done?'afgerond':'huidige stap'}`;
+    return `<li class="${state}" ${active?'aria-current="step"':''}>${linked?
+     `<button type="button" data-al-progress-step="${step}" aria-label="${esc(name)}">${done?'<span aria-hidden="true">✓ </span>':''}${label}</button>`:`<span>${label}</span>`}</li>`;
+   }).join('')}</ol><small class="al-progress-step-detail" aria-live="polite" hidden></small></section>`;
+ }
+ function drawerProgress(){
+  return drawerTracking&&!clientMode?progressHtml():'';
+ }
+ function refreshProgress(){
+  const nodes=[['#al-progress',true],['[data-al-drawer-progress]',drawerTracking]];
+  for(const [selector,visible] of nodes){
+   const container=document.querySelector(selector);
+   if(!container)continue;
+   const html=visible?progressHtml():'';
+   if(container.dataset.progressHtml!==html&&container.innerHTML!==html){
+    container.innerHTML=html;
+    container.dataset.progressHtml=html;
+   }
+  }
+ }
+ function closeProgress(){
+  drawerTracking=false;
+  refreshProgress();
+ }
  function actions(r){if(r.testOrder)return '<button type="button" class="btn small" data-al-test-order="'+esc(r.id)+'">Order inplannen</button>';const b=(text,action,extra='')=>`<button class="btn small" data-al-action="${action}" data-al-key="${esc(r.key)}" ${extra}>${text}</button>`;if(r.stage==='request')return b('Aanvraag bekijken','request')+b('Aanvraag verwijderen','archiveRequest');if(r.stage==='calculation')return b('Calculatie openen','calculation')+b('Dossier openen','request');if(['quote','waiting'].includes(r.stage)){
   const clipboard=typeof CalculationClipboard==='undefined'?'':r.lines.length===1
    ?CalculationClipboard.buttons(r.lines[0].id,{disabledHint:true}):b('Regel kiezen voor klembord','quoteClipboard');
@@ -566,7 +692,7 @@ const ActionLists=(()=>{
      <label class="calc-check"><input type="checkbox" data-al-show-inactive ${showInactive?'checked':''}> Toon verloren en verwijderde regels</label>`:''}
     ${activeStage==='waiting'?'<p class="subtext">Gebruik Opvolgen op om een datum te kiezen. Offertes die vandaag of eerder opgevolgd moesten worden, staan bovenaan.</p>':''}
     <label class="search"><input id="al-search" value="${esc(query)}" placeholder="Zoek op klant, omschrijving of nummer" aria-label="Zoek in actielijst"></label>
-   </div><div id="al-results">${list(all,activeStage,selections.get(activeStage))}</div>`}
+   </div><div id="al-progress">${progressHtml(all)}</div><div id="al-results">${list(all,activeStage,selections.get(activeStage))}</div>`}
   </section>`:''}`;
  }
  function openStage(s,department='Alles'){
@@ -588,6 +714,7 @@ const ActionLists=(()=>{
   const row=derive(db).find(row=>row.kind==='request'&&row.id===(line.dossierId||line.id));
   if(!row)return openHome();
   last=row.key;
+  track(row.key,{drawer:false});
   openStage(row.stage);
  }
  function groupKey(r){return typeof OrderPlanning==='undefined'?'':OrderPlanning.groups(db).find(g=>String(g.number)===r.id)?.key;}
@@ -853,6 +980,7 @@ const ActionLists=(()=>{
   const group=event.target.closest?.('tbody[data-al-quote-key]');
   if(!group?.dataset.alQuoteKey)return;
   last=group.dataset.alQuoteKey;
+  track(last,{drawer:false});
   const previous=group.closest('table').querySelector('tbody.al-current-quote');
   if(previous===group)return;
   previous?.classList.remove('al-current-quote');
@@ -860,6 +988,23 @@ const ActionLists=(()=>{
   group.classList.add('al-current-quote');
   group.setAttribute('aria-current','true');
  },true);
+ document.addEventListener('click',event=>{
+  const button=event.target.closest?.('[data-al-progress-step]');
+  if(clientMode||!button)return;
+  const row=progressRecord();
+  if(!row)return;
+  const panel=button.closest('.al-progress');
+  const message=panel.querySelector('.al-progress-step-detail');
+  const step=Number(button.dataset.alProgressStep);
+  const active=progressIndex(row);
+  const name=progressSteps[step];
+  if(step===2&&row.kind==='request')return DossierWorkflow.viewQuote(row.id);
+
+  if(step===4&&row.kind==='order'&&row.head&&typeof OrderConversion!=='undefined')return OrderConversion.show(row.id,{editable:true});
+  if(step===5&&row.kind==='order'&&step<active&&!cancelled(row.head))return showOrder(row,'plan');
+  message.textContent=name+(step===active?' · huidige stap':' · afgerond');
+  message.hidden=false;
+ });
  document.addEventListener('click',async e=>{const b=e.target.closest?.('[data-al-stage],[data-al-action],[data-al-group],[data-al-new],[data-al-dismiss-concept],[data-al-undo-concept],[data-al-test-orders],[data-al-test-order],[data-al-refresh]');if(!b||clientMode)return;
  if(b.hasAttribute?.('data-al-refresh')){
   void refreshCentral();
@@ -897,7 +1042,7 @@ const ActionLists=(()=>{
  destination?.focus?.({preventScroll:!!selected});
  if(selected)destination?.scrollIntoView?.({block:'nearest'});
  return;
-}if(b.dataset.alGroup)return runGroup(b.dataset.alGroup,b.dataset.alMode);const r=find(b.dataset.alKey);if(!r)return;last=r.key;try{const action=b.dataset.alAction;if(action==='archiveRequest')return archiveRequestForm(r);if(action==='request')return r.head.id&&typeof Dossiers!=='undefined'&&Dossiers.get(r.id)?Dossiers.open(r.id):openDetail(r.lines[0].id);if(action==='calculation'&&r.head.quickIntake)return Dossiers.open(r.id);if(action==='calculation'){
+}if(b.dataset.alGroup)return runGroup(b.dataset.alGroup,b.dataset.alMode);const r=find(b.dataset.alKey);if(!r)return;last=r.key;if(b.closest('.al-progress'))drawerTracking=true;else track(r.key);try{const action=b.dataset.alAction;if(action==='prepareInvoice')return await InvoicePreparation.openForDossier(()=>invoiceProgressRows(r),b);if(action==='archiveRequest')return archiveRequestForm(r);if(action==='request')return r.head.id&&typeof Dossiers!=='undefined'&&Dossiers.get(r.id)?Dossiers.open(r.id):openDetail(r.lines[0].id);if(action==='calculation'&&r.head.quickIntake)return Dossiers.open(r.id);if(action==='calculation'){
  const line=r.lines.find(line=>['new','calc','question'].includes(line.status)||line.status==='ready'&&!quoteLineReady(line))||r.lines[0];
  return openDetail(line.id,'calculatie',true);
  }if(action==='quote')return DossierWorkflow.viewQuote(r.id);if(action==='quoteClipboard')return showModal('Regel naar klembord',CalculationClipboard.quoteActions(r.lines),esc(r.title));if(action==='quoteAcceptance')return quoteAcceptanceForm(r);if(action==='quoteOutcome')return quoteOutcomeForm(r);if(action==='quoteFollowUp')return quoteFollowUpForm(r);if(action==='quoteMail')return await QuoteDelivery.open(r.id);if(action==='directOrder')return OrderConversion.preview(r.id,{direct:true});if(action==='convert'||action==='convertWithoutProjects')return OrderConversion.preview(r.id,{projects:action==='convert'});if(action==='registeredInvoices')return OrderConversion.show(r.id,{editable:true});if(action==='proofOk'||action==='proofSent')return proofForm(r,action==='proofOk'?'proef OK':'in proef');if(['plan','scheduleProduction','complete','details'].includes(action))return showOrder(r,action);if(action==='po')return poForm(r);if(action==='release')return poForm(r,'release');if(action==='confirmation')return confirmationForm(r);if(action==='invoiceIssue'&&typeof PlanCompletion!=='undefined')return PlanCompletion.openInvoiceNotice(r.tasks[0].id);if(action==='planningDetails')return typeof OrderOverview==='undefined'?showOrder(r,'details'):OrderOverview.open((r.tasks.find(isMontageWork)||r.tasks[0]).id);if(action==='invoice'&&r.head?.billingWorkflow?.registeredInvoices?.length)return OrderConversion.show(r.id,{editable:true});if(action==='invoice')return invoiceForm(r);if(action==='fiat')return fiatForm(r);}catch(err){toast(err.message);}});
@@ -963,7 +1108,7 @@ const ActionLists=(()=>{
    <span>Te factureren</span><strong>${count}</strong>
   </button>`;
  }
- function resume(stage,key,department){last=key;openStage(stage,department);}
+ function resume(stage,key,department){last=key;track(key,{drawer:false});openStage(stage,department);}
  function resumeOrder(number){
   const key='order:'+number;
   resume(find(key)?.stage||'schedule',key);
@@ -980,6 +1125,6 @@ const ActionLists=(()=>{
   if(!row.proofLines?.some(line=>!lineId||line.id===lineId))throw Error('Bij deze orderregel staat geen proef open voor fiat.');
   return row;
  }
- return {releaseButton,openRelease,invoicePreparationIssue,invoiceQueueReason,invoiceFlag,orderedRows,applyQuoteFollowUp,sortDate,stages,since,sinceText,poState,fulfilment,openPO:n=>{const r=find('order:'+n);if(r)poForm(r);},resume,resumeOrder,spokenProof,openSpokenProof:intent=>proofForm(spokenProof(intent),'proef OK',intent.lineId),applyProof,openConfirmation:n=>{const r=find('order:'+n);if(r)confirmationForm(r);},derive,combinedOrders,page,refreshCentral,openStage,openHome,openRequest,applyQuoteAcceptance,applyQuoteOutcome,applyInvoice,applyFiat,applyConfirmation,confirmed,find,persist};
+ return {trackRequest,trackOrder,trackPlanning,drawerProgress,refreshProgress,closeProgress,releaseButton,openRelease,invoicePreparationIssue,invoiceQueueReason,invoiceFlag,orderedRows,applyQuoteFollowUp,sortDate,stages,since,sinceText,poState,fulfilment,openPO:n=>{const r=find('order:'+n);if(r)poForm(r);},resume,resumeOrder,spokenProof,openSpokenProof:intent=>proofForm(spokenProof(intent),'proef OK',intent.lineId),applyProof,openConfirmation:n=>{const r=find('order:'+n);if(r)confirmationForm(r);},derive,combinedOrders,page,refreshCentral,openStage,openHome,openRequest,applyQuoteAcceptance,applyQuoteOutcome,applyInvoice,applyFiat,applyConfirmation,confirmed,find,persist};
 })();
 if(typeof clientMode!=='undefined'&&!clientMode)render();

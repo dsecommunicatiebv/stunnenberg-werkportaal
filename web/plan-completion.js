@@ -103,6 +103,7 @@ const PlanCompletion=(()=>{
   const task=taskById(id);
   if(!task)return;
   const details=info(task);
+  if(typeof ActionLists!=='undefined')ActionLists.trackPlanning(task);
   const next=taskById(task.planCompletion?.followUpId);
   const vehicle=details.vehicle&&previous?.vehicle?[details.vehicle[0],...vehicleKeys.map(key=>previous.vehicle[key])]:details.vehicle;
   showModal('Montageregel afmelden',`<form id="plan-completion" class="plan-completion" data-id="${esc(id)}" novalidate>

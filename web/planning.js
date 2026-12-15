@@ -280,7 +280,7 @@ function officePlanEditor(p,isCopy,workday,duration,peers,idx,markDone){
  if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.hydrate();
 }
 
-function open(id,isCopy=false,{markDone=false}={}){const p=find(id);if(!p)return;editId=p.id;copy=isCopy;
+function open(id,isCopy=false,{markDone=false}={}){const p=find(id);if(!p)return;if(typeof ActionLists!=='undefined')ActionLists.trackPlanning(p);editId=p.id;copy=isCopy;
  const montage=p.dept==='Montage',timer=db.planTimer;
  const workday=`<label><span class="label">Werkdag</span><input class="field" name="date" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" required value="${DateFields.show(p.date)}"></label>`;
  const duration=`<label><span class="label">${montage?'Uren per monteur':'Geplande werkuren'}</span><input class="field" name="hours" type="number" min="${p.accessArchiveKey?0:0.01}" max="1000" step="0.01" required value="${p.hours}"></label>`;
