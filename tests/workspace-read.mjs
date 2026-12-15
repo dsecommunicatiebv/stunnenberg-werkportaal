@@ -137,3 +137,26 @@ test('the signed-in Werkportaal receives customer acceptances via the owner RPC'
   assert.deepEqual(await (await app(new Request(url,{headers:{cookie:'test-session=owner'}}))).json(),updates);
   assert.equal(upstream.mock.callCount(),1);
 });
+
+test('order confirmation stores the mail details on the expected central order revision', async () => {
+  const payload = {
+    id: 'order:600001', revision: 3,
+    confirmation: {to: 'operator@example.test', subject: 'Opdrachtbevestiging', body: 'Test', sent: false}
+  };
+  const request = () => new Request('https://app.stunnenberg.nl/api/cloud/order-confirmation', {
+    method: 'POST', headers: {origin: 'https://app.stunnenberg.nl', 'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const saved = {kind: 'orderHeaders', id: payload.id, revision: 4, data: {billingWorkflow: {confirmation: payload.confirmation}}};
+  let conflict = false;
+  const reader = createWorkspaceAccess(config, async (url, init) => {
+    assert.equal(url.pathname, '/rest/v1/rpc/portal_save_order_confirmation');
+    assert.equal(init.headers.Authorization, 'Bearer authenticated-token');
+    assert.deepEqual(JSON.parse(init.body), {p_id: payload.id, p_revision: 3, p_confirmation: payload.confirmation});
+    return conflict ? Response.json({code: '40001', message: 'Gewijzigd'}, {status: 409}) : Response.json(saved);
+  });
+  assert.equal((await reader(request(), {user: {email: 'other@example.test'}, accessToken: 'token'})).status, 403);
+  assert.deepEqual(await (await reader(request(), owner)).json(), saved);
+  conflict = true;
+  assert.equal((await reader(request(), owner)).status, 409);
+});

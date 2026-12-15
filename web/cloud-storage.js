@@ -255,6 +255,18 @@ const CloudStorage=(()=>{
   }catch{/* Opening the workspace still reloads central records. */}
   finally{checkingQuoteReplies=false;}
  }
+ async function saveOrderConfirmation(id,confirmation){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een opdrachtbevestiging opslaan.');
+  await idle();
+  const stored=baseline.get(recordKey('orderHeaders',id));
+  if(!stored||stored.deleted)throw Error('Haal de centrale order opnieuw op.');
+  busy=true;repaint();
+  try{
+   const record=await api('order-confirmation',{id,revision:stored.revision,confirmation});
+   if(record?.kind!=='orderHeaders'||record.id!==id||!Number.isInteger(record.revision))throw Error('Opslaan kon niet worden bevestigd.');
+   await acceptCentralRecords([record]);
+  }finally{busy=false;repaint();}
+ }
  async function archiveRequest(id,resolve){
   if(clientMode)throw Error('Alleen medewerkers kunnen een aanvraag verwijderen.');
   await idle();
@@ -351,5 +363,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,archiveRequest,newQuoteLink,issueQuoteLink,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();

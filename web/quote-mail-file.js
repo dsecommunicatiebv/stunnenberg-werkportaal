@@ -195,6 +195,15 @@ const QuoteMailFile=(()=>{
   const details=fileDetails(model);
   return {name:details.pdfName,pickerId:details.pickerId,data:await pdf(root,pdfLib,logo,options)};
  }
+ async function prepareOrderConfirmation({to,subject,html,documentHtml,fileName}){
+  const [pdfLib,logo,terms]=await Promise.all([
+   loadPdf(),bytes(logoPath,'Het logo'),bytes('assets/documents/Stunnenberg_leveringsvoorwaarden.pdf','De leveringsvoorwaarden')
+  ]);
+  const root=new DOMParser().parseFromString(documentHtml,'text/html');
+  const document=await pdf(root,pdfLib,logo);
+  const attachments=[{name:fileName+'.pdf',data:document},{name:'Stunnenberg_leveringsvoorwaarden.pdf',data:terms}];
+  return {name:fileName+'.eml',content:eml({to,subject,html,attachments})};
+ }
  async function prepare(model,draft,html,documents,preparedOffer){
   const [offer,signature,files]=await Promise.all([
    preparedOffer||preparePdf(model),draft.signature?bytes(signaturePath,'De handtekening'):null,
@@ -276,5 +285,5 @@ const QuoteMailFile=(()=>{
   if(automatic)return file.name+' bestaat al. Klik op PDF opslaan om het bestand te vervangen.';
   return chooseFile(file,folder);
  }
- return {loadPdf,prepare,preparePdf,download,savePdf,linkArchive,canLinkArchive,fileDetails,pdf,eml};
+ return {loadPdf,prepare,preparePdf,prepareOrderConfirmation,download,savePdf,linkArchive,canLinkArchive,fileDetails,pdf,eml};
 })();
