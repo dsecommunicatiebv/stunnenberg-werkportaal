@@ -29,6 +29,11 @@ const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{we
  await C.refreshForActions();
  assert.equal(run("db.requests.find(r=>r.id==='CENTRAL').subject"),'Centraal gewijzigd');
  assert.equal(rows.size,2);
+ run("db.requests.find(r=>r.id==='CENTRAL').subject='Oude lokale demoversie'");
+ const retired=rows.get('requests|CENTRAL');retired.deleted=true;retired.data.retiredDemo=true;retired.revision++;
+ await C.refreshForActions();
+ assert.equal(run("db.requests.some(r=>r.id==='CENTRAL')"),false);
+ assert.equal(C.archivedWork().some(row=>row.data.id==='CENTRAL'),false);
  const beforeOutage=run('JSON.stringify(db)');
  offline=true;
  await assert.rejects(()=>C.refreshForActions(),/offline/);

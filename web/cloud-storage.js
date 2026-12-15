@@ -122,7 +122,7 @@ const CloudStorage=(()=>{
   const merged=new Map(local),base=new Map();
   let conflicts=0;
   for(const [id,c] of cloud){
-   if(c.kind==='requests'&&c.deleted&&typeof LegacyExamples!=='undefined'&&LegacyExamples.enabled&&LegacyExamples.archivedRequest(c.data)){
+   if(c.deleted&&(c.data?.retiredDemo===true||c.kind==='requests'&&typeof LegacyExamples!=='undefined'&&LegacyExamples.enabled&&LegacyExamples.archivedRequest(c.data))){
     merged.delete(id);base.set(id,c);continue;
    }
    const old=meta?.entries?.[id],l=restoreOrderFormatting(local.get(id),c),lh=l?await signature(l):null;
@@ -257,7 +257,8 @@ const CloudStorage=(()=>{
  }
  async function archiveRequest(id,resolve){
   if(clientMode)throw Error('Alleen medewerkers kunnen een aanvraag verwijderen.');
-  await sync();
+  await idle();
+  if(mode!=='connected')await sync();
   const {group,lineIds}=resolve();
   const groupRevision=group?baseline.get(recordKey('dossiers',id))?.revision:null;
   const lines=Object.fromEntries(lineIds.map(lineId=>[lineId,baseline.get(recordKey('requests',lineId))?.revision]));
@@ -328,7 +329,7 @@ const CloudStorage=(()=>{
  });
  function archivedWork(){
   if(clientMode)return [];
-  return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id)
+  return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
  return {archivedWork,archiveRequest,newQuoteLink,issueQuoteLink,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,refreshForActions,currentPlanning,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};

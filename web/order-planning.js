@@ -279,6 +279,7 @@ const OrderPlanning=(()=>{
  let active=null,rows=[],showPlan=false,productionForecast=null,proposedDates=new Map(),target=(typeof MasterData!=='undefined'?MasterData.get('planningTarget',80)/100:.8),search='',queueFilter='new',seq=0,forceToday=false,forceReason='',saving=false,originView='Orders inplannen';const disclosure=new Set();
  const testDrafts=new Map();
  function testOrders(){
+  if(typeof LegacyExamples!=='undefined'&&LegacyExamples.enabled)return [];
   const date=today();
   const workday=offset=>LogisticsDayProposal.workday(date,offset);
   const line=(orderNumber,lineNumber,client,orderTitle,dueISO,price,details)=>({

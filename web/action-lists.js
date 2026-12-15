@@ -295,7 +295,7 @@ const ActionLists=(()=>{
     </tbody>`;
    }).join('')}</table></div>`;
  }
- const testOrdersAvailable=()=>typeof OrderPlanning!=='undefined'&&typeof OrderPlanning.testOrders==='function';
+ const testOrdersAvailable=()=>!(typeof LegacyExamples!=='undefined'&&LegacyExamples.enabled)&&typeof OrderPlanning!=='undefined'&&typeof OrderPlanning.testOrders==='function';
  function listSelection(all,stage,production){
   const activeStage=productionView()?'planned':selected;
   const search=stage===activeStage?query.toLowerCase():'';
@@ -787,7 +787,7 @@ const ActionLists=(()=>{
   document.querySelector('[data-al-test-orders]')?.focus?.();
   return;
  }
- if(b.dataset.alTestOrder&&selected==='schedule'&&showTestOrders){
+ if(b.dataset.alTestOrder&&selected==='schedule'&&showTestOrders&&testOrdersAvailable()){
   last='order:'+b.dataset.alTestOrder;
   return OrderPlanning.openTest(b.dataset.alTestOrder);
  }

@@ -39,9 +39,10 @@ const address=x=>[x?.name,x?.contact,x?.street,[x?.postalCode,x?.city].filter(Bo
 const kv=items=>`<dl>${items.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v||'Niet opgegeven')}</dd>`).join('')}</dl>`;
 const badge=p=>`<span class="badge ${p.done?'ready':p.mobileStatus==='rest'?'rest':''}">${p.done?'Gereed':p.mobileStatus==='rest'?'Met restpunten':p.parked?'Geparkeerd':'Gepland'}</span>`;
 function allowed(){return profile?.roles.includes('montage');}
-const testRoute=()=>/^#testklussen(?:\/(TESTM0[1-4]|TESTM04-2))?$/.exec(window.location?.hash||'');
+const examplesAllowed=!(typeof LegacyExamples!=='undefined'&&LegacyExamples.enabled);
+const testRoute=()=>examplesAllowed&&/^#testklussen(?:\/(TESTM0[1-4]|TESTM04-2))?$/.exec(window.location?.hash||'');
 const testPage=()=>!!testRoute();
-const testLink='<a class="action primary" href="#testklussen">Testklussen</a>';
+const testLink=examplesAllowed?'<a class="action primary" href="#testklussen">Testklussen</a>':'';
 function draw(html,title){++loadId;revoke();document.querySelector('.mobile-nav')?.querySelectorAll('[data-mp-page]').forEach(b=>b.hidden=b.dataset.mpPage!=='home'&&!allowed());root.innerHTML=`${page==='testklussen'?'<a class="back" href="medewerkers.html">← Werkplek</a>':
  page!=='home'?`<button class="back" data-mp-page="${testPage()?'testklussen':'home'}">← ${testPage()?'Testklussen':'Werkplek'}</button>`:''}<span class="eyebrow">${esc(profile?.name||'MEDEWERKERS')}</span><h1>${esc(title)}</h1>${html}`;for(const b of document.querySelectorAll('[data-mp-page]'))b.setAttribute('aria-current',b.dataset.mpPage===page?'page':'false');root.focus();}
 function home(){page='home';const data=profile;draw(`<p>Kies je werkplek.</p><div class="row">${testLink}</div><label class="field"><span>Demoprofiel — geen echte login</span><select id="mp-profile"><option value="">Kies een demomedewerker</option>${options(M.profiles.map(p=>[p.id,p.name]),data?.id)}</select></label>${data?data.roles.map(role=>`<button class="menu-card" data-mp-role="${role}"><span>${M.roles[role]}<small>${{montage:'Klanten, orders en dagplanning',studio:'Ontwerp en DTP · wisselen naar logistiek',logistiek:'Productie · wisselen naar studio',kantoor:'Aanvragen, offertes en klantgegevens',beheer:'Werkportaal en inrichting'}[role]}</small></span><span>→</span></button>`).join(''):'<p class="card">Kies hierboven een demoprofiel om de beschikbare werkplekken te bekijken.</p>'}<p class="notice">Besloten prototype. Profielkeuze is geen login of toegangsbeveiliging. Microsoft 365 en echte medewerkersrechten worden met ICT aangesloten. Demoregistraties en -foto’s blijven in deze browser. Centrale montageklussen zijn beschikbaar via de bestaande beheerderssessie.</p><div class="row"><a class="action" href="mededelingen.html">Mededelingen</a><a href="/">Naar het werkportaal</a></div>`,'Jouw werkdag.');}
@@ -58,6 +59,7 @@ function findJob(id){
  return findTestJob(id)||db.plan?.find(task=>String(task.id)===String(id)&&task.dept==='Montage');
 }
 function testOrderButtons(day,mechanic=''){
+ if(!examplesAllowed)return '';
  const jobs=M.jobs(M.testData(day),day,mechanic);
  const byOrder=new Map();
  for(const task of jobs){
@@ -73,7 +75,7 @@ function testPlanning(){
   ${testOrderButtons(date)}`,'Testklussen');
 }
 function planning(){page='planning';refresh();const rows=M.jobs(db,date,person),testRows=testOrderButtons(date,person);draw(`<div class="row"><button data-mp-day="-1" aria-label="Vorige dag">←</button><label class="field"><span>Werkdag (dd-mm-jjjj)</span><input id="mp-date" data-calendar inputmode="numeric" value="${pretty(date)}" placeholder="dd-mm-jjjj"></label><button data-mp-day="1" aria-label="Volgende dag">→</button></div><div class="row"><button data-mp-today>Vandaag</button><label class="field"><span>Filter op voornaam</span><select id="mp-person">${options([['','Alle monteurs'],...M.crew.map(n=>[n,n])],person)}</select></label></div>${testRows.length?`<section class="card"><h2>Testklussen</h2><p class="muted">Oefenen met afmelden. Registraties blijven in deze browser.</p>${testRows}</section>`:''}
- <p class="muted">${pretty(date)} · ${rows.length} ${rows.length===1?'montageklus':'montageklussen'} · ${centralRows?'centrale en demoklussen':'demonstratieplanning'}</p>${rows.map(jobButton).join('')||'<p class="card">Geen montageklussen op deze dag binnen dit filter. Kies een andere dag of alle monteurs.</p>'}
+ <p class="muted">${pretty(date)} · ${rows.length} ${rows.length===1?'montageklus':'montageklussen'} · ${centralRows?'centrale planning':'lokale planning'}</p>${rows.map(jobButton).join('')||'<p class="card">Geen montageklussen op deze dag binnen dit filter. Kies een andere dag of alle monteurs.</p>'}
 `,'Dagplanning');}
 function customers(){page='customers';draw(`<form id="mp-customer-search">${field('q','Deel van de klantnaam','search','','minlength="2" required autocomplete="off"')}<button class="primary">Zoeken</button></form><div id="mp-customer-results" aria-live="polite"></div><div id="mp-customer-detail"></div>`,'Klantgegevens');}
 async function searchCustomer(f){const target=document.querySelector('#mp-customer-results'),token=++loadId;target.textContent='Zoeken…';document.querySelector('#mp-customer-detail').innerHTML='';try{const data=await M.api('customers?q='+encodeURIComponent(f.elements.q.value));if(page!=='customers'||token!==loadId)return;target.innerHTML=data.customers.map(c=>`<button class="order-choice" data-mp-customer="${c.number}"><strong>${esc(c.name)}</strong><small>${esc(c.number)} · ${esc(c.city)}</small></button>`).join('')||'<p>Geen klant gevonden.</p>';}catch(e){if(token===loadId)target.textContent=e.message;}}

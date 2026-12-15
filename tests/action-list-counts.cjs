@@ -59,6 +59,9 @@ test('Actielijsten counts the dossiers shown by each list and its active filters
  await click({hasAttribute:name=>name==='data-al-test-orders'});
  assert.equal(tileCount('schedule'),0);
  assert.doesNotMatch(lists.page(),/data-al-test-order="TEST01"/);
+ context.LegacyExamples={enabled:true};
+ assert.equal(tileCount('schedule'),0);
+ assert.doesNotMatch(lists.page(),/data-al-test-orders/);
 
  assert.equal(tileCount('concepts'),1);
  await click({dataset:{alStage:'concepts'}});

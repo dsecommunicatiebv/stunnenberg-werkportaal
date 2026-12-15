@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createWorkspaceReader} from '../server/workspace-read.mjs';
+import {createWorkspaceAccess} from '../server/workspace-read.mjs';
 
 const config = {supabase: 'https://supabase.example', publicKey: 'publishable-key'};
 const owner = {user: {email: 'Arnoud@stunnenberg.nl'}, accessToken: 'authenticated-token'};
@@ -8,7 +8,7 @@ const read = (query, init) => new Request('https://app.stunnenberg.nl/api/cloud/
 
 test('workspace reads forward the owner token and preserve revision, deletion and pagination', async () => {
   const page = {records: [{id: 'R1', data: {id: 'R1'}, revision: 3, deleted: true}], more: true};
-  const reader = createWorkspaceReader(config, async (url, init) => {
+  const reader = createWorkspaceAccess(config, async (url, init) => {
     assert.equal(String(url), 'https://supabase.example/rest/v1/rpc/portal_read_workspace_records');
     assert.equal(init.headers.Authorization, 'Bearer authenticated-token');
     assert.equal(init.headers.apikey, 'publishable-key');
@@ -19,14 +19,14 @@ test('workspace reads forward the owner token and preserve revision, deletion an
 });
 
 test('workspace reader denies other accounts and leaves planning and writes on their existing routes', async () => {
-  const reader = createWorkspaceReader(config, async () => { throw Error('unexpected upstream call'); });
+  const reader = createWorkspaceAccess(config, async () => { throw Error('unexpected upstream call'); });
   assert.equal((await reader(read('kind=requests'), {user: {email: 'other@example.test'}, accessToken: 'token'})).status, 403);
   assert.equal((await reader(read('kind=requests'), {user: owner.user})).status, 403);
   assert.equal((await reader(read('kind=requests', {headers: {origin: 'https://other.example'}}), owner)).status, 403);
   assert.equal((await reader(read('kind=requests&offset=-1'), owner)).status, 400);
   assert.equal(await reader(read('kind=plan'), owner), null);
   assert.equal(await reader(new Request('https://app.stunnenberg.nl/api/cloud/write', {method: 'POST'}), owner), null);
-  const denied = createWorkspaceReader(config, async () => Response.json({code: '42501'}, {status: 400}));
+  const denied = createWorkspaceAccess(config, async () => Response.json({code: '42501'}, {status: 400}));
   assert.equal((await denied(read('kind=requests'), owner)).status, 403);
 });
 
@@ -49,4 +49,24 @@ test('the Render app serves owner reads without using the legacy gateway', async
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test('removing a request uses the signed-in owner token and propagates revision conflicts', async () => {
+  const payload = {id: 'D1', groupRevision: 3, lines: {R1: 2}};
+  const archive = () => new Request('https://app.stunnenberg.nl/api/cloud/archive-request', {
+    method: 'POST', headers: {origin: 'https://app.stunnenberg.nl', 'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  let conflict = false;
+  const reader = createWorkspaceAccess(config, async (url, init) => {
+    assert.equal(url.pathname, '/rest/v1/rpc/portal_archive_workspace_request');
+    assert.equal(init.headers.Authorization, 'Bearer authenticated-token');
+    assert.deepEqual(JSON.parse(init.body), {p_payload: payload});
+    if (conflict) return Response.json({code: '40001', message: 'De aanvraag is intussen gewijzigd.'}, {status: 409});
+    return Response.json({ok: true, records: [{id: 'R1', deleted: true, revision: 3}]});
+  });
+  assert.equal((await reader(archive(), {user: {email: 'other@example.test'}, accessToken: 'token'})).status, 403);
+  assert.equal((await (await reader(archive(), owner)).json()).records[0].deleted, true);
+  conflict = true;
+  assert.equal((await reader(archive(), owner)).status, 409);
 });

@@ -6,7 +6,7 @@ import {createRosterStore} from './roster-store.mjs';
 import {createPersonnelAccessStore} from './personnel-access-store.mjs';
 import {createOrderArchive} from './order-archive.mjs';
 import {createPlanningAccess} from './planning-access.mjs';
-import {createWorkspaceReader} from './workspace-read.mjs';
+import {createWorkspaceAccess} from './workspace-read.mjs';
 import {createAccessInvoiceLookup} from './access-invoice-source.mjs';
 import {createAccessOrderEdits} from './access-order-edits.mjs';
 import {withCentralInvoiceBilling} from './customer-directory.mjs';
@@ -65,7 +65,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
   if(!response.ok)return null;
   return (await withCentralInvoiceBilling(config,response,session.accessToken)).json();
  }});
- const workspaceReader=createWorkspaceReader(config);
+ const workspaceAccess=createWorkspaceAccess(config);
  const planningAccess=createPlanningAccess(config,fetch,async(task,token)=>{
   const result=await invoiceLookup(task,token);
   if(result.source){
@@ -119,7 +119,7 @@ export function createApp(config,{auth,assets={},data={},worker=createWorker(ass
       if(rosterStore)requestEnv.LOAD_CENTRAL_ROSTERS=()=>rosterStore(session.user,session.accessToken);
       if(personnelAccess&&url.pathname.startsWith('/api/personnel/'))
        requestEnv.CALL_PERSONNEL_ACCESS=(...args)=>personnelAccess(session.user,session.accessToken,...args);
-      result=await workspaceReader(request,session)??await planningAccess(request,session)??await worker.fetch(new Request(request,{headers}),requestEnv);
+      result=await workspaceAccess(request,session)??await planningAccess(request,session)??await worker.fetch(new Request(request,{headers}),requestEnv);
       if(request.method==='GET'&&url.pathname==='/api/directory/customer'&&
         session.user.email.toLowerCase()==='arnoud@stunnenberg.nl'){
         result=await withCentralInvoiceBilling(config,result,session.accessToken);
