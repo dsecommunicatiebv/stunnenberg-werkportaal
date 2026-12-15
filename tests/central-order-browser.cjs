@@ -34,6 +34,28 @@ const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict'),{we
  await assert.rejects(b.C.syncOrderPlanning({planIds:[pid]}),/Planregel.*elders gewijzigd/);
  assert.equal(rows.get('plan|'+pid).data.hours,4);
  blockOrderWrite=false;
+ // An explicit central reset clears an unconfirmed local completion without discarding other planning edits.
+ fresh.run(`db.plan.find(p=>p.id===pid).done=true;
+  db.plan.find(p=>p.id===pid).doneDate='2026-12-15T20:01:00Z';
+  db.plan.find(p=>p.id===pid).instructions='Lokale werkinstructie';
+  db.orders.find(o=>o.central).productionDone=true;
+  db.orders.find(o=>o.central).productionCompletedAt='2026-12-15T20:01:00Z';
+  db.orders.find(o=>o.central).status='productionDone';
+  db.orders.find(o=>o.central).history=['Eerdere actie','Productie afgemeld · 2026-12-15T20:01:00Z'];
+  db.orderHeaders[0].productionDone=true;
+  db.orderHeaders[0].status='productionDone';`);
+ for(const key of ['plan|'+pid,'orders|600001-1','orderHeaders|order:600001']){
+  const row=rows.get(key);
+  row.revision++;
+  row.data.productionResetAt='2026-12-15T20:05:00Z';
+ }
+ await fresh.C.refreshForActions();
+ assert.equal(fresh.run('db.plan.find(p=>p.id===pid).done'),undefined);
+ assert.equal(fresh.run('db.plan.find(p=>p.id===pid).instructions'),'Lokale werkinstructie');
+ assert.equal(fresh.run('db.orders.find(o=>o.central).status'),rows.get('orders|600001-1').data.status);
+ assert.equal(fresh.run('db.orders.find(o=>o.central).productionDone'),undefined);
+ assert.equal(fresh.run('db.orders.find(o=>o.central).history.includes("Productie afgemeld · 2026-12-15T20:01:00Z")'),false);
+ assert.equal(fresh.run('db.orderHeaders[0].status'),rows.get('orderHeaders|order:600001').data.status);
  // Lost replies must recover the one already committed order, not allocate another.
  rows.clear();orderCounter=600000;const c=browser(fixture);await c.C.upload();loseReply=true;await assert.rejects(()=>c.C.convertOrder('D1',{}),/reply lost/);assert.equal(orderCounter,600001);const recovered=await c.C.convertOrder('D1',{});assert.equal(recovered.orderNumber,'600001');assert.equal(orderCounter,600001);assert.equal(c.run('db.requests[0].status'),'ordered');
  console.log('PASS: separate browser caches see the same central order/planning/settings, source revisions advance, no demo upload, local legacy data retained, stale planning never overwrites another browser, backups and lost-response idempotent recovery.');

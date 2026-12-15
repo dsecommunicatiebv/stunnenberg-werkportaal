@@ -18,6 +18,24 @@ const CloudStorage=(()=>{
   }
   return {...record,data};
  }
+ // An explicit central reset also clears a pending completion from another browser.
+ function applyProductionReset(local,central){
+  const at=central.data?.productionResetAt;
+  if(!at||!local||central.deleted||String(local.data.productionResetAt||'')>=at)return local;
+  const fields=central.kind==='plan'?['done','doneDate','parked','planCompletion']:
+   ['orders','orderHeaders'].includes(central.kind)?['productionDone','productionCompletedAt','status']:[];
+  if(!fields.length)return local;
+  const data={...local.data,productionResetAt:at};
+  if(central.kind==='orders'&&Array.isArray(data.history)&&data.productionCompletedAt){
+   const label='Productie afgemeld · '+data.productionCompletedAt;
+   data.history=data.history.filter(entry=>entry!==label);
+  }
+  for(const field of fields){
+   if(Object.hasOwn(central.data,field))data[field]=structuredClone(central.data[field]);
+   else delete data[field];
+  }
+  return {...local,data};
+ }
  function managed(kind,data,source=db,id=data?.id){
  if(kind==='orders'||kind==='orderHeaders')return data?.central===true;
  if(kind==='plan')return data?.central===true||baseline.has(recordKey(kind,id))||(source.orders||[]).some(o=>o.central&&String(o.id)===String(data?.sourceLineId))||!!(source.requests||[]).find(r=>String(r.id)===String(data?.sourceLineId)&&Number(r.customerNumber)>0&&baseline.has(recordKey('requests',r.id)));
@@ -130,9 +148,11 @@ const CloudStorage=(()=>{
    if(c.deleted&&(c.data?.retiredDemo===true||c.data?.retiredBeforeAccess===true||c.kind==='requests'&&typeof LegacyExamples!=='undefined'&&LegacyExamples.enabled&&LegacyExamples.archivedRequest(c.data))){
     merged.delete(id);base.set(id,c);continue;
    }
-   const old=meta?.entries?.[id],l=restoreOrderFormatting(local.get(id),c),lh=l?await signature(l):null;
+   const old=meta?.entries?.[id],formatted=restoreOrderFormatting(local.get(id),c);
+   const l=applyProductionReset(formatted,c),lh=l?await signature(l):null;
    if(l)merged.set(id,l);
    if(lh===c.hash){base.set(id,c);continue;}
+   if(l!==formatted&&old&&c.revision===old.revision+1){base.set(id,c);continue;}
    if(!old){
     if(l){
      if(!useCentralOnFirstConflict)throw Error('Een lokale en centrale versie verschillen. Download eerst je lokale veiligheidskopie en kies bewust voor centrale gegevens ophalen.');
