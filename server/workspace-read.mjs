@@ -17,6 +17,7 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
     const testQuote = request.method === 'POST' && url.pathname === '/api/cloud/quote-workflow-test';
     const quoteUpdates = request.method === 'GET' && url.pathname === '/api/cloud/quote-link-updates';
     const productionState = request.method === 'GET' && url.pathname === '/api/cloud/production-state';
+    const invoiceRegistration = request.method === 'POST' && url.pathname === '/api/cloud/register-invoice';
     const productionCompletion = request.method === 'POST' && url.pathname === '/api/cloud/complete-production';
     const write = request.method === 'POST' && url.pathname === '/api/cloud/write' &&
       request.headers.get('content-type')?.startsWith('application/json') ? await request.clone().json().catch(() => null) : null;
@@ -24,7 +25,7 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       ['requests', 'dossiers', 'orderPlanningSettings'].includes(write.kind) ||
       write.kind === 'plan' && !String(write.data?.sourceLineId || '').startsWith('access:102:')
     );
-    if (!read && !archive && !productionState && !productionCompletion && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
+    if (!read && !archive && !productionState && !productionCompletion && !invoiceRegistration && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -35,15 +36,18 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
     }
 
-    const payload = productionCompletion || archive || issueLink || confirmation || testQuote || acceptQuote || createOrder || projectPaths ? await request.json().catch(() => null) : null;
-    if ((productionCompletion || archive || confirmation || testQuote || acceptQuote || createOrder || projectPaths) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
+    const payload = invoiceRegistration || productionCompletion || archive || issueLink || confirmation || testQuote || acceptQuote || createOrder || projectPaths ? await request.json().catch(() => null) : null;
+    if ((invoiceRegistration || productionCompletion || archive || confirmation || testQuote || acceptQuote || createOrder || projectPaths) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
       return Response.json({error: 'Ongeldige aanvraag.'}, {status: 400});
     }
     if (issueLink && (typeof payload?.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token))) {
       return Response.json({error: 'Ongeldige persoonlijke klantlink.'}, {status: 422});
     }
     let name = 'portal_read_workspace_records', args = {p_kind: kind, p_offset: offset};
-    if (archive) {
+    if (invoiceRegistration) {
+      name = 'portal_register_owner_invoice';
+      args = {p_payload: payload};
+    } else if (archive) {
       name = 'portal_archive_workspace_request';
       args = {p_payload: payload};
     } else if (issueLink) {
@@ -83,6 +87,11 @@ export function createWorkspaceAccess(config, fetcher = fetch) {
       });
       const data = await response.json();
       if (response.status === 401 || response.status === 403 || data?.code === '42501') return forbidden();
+      if (invoiceRegistration) {
+        if (['40001','23505'].includes(data?.code)) return Response.json({error:data.message},{status:409});
+        if (['22023','22P02'].includes(data?.code)) return Response.json({error:data.code==='22023'?data.message:'Controleer de factuurgegevens.'},{status:422});
+        return response.ok && data?.ok === true && Array.isArray(data.records) ? Response.json(data) : unavailable();
+      }
       if (productionState) {
         if (!response.ok) return Response.json({error: data?.error || 'De orderplanning kon niet worden opgehaald.'}, {status: response.status});
         return Array.isArray(data?.records) ? Response.json(data) : unavailable();

@@ -225,3 +225,19 @@ test('order project paths save only against the expected central order revision'
   stale=true;
   assert.equal((await reader(request(),owner)).status,409);
 });
+
+test('numbered invoice registration uses the verified owner RPC and leaves numbering to it', async () => {
+  const requestId='cc76a59a-b2c9-4c0a-b502-ce72079722e0';
+  const access=createWorkspaceAccess(config,async (url,init)=>{
+    assert.equal(url.pathname,'/rest/v1/rpc/portal_register_owner_invoice');
+    assert.equal(init.headers.Authorization,'Bearer authenticated-token');
+    assert.equal(JSON.parse(init.body).p_payload.requestId,requestId);
+    assert.equal(JSON.parse(init.body).p_payload.number,'');
+    return Response.json({ok:true,number:'Bfac-27-0002',records:[]});
+  });
+  const result=await access(new Request('https://app.stunnenberg.nl/api/cloud/register-invoice',{
+    method:'POST',headers:{origin:'https://app.stunnenberg.nl','Content-Type':'application/json'},
+    body:JSON.stringify({number:'',requestId})
+  }),owner);
+  assert.equal((await result.json()).number,'Bfac-27-0002');
+});

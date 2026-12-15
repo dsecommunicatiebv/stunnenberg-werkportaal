@@ -300,7 +300,7 @@ const InvoicePreparation=(()=>{
 
  const layoutLine=line=>line.layoutWork||/^(?:opmaak(?:uren)?|dtp)\b/i.test(str(line.subject));
 
- function invoiceDocument({address={},issuer={},date,number,customerNumber,orders,lines,subtotal,vat,total,complete=true,credit=false}){
+ function invoiceDocument({address={},issuer={},date,number,showExpectedNumber=false,customerNumber,orders,lines,subtotal,vat,total,complete=true,credit=false}){
   const money=new Intl.NumberFormat('nl-NL',{minimumFractionDigits:2,maximumFractionDigits:2});
   const amount=cents=>cents==null?'—':money.format(cents/100);
   const city=issuer.city||'Elst';
@@ -323,7 +323,7 @@ const InvoicePreparation=(()=>{
      ${recipientEmail?`<p>${esc(recipientEmail)}</p>`:''}</address>
     <div class="invoice-heading">
      <div>${esc(city)}, ${esc(DateFields.show(date))}</div>
-     <div><strong>${credit?'creditfactuur:':'factuur:'}${number?' '+esc(number):''}</strong></div>
+     <div><strong>${credit?'creditfactuur:':'factuur:'}${number?' '+esc(number):''}</strong>${showExpectedNumber?` <small data-expected-invoice-number>Nummer bij definitief maken</small>`:''}</div>
      ${contacts.length===1?`<div>ordercontact: ${esc(contacts[0])}</div>`:''}
     </div>
     ${orders.map(order=>{
@@ -371,7 +371,35 @@ const InvoicePreparation=(()=>{
   </article>`;
  }
 
- function preview(proposal){
+ function numberRoutes(proposal){
+  const routes=new Set();
+  for(const row of proposal.rows||[]){
+   for(const line of row.lines){
+    const value=String(line.route||row.head?.accessInvoiceSource?.route||row.route||'').toLowerCase();
+    for(const route of value.split(' / ')){
+     if(route==='belettering'||route==='combi')routes.add('Belettering');
+     if(route==='drukwerk'||route==='drij'||route==='combi')routes.add('Drukwerk');
+    }
+   }
+  }
+  return [...routes];
+ }
+ async function showExpectedNumber(proposal,drawer){
+  const routes=numberRoutes(proposal),number=drawer?.querySelector('[data-expected-invoice-number]');
+  const field=drawer?.querySelector('[data-expected-invoice-field]');
+  if(!number||!routes.length)return;
+  try{
+   const query=new URLSearchParams({'preview-number':'1'});
+   for(const route of routes)query.append('route',route);
+   const preview=await workInvoiceRequest('?'+query);
+   if(!drawer.isConnected||!preview.number)return;
+   number.textContent=preview.number+' (verwacht)';
+   if(field)field.value=preview.number;
+  }catch{
+   if(drawer.isConnected)number.textContent='Verwacht nummer niet beschikbaar. Het nummer volgt bij definitief maken.';
+  }
+ }
+ function preview(proposal,issuedNumber=''){
   const a=proposal.address||{},recipient=str(a.invoiceEmail||a.mailAddress);
   const customerNumber=proposal.payer?.customerNumber??proposal.rows?.[0]?.head?.customerNumber;
   const cc=typeof CustomerRecords==='undefined'?'':CustomerRecords.mailCc(customerNumber,recipient);
@@ -394,9 +422,16 @@ const InvoicePreparation=(()=>{
    const base=proposal.lines.filter(line=>line.order===order).reduce((sum,line)=>sum+(line.amount??0),0);
    return target&&base>0?[{order,target,base,history:BillingSetup.commissionHistory(rows[0].head)}]:[];
   }):[];
+  if(issuedNumber){
+   showModal('Factuur '+issuedNumber,`<div class="invoice-preview">
+    ${invoiceDocument({...proposal,address:a,date,number:issuedNumber,customerNumber,orders,lines,credit:isCredit})}
+    <div class="actions"><button type="button" class="btn" data-work-invoice-print>Afdrukken / opslaan als pdf</button>
+     <button type="button" class="btn" data-action="close">Sluiten</button></div></div>`);
+   return;
+  }
   showModal('Factuur voorbereiden',`<div class="invoice-preview">
    ${proposal.errors.length?`<section class="box" aria-label="Ontbrekende factuurgegevens"><h3>Nog te controleren</h3><ul>${proposal.errors.map(error=>'<li>'+esc(error)+'</li>').join('')}</ul></section>`:'<p>De factuurgegevens van de selectie zijn gecontroleerd.</p>'}
-   ${invoiceDocument({...proposal,address:a,date,customerNumber,orders,lines,credit:isCredit})}
+   ${invoiceDocument({...proposal,address:a,date,customerNumber,orders,lines,credit:isCredit,showExpectedNumber:!isCredit})}
    <details class="box"><summary>Voorbeeld factuurmail</summary>
     <dl><dt>Aan</dt><dd>${esc(mail.to||'Factuurmailadres ontbreekt')}</dd>${mail.cc?`<dt>CC</dt><dd>${esc(mail.cc)}</dd>`:''}${mail.bcc?`<dt>Bcc</dt><dd>${esc(mail.bcc)}</dd>`:''}
     <dt>Onderwerp</dt><dd>${MailRouting.testRecipient?'[TEST] ':''}Uw factuur van Stunnenberg · [factuurnummer]</dd>
@@ -406,19 +441,26 @@ const InvoicePreparation=(()=>{
    </details>
    ${live?`<form id="portal-invoice-register" class="box">
     <h3>Factuur registreren</h3>
-    <p>Gebruik het factuurnummer uit je factuurprogramma.</p>
-    <label><span class="label">Factuurnummer</span><input class="field" name="number" required maxlength="40"></label>
+    ${isCredit?'':`<label><span class="label">Verwacht factuurnummer</span><input class="field" data-expected-invoice-field readonly></label>
+    <p>Het Werkportaal bepaalt het nummer bij definitief maken.</p>
+    <label class="calc-check"><input type="checkbox" data-use-external-invoice> Bestaande factuur registreren</label>`}
+    <div data-external-invoice-fields ${isCredit?'':'hidden'}>
+    <label><span class="label">Bestaand factuurnummer</span><input class="field" name="number" ${isCredit?'required':'disabled'} maxlength="40"></label>
+    </div>
     ${commissions.map(({order,target,base,history})=>`<fieldset><legend>Provisie · order ${esc(order)}</legend>
      <label class="calc-check"><input type="checkbox" name="commissionOrder" value="${esc(order)}"> Maak provisie voor ${esc(target.name)} aan · ${esc(target.rate)}% over ${formatMoney(base)} excl. btw = ${formatMoney(Math.round(base*target.rate/100))}</label>
      ${history?`<p>Eerdere provisie voor deze order</p><ul>${history}</ul>`:''}</fieldset>`).join('')}
-    <label class="calc-check"><input type="checkbox" name="sent"> Factuur al verzonden</label>
-    <label class="calc-check"><input type="checkbox" name="booked"> Al doorgeboekt naar Yuki</label>
-    <label><span class="label">Yuki-boekingsreferentie</span><input class="field" name="yukiReference" maxlength="100"></label>
+    <div data-external-invoice-fields ${isCredit?'':'hidden'}>
+    <label class="calc-check"><input type="checkbox" name="sent" ${isCredit?'':'disabled'}> Factuur al verzonden</label>
+    <label class="calc-check"><input type="checkbox" name="booked" ${isCredit?'':'disabled'}> Al doorgeboekt naar Yuki</label>
+    <label><span class="label">Yuki-boekingsreferentie</span><input class="field" name="yukiReference" ${isCredit?'':'disabled'} maxlength="100"></label>
+    </div>
     <p class="op-save-error" role="alert" data-invoice-registration-error hidden></p>
-    <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Factuur definitief registreren</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
+    <div class="actions"><button class="btn primary" type="submit" ${proposal.errors.length?'disabled':''}>Definitief maken</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
    </form>`:accessPreview?`<form id="work-invoice-finalize" class="box">
     <h3>Factuur definitief maken</h3>
-    <p>Controleer de factuur en bevestig de leverdatum. Bij definitief maken krijgt de factuur een Werkportaalnummer.</p>
+    <label><span class="label">Verwacht factuurnummer</span><input class="field" data-expected-invoice-field readonly></label>
+    <p>Controleer de factuur en bevestig de leverdatum. Het Werkportaal bepaalt het nummer bij definitief maken.</p>
     <div class="form-grid">${proposal.lines.map(({order,line,quantity,delivered,deliveryLabel},index)=>`
      <label><span class="label">Leverdatum · order ${esc(order)} · regel ${esc(line.id)}</span>
      <input class="field" type="text" data-date data-calendar-open-on-click aria-haspopup="dialog" inputmode="numeric" placeholder="dd-mm-jjjj" name="delivery-${index}" required
@@ -439,6 +481,7 @@ const InvoicePreparation=(()=>{
    <div class="actions"><button class="btn primary" type="button" disabled aria-describedby="invoice-action-status">Factuuractie starten</button><button class="btn" type="button" data-action="close">Sluiten</button></div>
    <p id="invoice-action-status" class="subtext">Nummering, factuurmail en doorboeken naar Yuki moeten worden gekoppeld voordat je de factuuractie kunt starten.</p>`}
   </div>`);
+  if(!isCredit)void showExpectedNumber(proposal,document.querySelector?.('.drawer'));
  }
 
  function commissionText(invoiceNumber,subtotal,percent){
@@ -534,6 +577,18 @@ const InvoicePreparation=(()=>{
    if(hours&&rate)cents=hourlyAmount(hours,Math.round(rate*100));
   }catch{}
   form.elements.amount.value=cents===null?'':(cents/100).toFixed(2).replace('.',',');
+ });
+ document.addEventListener('change',event=>{
+  const toggle=event.target;
+  if(clientMode||!toggle.matches?.('[data-use-external-invoice]'))return;
+  const form=toggle.closest('form');
+  for(const section of form.querySelectorAll('[data-external-invoice-fields]')){
+   section.hidden=!toggle.checked;
+   for(const input of section.querySelectorAll('input'))input.disabled=!toggle.checked;
+  }
+  form.elements.number.required=toggle.checked;
+  form.querySelector('[data-expected-invoice-field]').disabled=toggle.checked;
+  form.querySelector('[type=submit]').textContent=toggle.checked?'Bestaande factuur registreren':'Definitief maken';
  });
  document.addEventListener('submit',async event=>{
   const form=event.target;
@@ -724,11 +779,11 @@ const InvoicePreparation=(()=>{
   }
   if(form.id!=='portal-invoice-register'||clientMode)return;
   event.preventDefault();
-  const {proposal,current,stamp}=registration||{};
+  const {proposal,current,stamp,requestId}=registration||{};
   if(!proposal||proposal.errors.length||proposal.rows.some(row=>row.accessBilling)||preparing)return;
   const button=form.querySelector('[type=submit]'),error=form.querySelector('[data-invoice-registration-error]');
   const fields=new FormData(form),address=proposal.address;
-  const payload={number:str(fields.get('number')),recipient:{customerNumber:Number(proposal.payer.customerNumber),
+  const payload={requestId,number:str(fields.get('number')),recipient:{customerNumber:Number(proposal.payer.customerNumber),
    invoiceId:str(address.id),name:address.name,invoiceEmail:address.invoiceEmail||address.mailAddress},
    items:proposal.rows.flatMap(row=>row.lines.map(line=>({kind:row.commission?'commission':'line',order:row.id,id:line.id}))),
    taxLines:Object.fromEntries(proposal.lines.map(({line,tax})=>[line.id,{rate:tax.rate,code:tax.rule?.vatCode||tax.rule?.code||tax.rule?.id||''}])),
@@ -742,7 +797,8 @@ const InvoicePreparation=(()=>{
     if(stamp!==JSON.stringify(current()))throw Error('De selectie is gewijzigd. Bereid de factuur opnieuw voor.');
    });
    for(const row of proposal.rows)selected.delete(row.key);
-   if(form.isConnected){closeModal();ActionLists.openStage('invoice');}
+   if(form.isConnected){ActionLists.openStage('invoice');preview(proposal,number);}
+   registration=null;
    toast('Factuur '+number+' centraal geregistreerd.');
   }catch(reason){error.hidden=false;error.textContent=reason.message;}
   finally{preparing=false;button.disabled=false;}

@@ -90,6 +90,13 @@ export function createWorkInvoiceApi(config,{lookup,orderEdits,loadCustomer},fet
   if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Niet toegestaan.'},403);
   try{
    if(request.method==='GET'){
+    if(url.searchParams.get('preview-number')==='1'){
+     const routes=url.searchParams.getAll('route');
+     if(!routes.length||routes.length>2||routes.some(route=>!['Belettering','Drukwerk'].includes(route))){
+      stop('Controleer de werksoort van de factuur.',400);
+     }
+     return json(await rpc('portal_preview_work_invoice_number',token,{p_routes:routes}));
+    }
     const number=url.searchParams.get('number');
     if(!number&&url.searchParams.get('list')==='1'){
      const year=url.searchParams.get('year'),route=url.searchParams.get('route'),offset=url.searchParams.get('offset');

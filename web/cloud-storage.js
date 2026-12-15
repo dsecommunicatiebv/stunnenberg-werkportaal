@@ -570,16 +570,23 @@ const CloudStorage=(()=>{
  const pasteOrderLine=values=>addOrderLine('paste-order-line',values);
  async function registerInvoice(payload,checkSelection){
   if(clientMode)throw Error('Alleen medewerkers kunnen een factuur registreren.');
-  await sync();
-  checkSelection();
-  const expected={headers:{},lines:{}};
-  for(const item of payload.items){
-   expected.headers[item.order]=baseline.get(recordKey('orderHeaders','order:'+item.order))?.revision;
-   if(item.kind==='line')expected.lines[item.id]=baseline.get(recordKey('orders',item.id))?.revision;
-  }
-  if([...Object.values(expected.headers),...Object.values(expected.lines)].some(revision=>!Number.isInteger(revision)))throw Error('Sla de ordergegevens eerst centraal op.');
+  await idle();
   busy=true;repaint();
   try{
+   checkSelection();
+   const expected={headers:{},lines:{}},current=snapshot(),previous=storedMeta()?.entries||{};
+   async function revision(kind,id){
+    const key=recordKey(kind,id),confirmed=baseline.get(key)||previous[key],record=current.get(key);
+    if(!confirmed?.revision||!record||await signature(record)!==confirmed.hash){
+     throw Error('Sla de wijzigingen aan deze order eerst centraal op en open de factuur opnieuw.');
+    }
+    return confirmed.revision;
+   }
+   for(const item of payload.items){
+    expected.headers[item.order]??=await revision('orderHeaders','order:'+item.order);
+    if(item.kind==='line')expected.lines[item.id]=await revision('orders',item.id);
+   }
+   checkSelection();
    const result=await api('register-invoice',{...payload,expected});
    if(!result.ok||!Array.isArray(result.records))throw Error('De centrale registratie kon niet worden bevestigd.');
    await acceptCentralRecords(result.records);
