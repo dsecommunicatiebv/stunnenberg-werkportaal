@@ -276,7 +276,7 @@ const OrderPlanning=(()=>{
  const hasDesign=eligible.some(task=>String(task.lineId)===String(r.lineId)&&task.code==='design');
  p={createdAt:new Date().toISOString(),plannedAt:new Date().toISOString(),id:typeof CloudStorage!=='undefined'?CloudStorage.nextPlanId():nextId,done:false,worked:0,parked:false,logs:[],proof:proof.state==='proef ok'?'proef OK':proof.state||(hasDesign?'opmaak loopt':'geen proef'),
  proofChangedAt:existing?.proofChangedAt||'',proofSentAt:proof.sentAt,proofOkAt:proof.okAt,sort:next,orderregelid:r.lineId};data.plan??=[];data.plan.push(p);}if(typeof PrintOrderPlanning!=='undefined'){if(PrintOrderPlanning.is(r,g.route))Object.assign(p,PrintOrderPlanning.values({...r,route:g.route}));else if(!PrintOrderPlanning.isPrepress(r)&&PrintOrderPlanning.isPrepress(p))clearOrdering(p);}Object.assign(p,{planningGroup:g.key,orderNumber:g.number,order:r.order||((data.orders||[]).some(o=>String(o.id)===String(r.lineId))?r.lineId:g.number+' / '+r.lineId),sourceLineId:r.lineId,route:g.route.toLowerCase(),client:g.client,subject:r.label||g.title,dept:r.dept,action:r.action,workCode:r.code,workSequence:Number(r.sequence),budgetHours:r.budgetHours,date:r.date,start:r.start||'',planningTimeBasis:r.planningTimeBasis==='end'?'end':'start',hours:num(r.hours),people:[...r.people],machine:r.machine||'',hard:!!r.fixed,instructions:r.instructions||'',priorityRank:r.priorityRank===''?null:Number(r.priorityRank),priorityNote:r.priorityNote||'',overtimeHours:num(r.overtimeHours||0),manualExtra:!!r.manualExtra,extraId:r.extraId||'',extraRate:r.extraRate??'',extraInCalculation:!!r.extraInCalculation,extraDecisionFingerprint:r.extraDecisionFingerprint||'',forcedToday:r.forcedToday||false,forcedTodayOn:r.forcedTodayOn||'',forcedTodayReason:r.forcedTodayReason||'',executionAddress:r.executionAddress||r.sourceAddress||p.executionAddress||null,executionMode:r.executionMode||p.executionMode||'',address:r.address||p.address||(r.code==='workshop'?'Werkplaats Stunnenberg, Elst':'')});}return data;}
- let active=null,rows=[],showPlan=false,productionForecast=null,proposedDates=new Map(),target=(typeof MasterData!=='undefined'?MasterData.get('planningTarget',80)/100:.8),search='',queueFilter='new',seq=0,forceToday=false,forceReason='',saving=false,originView='Orders inplannen';const disclosure=new Set();
+ let active=null,rows=[],productionForecast=null,proposedDates=new Map(),target=(typeof MasterData!=='undefined'?MasterData.get('planningTarget',80)/100:.8),search='',queueFilter='new',seq=0,forceToday=false,forceReason='',saving=false,originView='Orders inplannen';const disclosure=new Set();
  const testDrafts=new Map();
  function testOrders(){
   if(typeof LegacyExamples!=='undefined'&&LegacyExamples.enabled)return [];
@@ -461,9 +461,9 @@ const OrderPlanning=(()=>{
  const savedProof=settings?.proofExpected||settings?.designReady||'';
  active.proofExpected=hasOpmaak(rows)?savedProof:active.designStart;
  productionForecast=savedProof===active.proofExpected?settings?.productionForecast||null:null;
- showPlan=!!testDraft||rows.some(row=>row.planId);
+ const hasPlan=!!testDraft||rows.some(row=>row.planId);
  proposedDates=new Map();
- active.flexProduction=!completeSchedule&&!active.repairLineId&&(settings?.flexProduction??(!showPlan&&rows.some(row=>
+ active.flexProduction=!completeSchedule&&!active.repairLineId&&(settings?.flexProduction??(!hasPlan&&rows.some(row=>
   row.dept==='Studio'||row.dept==='Montage'||row.code==='delivery'||supplierTask(row,active)||preparation(row,active,rows))));
  applyFlexProduction();
  target=testDraft?.target||Number(db.planningTarget)||(typeof MasterData!=='undefined'?MasterData.get('planningTarget',80)/100:.8);draw();}
@@ -488,13 +488,17 @@ const OrderPlanning=(()=>{
  }
  function timeFields(row){
   const end=row.planningTimeBasis==='end';
-  return `<div class="op-time-column"><label><span>Tijd vastleggen als</span>
-   <select class="field" data-op-time-basis><option value="start" ${end?'':'selected'}>Starttijd</option>
+  return `<div class="op-time-column"><label><span>Tijdsoort</span>
+   <select class="field" data-op-time-basis aria-label="Tijd vastleggen als"><option value="start" ${end?'':'selected'}>Starttijd</option>
    <option value="end" ${end?'selected':''}>Eindtijd</option></select></label>
    ${end?input(row,'endTime','Eindtijd','time'):input(row,'start','Starttijd','time')}</div>`;
  }
  const badges=r=>`${r.manualExtra?'<span class="op-mark">Extra · '+(r.extraInCalculation?'ook calculatie':'planning')+'</span>':''}${r.done?'<span class="op-mark">Gereed</span>':''}${r.forcedToday?'<span class="op-mark op-warning">'+(r.date===today()?'Vandaag geforceerd':'Eerder geforceerd')+'</span>':''}${r.fixed?'<span class="op-mark">Vaste afspraak</span>':''}${Number(r.priorityRank)>0?'<span class="op-mark">Prio '+esc(r.priorityRank)+'</span>':''}${num(r.overtimeHours)>0?'<span class="op-mark op-overtime">Overwerk '+Calculation.decimalText(r.overtimeHours)+' u</span>':''}`;
- function rowHtml(r,i){const crewKey=r.key+':crew',detailsKey=r.key+':details';const purchase={...r,route:active.route};const atSupplier=typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(purchase);if(atSupplier)purchase.customerNumber=PrintOrderPlanning.customerNumber(r)||active.lines.find(l=>String(l.id)===String(r.lineId))?.customerNumber;return `<section class="op-row" data-op-key="${r.key}"><div class="op-main-row${atSupplier?' op-external-prepress':''}"><label class="op-work"><span>Werksoort${r.manualExtra?' (extra)':''}</span>${r.manualExtra?`<select class="field" data-op="code">${opt(works.map(w=>[w[0],w[1]]),r.code)}</select>`:`<input class="field" value="${esc(r.action)}" readonly aria-label="Werksoort uit calculatie">`}<span class="op-work-meta"><span>${r.budgetHours==null?'Begrote uren onbekend':Calculation.decimalText(r.budgetHours)+' u begroot'}</span><span>${esc(r.dept)}</span></span></label>${input(r,'hours','Duur (u)')}<div class="op-date-column">${input(r,'date','Plandag')}<label class="op-hard-date"><input type="checkbox" data-op="fixed" ${r.fixed?'checked':''}> Harde datum</label></div>${timeFields(r)}<div class="op-crew"><label><span>${typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(r,active.route)?'Wie bestelt':'Medewerker'}</span><select class="field" data-op-person-select ${r.people.length>1?'hidden':''}><option value="">Nog toewijzen</option>${opt(allPeople(db,r.dept,r.date).map(n=>[n,n]),r.people[0]||'')}</select><input class="field" data-op-crew-summary readonly aria-label="Gekozen medewerkers" value="${esc(r.people.join(', '))}" ${r.people.length>1?'':'hidden'}></label><details data-op-disclosure="${crewKey}" ${disclosure.has(crewKey)?'open':''}><summary>Meerdere ${r.dept==='Montage'?'monteurs':'medewerkers'}</summary><label class="op-multiple"><input type="checkbox" data-op-multiple ${r.people.length>1?'checked':''}> Meerdere toewijzen</label><div class="op-crew-options" ${r.people.length>1?'':'hidden'}>${allPeople(db,r.dept,r.date).map(n=>`<label><input type="checkbox" data-op-person="${esc(n)}" ${r.people.includes(n)?'checked':''}> ${esc(n)}</label>`).join('')}</div></details></div><label class="op-machine"><span>Machine</span><select class="field" data-op="machine">${opt(machineOptions(r.machine),r.machine)}</select></label><div class="op-day-button"><span>Voorstellen</span><button class="btn small" type="button" data-op-suggest="${r.key}" ${r.fixed?'disabled':''}>3 dagen</button></div>${atSupplier?PrintOrderPlanning.fields(purchase):''}</div><div class="op-row-footer"><div class="op-row-badges">${badges(r)}</div><details class="op-details" data-op-disclosure="${detailsKey}" ${disclosure.has(detailsKey)?'open':''}><summary>Details / afspraken</summary><div class="op-details-body"><div class="op-detail-grid">${!r.planId&&r.budgetHours==null?`<label><span>Orderregel</span><select class="field" data-op="lineId">${opt(active.lines.map(l=>[l.id,l.subject||l.id]),r.lineId)}</select></label>`:''}<label><span>Afdeling</span><select class="field" data-op="dept">${opt(Object.keys(people).map(n=>[n,n]),r.dept)}</select></label>${r.manualExtra?input(r,'extraRate','Uurtarief extra (€)'):''}${input(r,'sequence','Werkvolgorde','number')}${input(r,'overtimeHours','Waarvan overwerk (u)')}${input(r,'priorityRank','Vaste dagprioriteit','number')}${input(r,'priorityNote','Afspraak / reden prioriteit')}</div><label><span class="label">Uitvoeringsinstructies</span><textarea class="field" data-op="instructions" rows="2">${esc(r.instructions||r.note||'')}</textarea></label><div class="op-detail-actions"><button class="btn small" type="button" data-op-split="${r.key}">Splitsen over dagen</button>${!r.planId?`<button class="textlink" type="button" data-op-remove="${r.key}">Werksoort wegnemen</button>`:''}</div></div></details></div><div class="op-suggestions" id="op-suggest-${i}" aria-live="polite"></div><div class="op-row-capacity" data-op-capacity="${r.key}"></div></section>`;}
+ function rowHtml(r,i){const crewKey=r.key+':crew',detailsKey=r.key+':details';const purchase={...r,route:active.route};const atSupplier=typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(purchase);if(atSupplier)purchase.customerNumber=PrintOrderPlanning.customerNumber(r)||active.lines.find(l=>String(l.id)===String(r.lineId))?.customerNumber;return `<section class="op-row" data-op-key="${r.key}"><div class="op-main-row"><label class="op-work"><span>Werksoort${r.manualExtra?' (extra)':''}</span>${r.manualExtra?`<select class="field" data-op="code">${opt(works.map(w=>[w[0],w[1]]),r.code)}</select>`:`<input class="field" value="${esc(r.action)}" readonly aria-label="Werksoort uit calculatie">`}</label>${input(r,'hours','Duur (u)')}<div class="op-date-column">${input(r,'date','Plandag')}<label class="op-hard-date" title="Harde datum"><input type="checkbox" data-op="fixed" aria-label="Harde datum" ${r.fixed?'checked':''}> Hard</label></div>${timeFields(r)}<div class="op-crew"><label><span>${typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(r,active.route)?'Wie bestelt':'Medewerker'}</span><select class="field" data-op-person-select ${r.people.length>1?'hidden':''}><option value="">Nog toewijzen</option>${opt(allPeople(db,r.dept,r.date).map(n=>[n,n]),r.people[0]||'')}</select><input class="field" data-op-crew-summary readonly aria-label="Gekozen medewerkers" value="${esc(r.people.join(', '))}" ${r.people.length>1?'':'hidden'}></label></div></div><div class="op-row-footer"><div class="op-row-badges">${badges(r)}</div><details class="op-details" data-op-disclosure="${detailsKey}" ${disclosure.has(detailsKey)?'open':''}><summary>${atSupplier&&r.purchaseSupplier?'Werk derden · '+esc(r.purchaseSupplier):'Details / afspraken'}</summary><div class="op-details-body">
+ <div class="op-detail-work-meta"><span class="op-work-meta"><span>${r.budgetHours==null?'Begrote uren onbekend':Calculation.decimalText(r.budgetHours)+' u begroot'}</span><span>${esc(r.dept)}</span></span></div>
+ <div class="op-crew op-extra-crew"><details data-op-disclosure="${crewKey}" ${disclosure.has(crewKey)?'open':''}><summary>Meerdere ${r.dept==='Montage'?'monteurs':'medewerkers'}</summary><label class="op-multiple"><input type="checkbox" data-op-multiple ${r.people.length>1?'checked':''}> Meerdere toewijzen</label><div class="op-crew-options" ${r.people.length>1?'':'hidden'}>${allPeople(db,r.dept,r.date).map(n=>`<label><input type="checkbox" data-op-person="${esc(n)}" ${r.people.includes(n)?'checked':''}> ${esc(n)}</label>`).join('')}</div></details></div>
+ ${atSupplier?`<div class="op-row-purchase">${PrintOrderPlanning.fields(purchase)}</div>`:''}
+ <div class="op-detail-grid"><label class="op-machine"><span>Machine</span><select class="field" data-op="machine">${opt(machineOptions(r.machine),r.machine)}</select></label>${!r.planId&&r.budgetHours==null?`<label><span>Orderregel</span><select class="field" data-op="lineId">${opt(active.lines.map(l=>[l.id,l.subject||l.id]),r.lineId)}</select></label>`:''}<label><span>Afdeling</span><select class="field" data-op="dept">${opt(Object.keys(people).map(n=>[n,n]),r.dept)}</select></label>${r.manualExtra?input(r,'extraRate','Uurtarief extra (€)'):''}${input(r,'sequence','Werkvolgorde','number')}${input(r,'overtimeHours','Waarvan overwerk (u)')}${input(r,'priorityRank','Vaste dagprioriteit','number')}${input(r,'priorityNote','Afspraak / reden prioriteit')}</div><label><span class="label">Uitvoeringsinstructies</span><textarea class="field" data-op="instructions" rows="2">${esc(r.instructions||r.note||'')}</textarea></label><div class="op-detail-actions"><button class="btn small" type="button" data-op-split="${r.key}">Splitsen over dagen</button>${!r.planId?`<button class="textlink" type="button" data-op-remove="${r.key}">Werksoort wegnemen</button>`:''}</div><div class="op-suggestions" id="op-suggest-${i}" aria-live="polite"></div><div class="op-row-capacity" data-op-capacity="${r.key}"></div></div></details></div></section>`;}
  function groupedRows(){const enabled=rows.filter(r=>r.enabled!==false),ids=[...new Set(enabled.map(r=>r.lineId))];return ids.map((id,i)=>{const items=enabled.filter(r=>r.lineId===id),duration=items.reduce((n,r)=>n+(num(r.hours)||0),0);return `<section class="op-line-group"><header class="op-line-header"><div><span>REGEL ${i+1}</span><strong>${esc(items[0].label||active.title)}</strong></div><small>${items.length} werksoorten · ${Calculation.decimalText(duration)} taakuren</small></header>${items.map(r=>rowHtml(r,rows.indexOf(r))).join('')}</section>`;}).join('')||(active?.flexProduction?'<p class="empty">Productie staat in het logistieke dagvoorstel.</p>':'<p class="empty">Geen werksoorten met uren in een opgeslagen calculatie gevonden. Vul eerst de calculatie aan; hier worden geen extra taken verzonnen.</p>');}
  function deferredProduction(){
   const deferred=rows.filter(row=>row.dept==='Logistiek'&&row.enabled===false&&!row.done&&!row.parked);
@@ -506,11 +510,23 @@ const OrderPlanning=(()=>{
    else if(productionForecast.blocks.some(block=>block.date>block.target))notices.push('De productie past vóór de uiterste klaar-datum. De voorkeursbuffer van twee werkdagen wordt kleiner.');
    if(productionForecast.untimed)notices.push('Bij bestaande afspraken zonder starttijd is er rekening gehouden met de gereserveerde uren. Controleer de tijdvakken bij het dagvoorstel.');
   }
-  return '<section class="box op-deferred-production"><h3>Productie via Dagvoorstel · '+esc(Calculation.decimalText(duration))+
-   ' u begroot</h3><p class="subtext">'+(productionForecast?
-    'Voorlopige productiedatums · het dagvoorstel kan deze na Proef OK bijstellen.':
-    'De uren komen uit de calculatie. Het dagvoorstel verdeelt het werk na Proef OK.')+'</p>'+
-   notices.map(note=>'<p class="note">'+esc(note)+'</p>').join('')+'</section>';
+  const blocks=productionForecast?.blocks||[];
+  const byWork=new Map();
+  for(const block of blocks){
+   const key=block.line+'|'+block.code;
+   if(!byWork.has(key))byWork.set(key,{block,dates:new Set()});
+   byWork.get(key).dates.add(block.date);
+  }
+  const dated=[...byWork.values()].map(({block,dates})=>{
+   const work=works.find(([code])=>code===block.code)?.[1]||(block.code==='control'?'Onderdelen controleren':block.code);
+   const name=active.lines.length>1?block.line+' · '+work:work;
+   return '<li>'+esc(name)+' · '+esc([...dates].sort().map(DateFields.show).join(', '))+'</li>';
+  }).join('');
+  return '<details class="op-deferred-production" data-op-disclosure="forecast"'+(disclosure.has('forecast')?' open':'')+'>'+
+   '<summary>Productie via Dagvoorstel · '+esc(Calculation.decimalText(duration))+' u begroot</summary><p class="subtext">'+
+   (productionForecast?'Voorlopige datums. Het dagvoorstel kan ze na Proef OK bijstellen.':
+    'Het dagvoorstel verdeelt het werk na Proef OK.')+'</p>'+
+   (dated?'<ul>'+dated+'</ul>':'')+notices.map(note=>'<p class="note">'+esc(note)+'</p>').join('')+'</details>';
  }
  function clearProductionForecast(){
   if(!productionForecast)return;
@@ -533,45 +549,6 @@ const OrderPlanning=(()=>{
   const workload=rows.filter(row=>row.dept==='Logistiek'&&!row.done&&!row.parked&&!preparation(row,active,rows)).reduce((sum,row)=>sum+Math.max(0,num(row.hours)||0)*60,0);
   return workload?LogisticsDayProposal.designRisk(active.proofExpected,targetDate,lastDate,workload):'';
  }
- function planningStages(){
-  const stages=rows.filter(row=>!row.parked&&(row.enabled!==false||row.dept==='Logistiek'));
-  const reserved=productionForecast?.blocks||[];
-  const lineIds=[...new Set([...stages.map(row=>String(row.lineId)),...reserved.map(block=>String(block.line))])];
-  if(!lineIds.length)return '';
-  return '<div class="op-stage-list">'+lineIds.map(id=>{
-   const line=active.lines.find(item=>String(item.id)===id);
-   const actions=stages.filter(row=>String(row.lineId)===id).sort((a,b)=>a.sequence-b.sequence);
-   const blocks=reserved.filter(block=>String(block.line)===id);
-   const dates=items=>[...new Set(items.filter(Boolean))].sort().map(DateFields.show).join(', ');
-   const forecastRow=(action,timing,label,row)=>`<li><span>${row?`<button class="textlink" type="button" data-op-edit-stage="${esc(row.key)}">${esc(action)}</button>`:esc(action)}</span>
-    <span class="op-stage-dates">${esc(timing||'Nog te plannen')}${label?`<small>${esc(label)}</small>`:''}</span></li>`;
-   const work=actions.map(row=>{
-    if(supplierTask(row,active)&&row.purchaseSupplier){
-     const day=row.productionStartDate||row.date;
-     const start=DateFields.show(DateFields.iso(day));
-     const end=DateFields.show(DateFields.iso(row.purchaseExpectedDate));
-     const interval=[start?'Start '+start:'Start nog te bepalen',end?'Levering '+end:'Levering nog te bepalen'].join(' · ');
-     return forecastRow('Werk derden · '+row.purchaseSupplier,interval,[row.purchaseItem||row.action,row.fixed?'Harde afspraak':''].filter(Boolean).join(' · '),row);
-    }
-    if(row.enabled!==false){
-     const day=DateFields.show(DateFields.iso(row.date));
-     const time=row.planningTimeBasis==='end'&&row.endTime?'tot '+row.endTime:row.start;
-     const status=row.done?'Gereed':row.fixed?'Harde afspraak':proposedDates.get(row.key)===row.date&&row.date?'Voorgesteld':'';
-     return forecastRow(row.action,day?[day,time].filter(Boolean).join(' · '):'',status,row);
-    }
-    const parts=blocks.filter(block=>block.code===row.code);
-    const minutes=parts.reduce((sum,block)=>sum+block.minutes,0);
-    const caption=!parts.length?'Dagvoorstel':minutes<Math.ceil(num(row.hours)*60)?'Deels voorgesteld':'Voorlopig';
-    return forecastRow(row.action,dates(parts.map(block=>block.date)),caption);
-   });
-   const preparationRows=['control','pack'].filter(code=>!actions.some(row=>row.code===code)&&blocks.some(block=>block.code===code))
-    .map(code=>forecastRow(code==='control'?'Onderdelen controleren':'Inpakken voor montage',
-     dates(blocks.filter(block=>block.code===code).map(block=>block.date)),'Voorlopig'));
-   const handoff=actions.findIndex(row=>['workshop','travel','location','delivery'].includes(row.code));
-   work.splice(handoff<0?work.length:handoff,0,...preparationRows);
-   return (lineIds.length>1?'<h4>'+esc(line?.subject||line?.id||id)+'</h4>':'')+'<ul aria-label="In te plannen werkstappen">'+work.join('')+'</ul>';
-  }).join('')+'</div>';
- }
  function milestoneFields(){
   const field=(name,label,value,css='',hint='')=>`<label class="${css}"><span>${label}</span><input class="field" name="${name}"
    type="text" data-date data-calendar-open-on-click inputmode="numeric"
@@ -579,11 +556,10 @@ const OrderPlanning=(()=>{
   const opmaak=hasOpmaak(rows);
   return '<div class="op-milestones">'+field('designStart',opmaak?'Start order / opmaak':'Start order / prepress',active.designStart)+
    (opmaak?field('proofExpected','Verwachte datum proef OK',active.proofExpected):'')+
-   '<div id="op-planning-stages">'+planningStages()+'</div>'+
-   '<button type="button" class="btn small op-add-work" data-op-add>Werksoort toevoegen</button>'+
    '<div class="op-delivery-milestone">'+field('planningDue','Gewenste leverdatum',active.due,'op-order-due','Verzenden of montage klaar')+
    '<button class="btn" type="button" data-op-end-date>Stel einddatum voor</button>'+
-   '<button class="btn primary" type="button" data-op-backwards>Planning voorstellen</button></div></div>';
+   '<button class="btn primary" type="button" data-op-backwards>Planning voorstellen</button>'+
+   '<button type="button" class="btn small" data-op-add>Werksoort toevoegen</button></div></div>';
  }
  function milestoneError(required,needsDue=true){
   const opmaak=hasOpmaak(rows),startStage=opmaak?'opmaak':'prepress';
@@ -603,17 +579,18 @@ const OrderPlanning=(()=>{
  ${milestoneFields()}
  <p class="note" data-op-design-risk ${warning?'':'hidden'}>${esc(warning)}</p>
  <div id="op-errors" class="note" role="alert" hidden></div>
+ <div class="op-proposal">
+ <div id="op-rows">${groupedRows()}</div>
  <div id="op-production-forecast">${deferredProduction()}</div>
- <div class="op-proposal" ${showPlan?'':'hidden'}>`+
- `<label class="op-target"><span>Plandoel</span><input class="field" name="planningTarget" type="number" min="1" max="100" value="${Math.round(target*100)}">%</label><div class="op-force-today"><label><input type="checkbox" name="forceToday" ${forceToday?'checked':''}> Vandaag geforceerd toestaan</label><input class="field" name="forceReason" placeholder="Reden voor spoedplanning" value="${esc(forceReason)}" ${forceToday?'':'hidden'}><small>Standaard vanaf morgen</small></div><div class="op-totals" id="op-totals">${totals()}</div><div id="op-rows">${groupedRows()}</div><div class="op-editor-tools"><button type="button" class="btn small" data-op-flex-production>${active.flexProduction?'Logistiek handmatig plannen':'Productie via dagvoorstel'}</button>${active.flexProduction?'<span class="subtext">Productie voor Luc volgt na Proef OK in het logistieke dagvoorstel.</span>':''}${active.lines.filter(l=>(db.requests||[]).some(r=>r.id===l.id)).map(l=>`<button type="button" class="btn small" data-open="${esc(l.id)}">Calculatie / dossier openen</button>`).join('')}<details class="op-resources" data-op-disclosure="resources" ${disclosure.has('resources')?'open':''}><summary>Beschikbaarheid medewerkers</summary><div id="op-day-resources">Kies een dag bij een werksoort.</div></details><details class="op-help"><summary>Planregels en vervanging</summary><p>Jennifer is standaard voor Studio en Luc voor Logistiek. Beiden zijn in beide afdelingen te kiezen. Bij afwezigheid van Luc kan de suggestie Jennifer voorstellen, rekening houdend met haar ingeplande uren.</p><p>Uren gelden per medewerker; reistijd is een eigen taak. * Bij nog niet toegewezen werk telt de samenvatting voorlopig één persoon. De werkvolgorde staat onder Details. De dagvolgorde zonder starttijden moet nog worden gecontroleerd. Overwerk kleurt de dag paars. Exacte vrije tijdvakken en machinecapaciteit zijn nog niet aangesloten.</p></details></div><div class="op-save-bar"><small data-op-save-status role="status">${active.testOrder?'Testplanning tot herladen':'Opslag in de centrale planning'}</small><p class="op-save-error" data-op-save-error role="alert" hidden></p><button type="button" class="btn" data-action="close">Annuleren</button><button type="submit" class="btn primary" data-op-save data-save-action>${active.testOrder?'Testplanning bewaren':'Planning opslaan'}</button></div></div></form>`,active.client);if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.hydrate();updateCapacity();}
+ <div class="op-editor-tools">
+ <details class="op-help op-settings" data-op-disclosure="settings" ${disclosure.has('settings')?'open':''}><summary>Planinstellingen</summary>
+ <label class="op-target"><span>Plandoel</span><input class="field" name="planningTarget" type="number" min="1" max="100" value="${Math.round(target*100)}">%</label><div class="op-force-today"><label><input type="checkbox" name="forceToday" ${forceToday?'checked':''}> Vandaag geforceerd toestaan</label><input class="field" name="forceReason" placeholder="Reden voor spoedplanning" value="${esc(forceReason)}" ${forceToday?'':'hidden'}><small>Standaard vanaf morgen</small></div></details><div class="op-totals" id="op-totals">${totals()}</div><button type="button" class="btn small" data-op-flex-production>${active.flexProduction?'Logistiek handmatig plannen':'Productie via dagvoorstel'}</button>${active.flexProduction?'<span class="subtext">Productie voor Luc volgt na Proef OK in het logistieke dagvoorstel.</span>':''}${active.lines.filter(l=>(db.requests||[]).some(r=>r.id===l.id)).map(l=>`<button type="button" class="btn small" data-open="${esc(l.id)}">Calculatie / dossier openen</button>`).join('')}<details class="op-resources" data-op-disclosure="resources" ${disclosure.has('resources')?'open':''}><summary>Beschikbaarheid medewerkers</summary><div id="op-day-resources">Kies een dag bij een werksoort.</div></details><details class="op-help"><summary>Planregels en vervanging</summary><p>Jennifer is standaard voor Studio en Luc voor Logistiek. Beiden zijn in beide afdelingen te kiezen. Bij afwezigheid van Luc kan de suggestie Jennifer voorstellen, rekening houdend met haar ingeplande uren.</p><p>Uren gelden per medewerker; reistijd is een eigen taak. * Bij nog niet toegewezen werk telt de samenvatting voorlopig één persoon. De werkvolgorde staat onder Details. De dagvolgorde zonder starttijden moet nog worden gecontroleerd. Overwerk kleurt de dag paars. Exacte vrije tijdvakken en machinecapaciteit zijn nog niet aangesloten.</p></details></div><div class="op-save-bar"><small data-op-save-status role="status">${active.testOrder?'Testplanning tot herladen':'Opslag in de centrale planning'}</small><p class="op-save-error" data-op-save-error role="alert" hidden></p><button type="button" class="btn" data-action="close">Annuleren</button><button type="submit" class="btn primary" data-op-save data-save-action>${active.testOrder?'Testplanning bewaren':'Planning opslaan'}</button></div></div></form>`,active.client);if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.hydrate();updateCapacity();}
  function crewSelection(row,changed){const select=row.querySelector('[data-op-person-select]'),multiple=row.querySelector('[data-op-multiple]'),checks=[...row.querySelectorAll('[data-op-person]')];if(!select||!multiple)return checks.filter(x=>x.checked).map(x=>x.dataset.opPerson);if(!multiple.checked){if(changed===multiple)select.value=checks.find(x=>x.checked)?.dataset.opPerson||'';for(const x of checks)x.checked=x.dataset.opPerson===select.value;}const names=multiple.checked?checks.filter(x=>x.checked).map(x=>x.dataset.opPerson):select.value?[select.value]:[];select.hidden=multiple.checked;const summary=row.querySelector('[data-op-crew-summary]');if(summary){summary.hidden=!multiple.checked;summary.value=names.join(', ');}const options=row.querySelector('.op-crew-options');if(options)options.hidden=!multiple.checked;return names;}
  function capture(){const f=document.querySelector('#order-plan-form');if(!f)return;for(const el of f.querySelectorAll('[data-op-key]')){const r=rows.find(r=>r.key===el.dataset.opKey);if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.syncExecutionDate(el.querySelector('[data-op="date"]'));for(const x of el.querySelectorAll('[data-op]'))r[x.dataset.op]=['date','purchaseExpectedDate','productionStartDate'].includes(x.dataset.op)?(DateFields.iso(x.value)||(x.value.trim()?x.value:'')):x.dataset.op==='fixed'?x.checked:x.value;if(r.planningTimeBasis==='end')r.start=startFromEnd(r);r.people=crewSelection(el);if(typeof PrintOrderPlanning!=='undefined')Object.assign(r,PrintOrderPlanning.readDelivery(el,r));}target=Number(f.elements.planningTarget.value)/100;active.due=DateFields.iso(f.elements.planningDue.value);active.designStart=DateFields.iso(f.elements.designStart?.value||'');active.proofExpected=hasOpmaak(rows)?DateFields.iso(f.elements.proofExpected?.value||''):active.designStart;forceToday=f.elements.forceToday.checked;forceReason=f.elements.forceReason.value.trim();
   const notice=f.querySelector?.('[data-op-design-risk]');
   if(notice){const warning=designNotice();notice.textContent=warning;notice.hidden=!warning;}
  }
  async function updateCapacity(){
-  const stages=document.querySelector('#op-planning-stages');
-  if(stages)stages.innerHTML=planningStages();
   const totalsEl=document.querySelector('#op-totals');if(totalsEl)totalsEl.innerHTML=totals();const token=++seq;const dates=[...new Set(rows.map(r=>r.date).filter(Boolean))];if(typeof PlanningCapacity==='undefined')return;await Promise.all(dates.map(date=>PlanningCapacity.ensure([date])));if(token!==seq||!document.querySelector('#order-plan-form'))return;const resourceBox=document.querySelector('#op-day-resources');if(resourceBox)resourceBox.innerHTML=dates.map(date=>`<h4>${DateFields.show(date)}</h4><div class="table-scroll"><table><thead><tr><th>Naam / afdeling</th><th>Rooster</th><th>Afwezig / correctie</th><th>Netto</th><th>Ingepland</th><th>Ruimte tot doel</th></tr></thead><tbody>${Object.keys(people).flatMap(dept=>{const source=PlanningCapacity.day(dept,date);return source&&source.people.length?source.people.map(p=>{const tasks=[...outside(db,active,rows),...rows.filter(r=>r.enabled&&!r.done&&!r.parked)].filter(r=>r.date===date&&(r.people||[]).includes(p.name)),planned=tasks.reduce((n,r)=>n+(num(r.hours)||0),0),overtime=tasks.reduce((n,r)=>n+(num(r.overtimeHours)||0),0);return `<tr><td>${esc(p.name)} · ${dept}</td><td>${Calculation.decimalText(p.base)} u</td><td>${[['Vrij',p.free],['Ziek',p.sick],['Cursus',p.course],['Overurencorrectie',p.overtime]].filter(([,h])=>h).map(([l,h])=>l+' '+Calculation.decimalText(Math.abs(h))+' u').join(' · ')||'Geen geregistreerde afwijking'}</td><td>${Calculation.decimalText(p.available)} u</td><td>${Calculation.decimalText(planned)} u${overtime?' · overwerk '+Calculation.decimalText(overtime)+' u':''}</td><td>${Calculation.decimalText(p.available*target-planned)} u</td></tr>`;}):[`<tr><td colspan="6">${dept}: beschikbaarheid niet bekend</td></tr>`];}).join('')}</tbody></table></div>`).join('')+'<p class="subtext">Beschikbaarheid komt uit het rooster en de ingelezen dagregistraties. Expliciete cursusuren worden eenmaal als afwezigheid afgetrokken. Ontbrekende registraties kunnen hier niet worden getoond.</p>';for(const r of rows){const el=document.querySelector('[data-op-capacity="'+r.key+'"]');if(!el||!r.date)continue;const metrics=load(db,active,rows,r,r.date,PlanningCapacity);el.innerHTML=metrics.map(m=>{const known=Number.isFinite(m.available),over=known&&m.planned+m.extra>m.available*target;return `<span class="${over?'op-warning':''}" title="${known?esc('Netto '+Calculation.decimalText(m.available)+' u; '+Calculation.decimalText(m.planned)+' u ander werk; '+Calculation.decimalText(m.extra)+' u deze taak.'):''}">${esc(m.name)} · ${known?Calculation.decimalText(m.planned+m.extra)+' / '+Calculation.decimalText(m.available*target)+' u ('+Math.round(target*100)+'%)'+(over?' · boven doel':''):'beschikbaarheid onbekend'}</span>`;}).join('');const badgeBox=document.querySelector('[data-op-key="'+r.key+'"] .op-row-badges');if(badgeBox)badgeBox.innerHTML=badges(r);}}
  async function offer(key){capture();const r=rows.find(r=>r.key===key),box=document.querySelector('#op-suggest-'+rows.indexOf(r));if(!r||!box||r.fixed)return;if(!(num(r.hours)>0)){box.textContent='Vul eerst de geplande duur in.';return;}if(!active.due){box.textContent='Vul eerst bovenaan de gewenste leverdatum in.';return;}box.textContent='Terugrekenen vanaf leverdatum…';const token=++seq,dates=dateRange(active.due);await PlanningCapacity.ensure(dates);if(token!==seq||!document.querySelector('#order-plan-form'))return;const result=suggest(rows,db,active,r,dates,PlanningCapacity,target,{forceToday,forceReason,phaseDates:!!active.designStart&&!!active.proofExpected});box.innerHTML=result.length?result.map(d=>{const crew=candidateCrew(r,d,PlanningCapacity),replacement=crew.join(',')!==r.people.join(',');return `<button type="button" class="btn small" data-op-use="${r.key}" data-op-day="${d}" data-op-crew="${esc(crew.join('|'))}">${DateFields.show(d)}${replacement?' · Jennifer vervangt Luc':''}</button>`;}).join('')+'<small>Laatste passende dagen vóór levering. Meerdere werksoorten op dezelfde dag zijn mogelijk; starttijd nog kiezen.</small>':'Geen passende dag gevonden in de 28 dagen vóór de leverdatum. Vandaag is standaard uitgesloten. Controleer capaciteit of leverdatum.';}
  async function proposalContext(ranges,box){
@@ -668,7 +645,6 @@ const OrderPlanning=(()=>{
   const result=backwards(rows,context.data,active,dates,PlanningCapacity,target,{forceToday,forceReason,phaseDates:true});
   rows=result.rows;
   proposedDates=new Map(rows.filter(row=>pending.has(row.key)&&row.date).map(row=>[row.key,row.date]));
-  showPlan=true;
  const shared=new Map();
  for(const row of rows){
   const key=sharedVehicleKey(row,active.lines);
@@ -697,13 +673,7 @@ const OrderPlanning=(()=>{
  if(r&&e.target.dataset.op==='date'&&sharedVehicleKey(r,active.lines)){
  shareVehicleDates(rows,active.lines,r);draw();
  }else if(r&&e.target.dataset.op==='lineId'){const l=active.lines.find(l=>String(l.id)===String(r.lineId));r.label=l?.subject||'';r.sourceAddress=l?.executionAddress||null;r.executionMode=l?.executionMode||'';applyOrdering(r,l,true);draw();}else if(r&&e.target.dataset.op==='code'){const w=works.find(w=>w[0]===r.code);r.action=w[1];r.dept=w[2];r.machine=w[3];r.sequence=works.indexOf(w)+1;r.people=preferred(r.code);if(r.manualExtra)r.extraRate=extraRate(r.code);applyOrdering(r,active.lines.find(l=>String(l.id)===String(r.lineId)),true);draw();}else if(r&&e.target.dataset.op==='dept'){r.people=preferredDepartment(r.dept);draw();}else updateCapacity();});
- document.addEventListener('click',e=>{if(clientMode)return;const b=e.target.closest?.('[data-op-complete],[data-op-details],[data-op-open],[data-op-add],[data-op-remove],[data-op-split],[data-op-suggest],[data-op-use],[data-op-filter],[data-op-backwards],[data-op-end-date],[data-op-flex-production],[data-op-edit-stage]');if(!b)return;if(b.dataset.opComplete)return completionForm(b.dataset.opComplete);if(b.dataset.opDetails)return details(b.dataset.opDetails);if(b.hasAttribute('data-op-backwards'))return proposeBackwards();if(b.hasAttribute('data-op-end-date'))return proposeEndDate();if(b.dataset.opOpen)return open(b.dataset.opOpen);if(b.dataset.opFilter){queueFilter=b.dataset.opFilter==='planned'?'planned':'new';render();return;}capture();
- if(b.dataset.opEditStage){
-  showPlan=true;
-  draw();
-  document.querySelector('[data-op-key="'+b.dataset.opEditStage+'"] [data-op="date"]')?.focus();
-  return;
- }
+ document.addEventListener('click',e=>{if(clientMode)return;const b=e.target.closest?.('[data-op-complete],[data-op-details],[data-op-open],[data-op-add],[data-op-remove],[data-op-split],[data-op-suggest],[data-op-use],[data-op-filter],[data-op-backwards],[data-op-end-date],[data-op-flex-production]');if(!b)return;if(b.dataset.opComplete)return completionForm(b.dataset.opComplete);if(b.dataset.opDetails)return details(b.dataset.opDetails);if(b.hasAttribute('data-op-backwards'))return proposeBackwards();if(b.hasAttribute('data-op-end-date'))return proposeEndDate();if(b.dataset.opOpen)return open(b.dataset.opOpen);if(b.dataset.opFilter){queueFilter=b.dataset.opFilter==='planned'?'planned':'new';render();return;}capture();
  if(b.hasAttribute('data-op-flex-production')){
  clearProductionForecast();active.flexProduction=!active.flexProduction;applyFlexProduction();
  draw();return;
@@ -716,7 +686,6 @@ const OrderPlanning=(()=>{
    date:'',start:'',people:preferredDepartment('Logistiek'),overtimeHours:0,priorityRank:'',priorityNote:'',fixed:false,
    enabled:true,instructions:line.repair?line.memo||'':'',sourceAddress:line.executionAddress||null,executionMode:line.executionMode||''});
   if(active.lines.length>1)disclosure.add(key+':details');
-  showPlan=true;
   draw();
   document.querySelector('[data-op-key="'+key+'"] [data-op="code"]')?.focus();
   return;

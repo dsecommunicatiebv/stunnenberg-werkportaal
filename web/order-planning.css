@@ -48,97 +48,6 @@
 }
 
 
-.op-purchase-description {
-  grid-column: 1 / 3;
-  grid-row: 2;
-}
-.op-external-prepress > .op-prepress-execution {
-  grid-column: 3;
-  grid-row: 2;
-  align-self: end;
-}
-.op-purchase-supplier {
-  grid-column: 1 / 3;
-  grid-row: 3;
-}
-.op-external-prepress > .op-prepress-expected {
-  grid-column: 3;
-  grid-row: 3;
-}
-.op-purchase-destination {
-  grid-column: 4 / -1;
-  grid-row: 3;
-  min-width: 0;
-}
-.op-purchase-description h4 {
-  font-size: 12px;
-  margin: 0 0 2px;
-}
-.op-purchase-description > label,
-.op-purchase-supplier > label {
-  display: block;
-  min-width: 0;
-}
-.op-purchase-destination .op-purchase-delivery {
-  margin-top: 0;
-  align-items: end;
-}
-.op-purchase-destination .op-purchase-delivery p {
-  margin: 0;
-}
-
-@media (min-width: 721px) and (max-width: 1050px) {
-  .op-external-prepress > .op-machine,
-  .op-external-prepress > .op-day-button {
-    grid-row: 4;
-  }
-  .op-external-prepress > .op-day-button {
-    grid-column: 3;
-  }
-}
-
-@media (max-width: 720px) {
-  .op-external-prepress > .op-date-column {
-    grid-row: 2;
-  }
-  .op-purchase-description {
-    grid-column: 1;
-    grid-row: 3;
-  }
-  .op-external-prepress > .op-prepress-execution {
-    grid-column: 2;
-    grid-row: 3;
-  }
-  .op-purchase-supplier {
-    grid-column: 1;
-    grid-row: 4;
-  }
-  .op-external-prepress > .op-prepress-expected {
-    grid-column: 2;
-    grid-row: 4;
-  }
-  .op-purchase-destination {
-    grid-column: 1 / -1;
-    grid-row: 5;
-  }
-  .op-external-prepress > .op-crew {
-    grid-column: 2;
-    grid-row: 6;
-  }
-  .op-external-prepress > .op-time-column {
-    grid-column: 1;
-    grid-row: 6;
-  }
-  .op-external-prepress > .op-machine {
-    grid-column: 1;
-    grid-row: 7;
-  }
-  .op-external-prepress > .op-day-button {
-    grid-column: 2;
-    grid-row: 7;
-  }
-}
-
 .order-plan-badges{display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0 0;padding:0;list-style:none}
 .order-plan-badge,.order-repair-mark{display:inline-flex;align-items:center;gap:.3rem;padding:.16rem .42rem;border-radius:.28rem;font-size:.74rem;font-weight:600}
 .order-plan-badge{--plan-light:#e9edf2;--plan-mid:#bbc8d6;--plan-dark:#35465a;background:var(--plan-light);color:#000}
@@ -163,7 +72,7 @@
  gap:6px;
  margin-bottom:12px;
 }
-.op-milestones label,.op-stage-list li{
+.op-milestones label{
  display:grid;
  grid-template-columns:minmax(0,1fr) minmax(8rem,42%);
  align-items:center;
@@ -173,21 +82,53 @@
 .op-milestones label>span,.op-milestones small{font-size:inherit;margin:0}
 .op-milestones .field{width:100%;min-height:34px;margin:0;padding:4px 8px;font-size:.875rem}
 .op-milestones label small{grid-column:2;font-size:.75rem}
-#op-planning-stages:empty{display:none}
-.op-milestones .op-add-work{justify-self:start;margin:1px 0 4px}
-.op-stage-list{border-block:1px solid #e4e6df;padding:4px 0}
-.op-stage-list h4{margin:5px 0 2px;font-size:.875rem}
-.op-stage-list ul{margin:0;padding:0;list-style:none}
-.op-stage-list li{padding:4px 0}
-.op-stage-list li+li{border-top:1px solid #eeefe9}
-.op-stage-dates{font-weight:600;overflow-wrap:anywhere}
-.op-stage-dates small{display:block;color:#526055;font-weight:400;font-size:.75rem}
 .op-delivery-milestone{display:flex;flex-wrap:wrap;align-items:end;gap:6px 8px}
 .op-delivery-milestone label{flex:1 0 100%}
-.op-proposal {margin-top:12px}
-
-.op-deferred-production h3, .op-deferred-production p {margin:0 0 6px}
-
-.op-main-row .op-hard-date{display:flex;align-items:center;gap:5px;margin-top:3px;font-size:.75rem}
-.op-main-row .op-time-column{display:grid;align-content:start;gap:3px}
-.op-stage-list .textlink{padding:0;text-align:left;font:inherit}
+.op-proposal{margin-top:4px}
+#order-plan-form .op-main-row{
+ grid-template-columns:minmax(8rem,1.3fr) 4rem minmax(7rem,.85fr) minmax(9.4rem,1fr) minmax(7.5rem,1fr);
+ gap:4px 8px;
+}
+#order-plan-form .op-row{padding:4px 8px 2px}
+#order-plan-form .op-main-row .field{min-height:28px;height:28px;padding:3px 5px;margin:0}
+#order-plan-form .op-main-row label>span{margin-bottom:1px}
+.op-main-row .op-date-column{position:relative;gap:1px}
+.op-main-row .op-hard-date{position:absolute;inset:0 0 auto auto;display:flex;align-items:center;gap:3px;margin:0;font-size:10px;line-height:13px}
+.op-main-row .op-hard-date input{margin:0}
+.op-detail-work-meta .op-work-meta{display:flex;gap:5px 9px;flex-wrap:wrap;font-size:11px;color:#526055}
+.op-extra-crew{margin:3px 0 5px}
+.op-main-row .op-time-column{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:3px}
+#order-plan-form .op-time-column label{min-width:0}
+#order-plan-form .op-time-column select{padding-inline:3px;font-size:11px}
+.op-line-group{margin:4px 0}
+.op-line-header{padding:3px 8px}
+.op-row-footer{min-height:0;margin:0}
+.op-details>summary{padding-block:1px}
+.op-detail-actions{flex-wrap:wrap;gap:4px 8px}
+.op-row-purchase{
+ display:grid;
+ grid-template-columns:repeat(4,minmax(0,1fr));
+ align-items:end;
+ gap:4px 8px;
+ margin-bottom:6px;
+}
+.op-row-purchase h4{margin:0 0 2px;font-size:12px}
+.op-row-purchase .field{margin:0;min-height:28px;padding:3px 5px}
+.op-purchase-destination{grid-column:1/-1}
+.op-row-purchase .op-purchase-delivery{margin-top:0}
+.op-editor-tools{gap:4px 7px;margin:5px 0}
+.op-editor-tools .op-totals{margin:0;align-items:center;gap:3px 8px}
+.op-deferred-production{padding:3px 8px;border:1px solid #deded5;border-radius:5px;margin:4px 0;font-size:12px;background:#fff}
+.op-deferred-production summary{cursor:pointer}
+.op-deferred-production p,.op-deferred-production ul{margin:4px 0}
+@media(max-width:720px){
+ #order-plan-form .op-main-row{grid-template-columns:repeat(6,minmax(0,1fr));gap:3px 5px}
+ #order-plan-form .op-main-row .op-work{grid-column:1/4;grid-row:1}
+ #order-plan-form .op-main-row .op-crew{grid-column:4/-1;grid-row:1}
+ #order-plan-form .op-main-row>label:has([data-op="hours"]){grid-column:1;grid-row:2}
+ #order-plan-form .op-main-row .op-date-column{grid-column:2/4;grid-row:2}
+ #order-plan-form .op-main-row .op-time-column{grid-column:4/-1;grid-row:2}
+ .op-row-purchase{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .op-line-header{display:flex}
+ .op-line-header strong,.op-line-header small{margin:0}
+}
