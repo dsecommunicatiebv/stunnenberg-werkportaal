@@ -78,3 +78,23 @@ test('a combined order is searchable by its number, route and year while retaini
  assert.equal(found[0].lines.length,2);
  assert.equal(orders.search({query:'600001',year:2026}).length,0);
 });
+
+test('historical order details lead with sequence, description, status, line total and invoice',()=>{
+ const group={key:'access:102:belettering:42',number:'526882',client:'Proefklant',route:'Belettering',
+  description:'Testorder',referenceTotal:null,sources:[],lines:[
+   {id:'interne-regel-77821',order:{volgnr:4,subject:'Voorzijde',status:'factuur',price:125.5,invoice:20261234}},
+   {id:'interne-regel-77822',order:{subject:'Achterzijde',status:'order',orderregelBedrag:0,invoice:0}}
+  ]};
+ let html;
+ const ctx=vm.createContext({
+  clientMode:false,window:{},document:{addEventListener(){}},
+  AccessOrders:{groups:()=>[group]},esc:String,money:value=>`€ ${value.toFixed(2)}`,
+  showModal(title,body){html=body;}
+ });
+ vm.runInContext(readFileSync('web/order-search.js','utf8'),ctx);
+ vm.runInContext(`OrderSearch.preview('${group.key}')`,ctx);
+ assert.match(html,/<th scope="col">Volgnr\.<\/th><th scope="col">Omschrijving<\/th><th scope="col">Status<\/th><th scope="col" class="money">Regeltotaal<\/th><th scope="col">Factuurnummer<\/th>/);
+ assert.doesNotMatch(html,/interne-regel-7782[12]/);
+ assert.match(html,/<th scope="row">4<\/th><td><strong>Voorzijde<\/strong>[\s\S]*?<td>Gefactureerd<\/td>\s*<td class="money">€ 125.50<\/td><td>20261234<\/td>/);
+ assert.match(html,/<th scope="row">2<\/th><td><strong>Achterzijde<\/strong>[\s\S]*?<td>Order<\/td>\s*<td class="money">€ 0.00<\/td><td><\/td>/);
+});
