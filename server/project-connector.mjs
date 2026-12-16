@@ -1,23 +1,24 @@
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {projectFolderParts} from '../worker/index.mjs';
+import {previewBytesLimit} from './project-preview.mjs';
 
 const prefix='/api/internal/project-connector/';
 const headers={'Cache-Control':'no-store'};
 const validId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+export function acceptsProjectConnector(token,authorization){
+ if(!token||!authorization?.startsWith('Bearer '))return false;
+ const supplied=Buffer.from(authorization.slice(7)),secret=Buffer.from(token);
+ return supplied.length===secret.length&&timingSafeEqual(supplied,secret);
+}
+
 export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
  if(!token)return null;
- const secret=Buffer.from(token);
  const jobs=new Map(),polls=new Set();
- let lastSeen=0;
+ let lastSeen=0,previewSupported=false;
  const reply=(value,status=200)=>Response.json(value,{status,headers});
  const noJob=()=>new Response(null,{status:204,headers});
  const offline=()=>Object.assign(Error('De Windows-koppeling voor de P:-schijf is niet actief.'),{code:'PROJECTS_OFFLINE'});
-
- function authenticate(request){
-  const supplied=Buffer.from(request.headers.get('authorization')?.replace(/^Bearer /,'')||'');
-  return request.headers.get('authorization')?.startsWith('Bearer ')&&supplied.length===secret.length&&timingSafeEqual(supplied,secret);
- }
 
  function next(){
   const job=[...jobs.values()].find(item=>!item.claimed);
@@ -29,6 +30,10 @@ export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
  function run(action,parts,countOnly=false){
   if(Date.now()-lastSeen>pollMs*3)return Promise.reject(offline());
   if(jobs.size>=20)return Promise.reject(offline());
+  if(action==='preview'){
+   if(!previewSupported)return Promise.reject(Object.assign(Error('P:-koppeling bijwerken'),{code:'PROJECTS_PREVIEW_UPDATE'}));
+   if([...jobs.values()].some(job=>job.task.action==='preview'))return Promise.reject(Object.assign(Error('P:-koppeling bezet'),{code:'PROJECTS_UNAVAILABLE'}));
+  }
   const id=randomUUID();
   return new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>{jobs.delete(id);reject(offline());},requestMs);
@@ -57,10 +62,19 @@ export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
 
  function validatedResult(task,result){
   if(result?.ok!==true){
-   const code=result?.code==='ENOENT'?'ENOENT':'PROJECTS_UNAVAILABLE';
+   const code=['ENOENT','PROJECTS_FILE_TOO_LARGE'].includes(result?.code)?result.code:'PROJECTS_UNAVAILABLE';
    throw Object.assign(Error('De Windows-koppeling kon de map niet verwerken.'),{code});
   }
   if(task.action==='setup')return;
+  if(task.action==='preview'){
+   const encoded=result.content;
+   if(typeof encoded!=='string'||!encoded||encoded.length>Math.ceil(previewBytesLimit/3)*4||
+    encoded.length%4!==0||!/^[A-Za-z0-9+/]+=*$/.test(encoded))
+     throw Object.assign(Error('Ongeldig bestand'),{code:'PROJECTS_UNAVAILABLE'});
+   const bytes=Buffer.from(encoded,'base64');
+   if(bytes.length>previewBytesLimit)throw Object.assign(Error('Bestand te groot'),{code:'PROJECTS_FILE_TOO_LARGE'});
+   return bytes;
+  }
   const {entries,truncated,fileCount}=result;
   if(!Number.isSafeInteger(fileCount)||fileCount<0)throw offline();
   if(task.countOnly)return {fileCount,fileCountExact:true};
@@ -72,10 +86,11 @@ export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
  }
 
  async function handle(request){
-  if(!authenticate(request))return reply({error:'Geen toegang tot de Windows-koppeling.'},403);
+  if(!acceptsProjectConnector(token,request.headers.get('authorization')))return reply({error:'Geen toegang tot de Windows-koppeling.'},403);
   const route=new URL(request.url).pathname.slice(prefix.length);
   if(route==='next'&&request.method==='GET'){
    lastSeen=Date.now();
+   previewSupported=request.headers.get('x-projects-preview')==='1';
    return waitForJob(request.signal);
   }
   if(route==='result'&&request.method==='POST'){
@@ -93,5 +108,5 @@ export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
   return reply({error:'Onbekende koppeling.'},404);
  }
 
- return {handle,read:(parts,{countOnly=false}={})=>run('list',parts,countOnly),create:parts=>run('setup',parts)};
+ return {handle,read:(parts,{countOnly=false}={})=>run('list',parts,countOnly),create:parts=>run('setup',parts),preview:parts=>run('preview',parts)};
 }

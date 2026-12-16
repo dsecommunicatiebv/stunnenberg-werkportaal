@@ -675,6 +675,12 @@ th.row-number,td.row-number{width:42px;min-width:36px;text-align:right;font-vari
 .order-address-summary dt { align-self: center; }
 .order-projects > .actions { margin-top: 0; }
 .order-projects [aria-expanded="true"] { background: #e4f0dc; border-color: #95ac87; }
+.order-project-files{padding:0;list-style:none}
+.order-project-files li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}
+.order-project-files li span,.order-project-preview h3{min-width:0;overflow-wrap:anywhere}
+.order-project-preview :is(img,canvas){display:block;max-width:100%;height:auto;margin-inline:auto}
+.order-project-preview [data-preview-navigation]:not([hidden]){margin:0 0 8px}
+
 .order-edit-lines th, .order-edit-lines td { text-align: left; }
 .order-edit-lines thead th { font-size: .8rem; }
 .order-edit-lines .order-line-memo td { white-space: pre-wrap; font-size: .8rem; color: #596054; padding-top: 4px; }

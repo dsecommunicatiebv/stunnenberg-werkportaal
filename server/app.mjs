@@ -12,6 +12,7 @@ import {createAccessOrderEdits} from './access-order-edits.mjs';
 import {withCentralInvoiceBilling} from './customer-directory.mjs';
 import {createWorkInvoiceApi} from './work-invoices.mjs';
 import {createProjectConnector} from './project-connector.mjs';
+import {createProjectPreview,projectPreviewReader} from './project-preview.mjs';
 import {createProductionCompletionMail} from './production-completion-mail.mjs';
 import {createQuoteTestMail} from './quote-test-mail.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
@@ -74,6 +75,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
   return (await withCentralInvoiceBilling(config,response,session.accessToken)).json();
  }});
  const workspaceAccess=createWorkspaceAccess(config);
+ const projectPreview=createProjectPreview({readFile:projectPreviewReader(config.projectsDir)??projects?.preview,workspaceAccess});
  const quoteTestMail=createQuoteTestMail(config.quoteTestMail);
  const productionCompletionMail=createProductionCompletionMail(config);
  const planningAccess=createPlanningAccess(config,fetch,async(task,token)=>{
@@ -104,6 +106,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
     else{
      const session=await auth.authenticate(request);cookies=session.setCookies;
      if(!session.user)result=url.pathname.startsWith('/api/')?json('Aanmelding vereist.',401):new Response(null,{status:303,headers:{Location:'/login?returnTo='+encodeURIComponent(url.pathname+url.search)}});
+     else if(url.pathname==='/api/orders/projects/preview')result=await projectPreview(request,session);
      else if(url.pathname==='/api/orders/archive/edits')result=await orderEdits.handle(request,session);
      else if(url.pathname==='/api/production-completion-mail')result=await productionCompletionMail(request,session);
      else if(url.pathname==='/api/quote-test-mail')result=await quoteTestMail(request,session);

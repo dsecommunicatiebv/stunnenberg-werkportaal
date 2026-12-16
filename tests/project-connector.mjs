@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdtemp,readdir,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,rm,symlink,truncate,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createProjectConnector} from '../server/project-connector.mjs';
 import {createApp,projectCreator,projectReader} from '../server/app.mjs';
+import {previewBytesLimit} from '../server/project-preview.mjs';
 
 const origin='https://app.stunnenberg.nl';
 const prefix='/api/internal/project-connector/';
 const token='9'.repeat(64);
-const request=(path,{secret=token,body}={})=>new Request(origin+prefix+path,{
- method:body?'POST':'GET',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},
+const request=(path,{secret=token,body,preview=false}={})=>new Request(origin+prefix+path,{
+ method:body?'POST':'GET',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json',...(preview?{'X-Projects-Preview':'1'}:{})},
  ...(body?{body:JSON.stringify(body)}:{})
 });
 
@@ -56,4 +57,73 @@ test('Werkportaal and the outbound connector create and list the order folders w
   assert.equal(listed.fileCount,1);
   assert.deepEqual(listed.entries,[{name:'proef.pdf',directory:false}]);
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('preview reads only the order’s linked supplied folder, with the owner session and supported types',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'werkportaal-project-preview-'));
+ const supplied=['Order 600007','in AE'];
+ const pdf=Buffer.from('%PDF-1.7\n% test');
+ const png=Buffer.from('89504e470d0a1a0a','hex');
+ const suppliedPath='P:\\Projects\\'+supplied.join('\\');
+ const config={origin,supabase:'https://example.supabase.co',secure:true,publicKey:'test',
+  workerEnv:{WORKSPACE_FUNCTION_URL:'https://example.supabase.co/functions/v1/workspace'},projectsDir:root};
+ let email='arnoud@stunnenberg.nl';
+ const upstream=t.mock.method(globalThis,'fetch',async(url,options)=>{
+  const {action,payload}=JSON.parse(options.body);
+  assert.equal(action,'production-state');
+  assert.equal(payload.number,'600007');
+  return Response.json({records:[{kind:'orderHeaders',data:{orderNumber:'600007',
+   workflowHistory:[{action:'orderProjectsChanged',locations:{supplied:suppliedPath}}]
+  }}]});
+ });
+ const app=createApp(config,{auth:{async handle(){return null;},async authenticate(){
+  return {user:{id:'owner',email},accessToken:'fixture-token',setCookies:[]};
+ }}});
+ const preview=(name,from=origin)=>app(new Request(origin+'/api/orders/projects/preview',{
+  method:'POST',headers:{origin:from,'Content-Type':'application/json'},
+  body:JSON.stringify({orderNumber:'600007',name,path:'P:\\Projects\\unrelated'})
+ }));
+ try{
+  await mkdir(join(root,...supplied),{recursive:true});
+  await writeFile(join(root,...supplied,'drukbeeld.pdf'),pdf);
+  await writeFile(join(root,...supplied,'afbeelding.png'),png);
+  await writeFile(join(root,...supplied,'geen-pdf.pdf'),'<html>');
+  await writeFile(join(root,'buiten-map.pdf'),pdf);
+  await symlink(join(root,'buiten-map.pdf'),join(root,...supplied,'doorverwijzing.pdf'));
+  await writeFile(join(root,...supplied,'groot.pdf'),pdf);
+  await truncate(join(root,...supplied,'groot.pdf'),previewBytesLimit+1);
+  assert.equal((await preview('drukbeeld.pdf','https://elsewhere.test')).status,403);
+  email='andere-medewerker@example.test';
+  assert.equal((await preview('drukbeeld.pdf')).status,403);
+  email='arnoud@stunnenberg.nl';
+  assert.equal((await preview('..\\buiten-map.pdf')).status,400);
+  assert.equal((await preview('layout.ai')).status,415);
+  assert.equal(upstream.mock.callCount(),0);
+  const result=await preview('drukbeeld.pdf');
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('content-type'),'application/pdf');
+  assert.match(result.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),pdf);
+  assert.equal((await preview('afbeelding.png')).headers.get('content-type'),'image/png');
+  assert.equal((await preview('geen-pdf.pdf')).status,415);
+  assert.equal((await preview('buiten-map.pdf')).status,404);
+  assert.equal((await preview('doorverwijzing.pdf')).status,404);
+  assert.equal((await preview('groot.pdf')).status,413);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('the Windows bridge supports preview only after the updated connector advertises it',async()=>{
+ const connector=createProjectConnector(token,{pollMs:50,requestMs:1000});
+ const parts=['order','aangeleverd','logo.png'];
+ const pdf=Buffer.from('file contents');
+ assert.equal((await connector.handle(request('next'))).status,204);
+ await assert.rejects(connector.preview(parts),{code:'PROJECTS_PREVIEW_UPDATE'});
+ const poll=connector.handle(request('next',{preview:true}));
+ const file=connector.preview(parts);
+ const job=await (await poll).json();
+ assert.equal(job.action,'preview');
+ assert.deepEqual(job.parts,parts);
+ const result=request('result',{body:{id:job.id,result:{ok:true,content:pdf.toString('base64')}}});
+ assert.equal((await connector.handle(result)).status,204);
+ assert.deepEqual(await file,pdf);
 });

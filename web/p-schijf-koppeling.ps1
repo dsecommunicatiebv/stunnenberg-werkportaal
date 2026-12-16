@@ -51,6 +51,32 @@ function Invoke-ProjectTask($Task) {
         }
         return @{ ok = $true }
     }
+    if ($Task.action -eq 'preview') {
+        if ($parts.Count -lt 2) { throw 'Ongeldige bestandslocatie.' }
+        $name = $parts[-1]
+        if ($name -match '[<>:"/\\|?*\x00-\x1f]|[. ]$|^(CON|PRN|AUX|NUL|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])(\.|$)' -or
+            $name -notmatch '\.(pdf|jpg|jpeg|png|gif|webp)$') { throw 'Ongeldige bestandsnaam.' }
+        $directory = Get-ProjectDirectory -Parts $parts[0..($parts.Count - 2)] -Create $false
+        $file = Get-Item -LiteralPath ([IO.Path]::Combine($directory, $name))
+        if ($file -isnot [IO.FileInfo] -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw [IO.FileNotFoundException]::new()
+        }
+        $stream = [IO.File]::OpenRead($file.FullName)
+        try {
+            if ($stream.Length -gt 12MB) { return @{ ok = $false; code = 'PROJECTS_FILE_TOO_LARGE' } }
+            $bytes = New-Object byte[] ([int]$stream.Length)
+            $offset = 0
+            while ($offset -lt $bytes.Length) {
+                $read = $stream.Read($bytes, $offset, $bytes.Length - $offset)
+                if ($read -eq 0) { throw 'Het bestand werd gewijzigd tijdens het lezen.' }
+                $offset += $read
+            }
+            if ($stream.ReadByte() -ne -1) { throw 'Het bestand werd gewijzigd tijdens het lezen.' }
+            return @{ ok = $true; content = [Convert]::ToBase64String($bytes) }
+        } finally {
+            $stream.Dispose()
+        }
+    }
     if ($Task.action -ne 'list') { throw 'Onbekende taak.' }
     $path = Get-ProjectDirectory -Parts $parts -Create $false
     $count = 0
@@ -89,6 +115,7 @@ function Set-ConnectorToken {
 }
 
 Set-ConnectorToken
+$http.DefaultRequestHeaders.Add('X-Projects-Preview', '1')
 Write-Host 'P:-koppeling gestart. Laat dit venster open tijdens de test.'
 try {
     while ($true) {
@@ -110,7 +137,7 @@ try {
         }
         try {
             $result = Invoke-ProjectTask $job
-        } catch [IO.DirectoryNotFoundException] {
+        } catch [IO.DirectoryNotFoundException], [IO.FileNotFoundException], [System.Management.Automation.ItemNotFoundException] {
             $result = @{ ok = $false; code = 'ENOENT' }
         } catch {
             $result = @{ ok = $false; code = 'PROJECTS_UNAVAILABLE' }

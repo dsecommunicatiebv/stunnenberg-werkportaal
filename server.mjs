@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { loadConfig } from './server/config.mjs';
 import { createAuth } from './server/auth.mjs';
 import { createApp } from './server/app.mjs';
+import { acceptsProjectConnector } from './server/project-connector.mjs';
+import { previewResultLimit } from './server/project-preview.mjs';
 import { createLogisticsStore } from './server/logistics-store.mjs';
 import { loadFiles } from './server/files.mjs';
 import { mergeCustomerDirectories, publishedCustomerDirectory } from './server/customer-directory.mjs';
@@ -42,13 +44,17 @@ const server = createServer(
         return res.end('Invalid host');
       }
 
+      const largeConnectorResult =
+        req.method === 'POST' && req.url === '/api/internal/project-connector/result' &&
+        acceptsProjectConnector(config.projectsConnectorToken, req.headers.authorization);
+      const bodyLimit = largeConnectorResult ? previewResultLimit : config.maxBody;
       const chunks = [];
       let size = 0;
 
       for await (const chunk of req) {
         size += chunk.length;
 
-        if (size > config.maxBody) {
+        if (size > bodyLimit) {
           res.writeHead(413);
           res.end('Request too large');
           req.destroy();
