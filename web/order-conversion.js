@@ -84,7 +84,9 @@ const OrderConversion=(()=>{
  function orderLines(header,lines,editable){
   if(!lines.length)return '<p class="empty">Geen orderregels beschikbaar.</p>';
   const completion=completionByLine(header,editable);
-  return `<div class="table-scroll"><table class="order-edit-lines">
+  const hidden=lines.filter(line=>OrderSearch.hiddenRecord(line)).length;
+  return `${OrderSearch.lineToolbar(lines.length,hidden)}
+   <div id="order-lines-list" class="table-scroll"><table class="order-edit-lines">
    <colgroup><col class="order-line-number"><col class="order-line-qty"><col><col class="order-line-type"><col class="order-line-phase"><col class="order-line-amount"><col class="order-line-invoice"></colgroup>
    <thead><tr><th scope="col" class="order-line-number">#</th><th scope="col" class="order-line-qty">Aantal</th><th scope="col">Regelomschrijving</th><th scope="col">Werksoort</th><th scope="col">Status</th><th scope="col" class="order-line-amount">Ex BTW</th><th scope="col">Factuurnr.</th></tr>
    </thead>${lines.map((line,index)=>{
@@ -94,7 +96,7 @@ const OrderConversion=(()=>{
     const notes=[line.memo||line.regelmemo,line.description].filter(Boolean);
     const type=line.workType||line.werksoort||(typeof MaterialWishes!=='undefined'&&typeof MaterialWishes.label==='function'&&line.type?MaterialWishes.label(line.type):line.type);
     const amount=line.price;
-    return `<tbody><tr><th scope="row" class="order-line-number">${esc(number)}</th><td class="order-line-qty">${esc(line.qty??'—')}</td>
+    return `<tbody${OrderSearch.hiddenRecord(line)?' data-inactive-order-line hidden':''}><tr><th scope="row" class="order-line-number">${esc(number)}</th><td class="order-line-qty">${esc(line.qty??'—')}</td>
      <td><strong class="order-line-subject" title="${esc(subject)}">${esc(subject)}</strong>${line.repair?'<span class="order-repair-mark">Herstel</span>':''}${typeof BillingSetup==='undefined'?'':BillingSetup.lineSummary?.(header,line)||''}</td>
      <td>${esc(type||line.route||'—')}</td><td>
       ${editable&&statusEditable(header,line)?`<select class="field order-line-status" data-order-line-status="${esc(line.id)}" data-open-order-number="${esc(header.orderNumber)}" aria-label="Status voor regel ${esc(number)}">
@@ -116,11 +118,12 @@ const OrderConversion=(()=>{
        <button type="button" class="btn small" data-repair-buy="${esc(line.id)}">Materiaal bestellen</button>`:
        !line.repair&&line.central?`<button type="button" class="btn small" data-order-repair="${esc(header.orderNumber)}" data-repair-copy="${esc(line.id)}">Kopiëren als herstelregel</button>`:'':''}
      </div></td></tr></tbody>`;
-   }).join('')}</table></div>`;
+   }).join('')}</table>${hidden===lines.length?'<p class="empty" data-visible-order-lines-empty>Geen zichtbare orderregels.</p>':''}</div>`;
  }
  function orderHeading(header,number,title,lines,editable){
   const repairTotal=lines.filter(line=>line.repair?.billable&&!Dossiers.inactive(line)&&line.status!=='zeroInvoice').reduce((sum,line)=>sum+(Number(line.price)||0),0);
-  const count=lines.length,po=typeof OrderAddresses==='undefined'?{po:header.po}:OrderAddresses.poDetails(header,lines);
+  const po=typeof OrderAddresses==='undefined'?{po:header.po}:OrderAddresses.poDetails(header,lines);
+  const contact=typeof OrderAddresses==='undefined'?{name:header.contactName,mobile:header.contactMobile}:OrderAddresses.contact(header);
   const details=[
    ...(header.quoteNumber||header.offertenummer?[['Offertenummer',header.quoteNumber||header.offertenummer]]:[]),
    ['PO-nummer',po.missing?OrderAddresses.missingPO:po.po||'—'],
@@ -128,13 +131,14 @@ const OrderConversion=(()=>{
    ['Verwachte levering',DateFields.show(header.expectedDeliveryDate)||'—']
   ];
   return `<div class="order-heading"><div class="order-heading-row">
-   <div class="order-heading-title"><h2>Order <span class="order-heading-number">${esc(header.documentNumber||number)}</span></h2>
+   ${OrderSearch.orderIdentity(header.documentNumber||number,header.client,contact)}
+   <div class="order-heading-title">
     <input class="field order-heading-description" aria-label="Algemene orderomschrijving" value="${esc(title)}" readonly>
     <dl class="order-heading-amount"><dt>Orderbedrag excl. BTW</dt><dd>${header.total==null?'—':money(Number(header.total)+repairTotal)}</dd></dl>
    </div><dl class="order-heading-details">${details.map(([key,value],index)=>`<div><dt>${key}</dt><dd><span>${esc(value)}</span>${key==='Verwachte levering'&&editable?
     `<button type="button" class="btn small order-date-edit" data-open-order-head="${esc(number)}" aria-label="Verwachte leverdatum bewerken">Bewerken</button>`:''}</dd></div>`).join('')}</dl>
   </div>
-  <p class="order-heading-count">${header.status==='partialInvoice'?'<strong>Deelfactuur</strong> · ':''}${count} ${count===1?'orderregel':'orderregels'}</p></div>`;
+  ${header.status==='partialInvoice'?'<p class="order-heading-count"><strong>Deelfactuur</strong></p>':''}</div>`;
  }
  function show(orderNumber,{editable=false}={}){
   if(clientMode)return;

@@ -11,7 +11,8 @@ function groupFromRows({route:routeId,header,lines,edit}){
  const source={
   sourceTable:'t_'+routeId+'_orders',sourceOrderId:orderId,status:text(header.status),
   orderDate:text(header.orderdatum||header.datum_in),invoice:number(header.factuurnummer),quoteNumber:number(header.offertenummer),
-  po:text(header.ponummer),reference:text(header.referentieklant),generalDescription:text(header.algemene_omschrijving),client
+  po:text(header.ponummer),reference:text(header.referentieklant),generalDescription:text(header.algemene_omschrijving),client,
+  orderContact:text(header.contactpersoon),orderMobile:text(header.contactgsm)
  };
  const projectFolders=Object.fromEntries([['supplied',header.locaangeleverd],['photos',header.locfotos],
   ['design',header.locontwerp],['proofs',header.locproeven]].filter(([,path])=>text(path)).map(([folder,path])=>[folder,text(path)]));

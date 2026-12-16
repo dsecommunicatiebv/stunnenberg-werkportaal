@@ -76,7 +76,7 @@ begin
  select coalesce(jsonb_agg(jsonb_build_object('route',h.route,
   'header',(select jsonb_object_agg(c.key,h.payload->c.value::integer) from jsonb_each_text(h.positions) c
    where c.key in ('orderid','ordernummer','status','factuurnummer','orderdatum','datum_in','offertenummer',
-    'ponummer','referentieklant','algemene_omschrijving','klantnaam','klantnummer','orderbedrag',
+    'ponummer','referentieklant','algemene_omschrijving','klantnaam','klantnummer','orderbedrag','contactpersoon','contactgsm',
     'locaangeleverd','locfotos','locontwerp','locproeven')),
   'lines',(select coalesce(jsonb_agg(jsonb_build_object(
    'line',(select jsonb_object_agg(c.key,l.payload->c.value::integer) from jsonb_each_text(l.positions) c

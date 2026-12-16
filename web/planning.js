@@ -266,10 +266,11 @@ function officePlanEditor(p,isCopy,workday,duration,peers,idx,markDone){
  const staffOptions=[...new Set([...selectableStaff(p.dept),...p.people])];
  const selectedPerson=p.people[0]||(isCopy?sharedStaff[p.dept][0]:'');
  const proofs=['geen proef','opmaak loopt','in proef','proef OK'];
+ const projects=p.accessArchiveKey?{orderNumber:number,archiveKey:p.accessArchiveKey}:header||{orderNumber:number};
  if(p.proof&&!proofs.includes(p.proof))proofs.push(p.proof);
  showModal(isCopy?'Planning kopiëren':markDone?'Planitem afmelden':p.subject,`<div class="office-plan-editor">
   ${officeOrderDetails(p,header,line,number,isCopy)}
-  ${typeof OrderProjects==='undefined'?'':OrderProjects.panel(p.accessArchiveKey?{orderNumber:number,archiveKey:p.accessArchiveKey}:header||{orderNumber:number},'',false)}
+  ${typeof OrderProjects==='undefined'?'':OrderProjects.panel(projects,'',false)}
   <form id="plan-edit" data-id="${p.id}" data-copy="${isCopy?'yes':'no'}" data-office-plan>
    <section class="box office-plan-options">
     <label class="office-plan-field"><span class="label">Proefstatus</span><select name="proof" class="field">${selectOptions(proofs,p.proof)}</select></label>
@@ -310,7 +311,7 @@ function officePlanEditor(p,isCopy,workday,duration,peers,idx,markDone){
   </form>
   ${isCopy?'':planMovement(p,idx,peers.length,'Planning kopiëren')}
  </div>`,p.dept);
- if(header&&!p.accessArchiveKey&&typeof OrderProjects!=='undefined')OrderProjects.hydrate(header,document.querySelector('[data-order-projects]'));
+ if(typeof OrderProjects!=='undefined')void OrderProjects.hydrate(projects,document.querySelector('[data-order-projects]'));
  if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.hydrate();
 }
 
@@ -323,10 +324,11 @@ function open(id,isCopy=false,{markDone=false}={}){const p=find(id);if(!p)return
  const linked=typeof OrderPlanning!=='undefined'?OrderPlanning.planLine(db,p):null;
  const projectOrder=linked?.number||p.orderNumber||String(p.order||'').split('-')[0];
  const projectHeader=linked?.header||(db.orderHeaders||[]).find(header=>String(header.orderNumber)===String(projectOrder));
+ const projects=p.accessArchiveKey?{orderNumber:projectOrder,archiveKey:p.accessArchiveKey}:projectHeader||{orderNumber:projectOrder};
  const projectPanel=projectOrder&&typeof OrderProjects!=='undefined'?
-  OrderProjects.panel(p.accessArchiveKey?{orderNumber:projectOrder,archiveKey:p.accessArchiveKey}:projectHeader||{orderNumber:projectOrder},'',false):'';
+  OrderProjects.panel(projects,'',false):'';
  showModal(isCopy?'Planactiviteit kopiëren':p.subject,`${montage?'<div class="montage-plan-editor">':''}<div class="plan-detail-links">${planLinks(p,montage,isCopy)}</div>${projectPanel}${typeof OrderOverview!=='undefined'?OrderOverview.locationBlock(p):`<section class="box execution-summary"><h3>Uitvoeringsadres</h3><p>${esc(p.address||'Adres nog niet ingevuld')}</p></section>`}<form id="plan-edit" data-id="${p.id}" data-copy="${isCopy?'yes':'no'}"><div class="box"><h3>Planregel ${isCopy?'nieuw':p.id}</h3><div class="form-grid${montage?' montage-plan-fields':''}">${montage?duration+workday:workday+duration}<label><span class="label">Activiteit</span><input class="field" name="action" readonly value="${esc(p.action)}"></label><label><span class="label">Starttijd (optioneel)</span><input class="field" name="start" type="time" value="${p.start}"></label>${p.dept==='Montage'?`<fieldset class="wide crew-select"><legend>Monteurs toewijzen</legend>${staff.Montage.map(n=>`<label><input type="checkbox" name="people" value="${n}" ${p.people.includes(n)?'checked':''}> ${n}</label>`).join('')}${!isCopy?p.people.filter(n=>!staff.Montage.includes(n)).map(n=>`<input type="hidden" name="people" value="${esc(n)}"><span class="subtext">Bestaande toewijzing: ${esc(n)} (niet meer in de keuzelijst).</span>`).join(''):''}<span class="subtext">Geen keuze = niet ingedeeld. Meerdere monteurs zijn mogelijk.</span></fieldset>`:`<label><span class="label">${typeof PrintOrderPlanning!=='undefined'&&PrintOrderPlanning.is(p)?'Wie bestelt':'Medewerker'}</span><select name="person" class="field">${selectOptions([...staff[p.dept],...(p.people[0]&&!staff[p.dept].includes(p.people[0])?[p.people[0]]:[])],p.people[0])}</select></label>${p.dept==='Logistiek'?`<label><span class="label">Machine</span><select name="machine" class="field">${selectOptions(['Geen','Printer 1','Laminator','Snijplotter','Frees 1'],p.machine||'Geen')}</select></label>`:''}` }<label class="${montage?'montage-plan-instructions':'wide'}"><span class="label">Instructies</span><textarea class="field" name="instructions">${esc(p.instructions)}</textarea></label><label><span class="label">Proefstatus</span><select name="proof" class="field">${selectOptions(['geen proef','in proef','proef OK'],p.proof)}</select></label><label><span class="label">Harde deadline</span><input name="deadline" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" class="field" value="${DateFields.show(p.deadline||p.date)}"></label></div><div class="plan-filterbar" style="padding-bottom:0;border:0"><label><input name="hard" type="checkbox" ${p.hard?'checked':''}> Harde datum</label><label><input name="parked" type="checkbox" ${p.parked?'checked':''}> Geparkeerd</label><label><input name="done" type="checkbox" ${p.done&&!isCopy?'checked':''}> Gereed</label></div></div>${typeof PrintOrderPlanning!=='undefined'?PrintOrderPlanning.fields(p,'name'):''}<details class="box"><summary>Spoedplanning op vandaag</summary><label><input type="checkbox" name="forceToday"> Vandaag geforceerd toestaan</label><input class="field" name="forceReason" placeholder="Reden voor spoedplanning"></details>${montage?timeRegistration(p,timer,true,isCopy):''}<div class="actions"><button class="btn primary" type="submit" ${isCopy?'data-add-action':'data-save-action'}>${icon('check')} ${isCopy?'Kopie aanmaken':'Wijzigingen opslaan'}</button><button class="btn" type="button" data-action="close">Annuleren</button></div></form>${!isCopy?`${montage?'':timeRegistration(p,timer)}${planMovement(p,idx,peers.length,'Planitem kopiëren')}`:''}${montage?'</div>':''}`,`${p.dept} · ${p.order} · ${p.route} · ${p.client}`);
- if(projectHeader&&!p.accessArchiveKey&&projectPanel)OrderProjects.hydrate(projectHeader,document.querySelector('[data-order-projects]'));
+ if(projectPanel)void OrderProjects.hydrate(projects,document.querySelector('[data-order-projects]'));
  if(typeof PrintOrderPlanning!=='undefined')PrintOrderPlanning.hydrate();
 }
 function planLinks(p,montage,isCopy){return `${p.accessArchiveKey&&p.lineItemsDone===true&&!p.done?

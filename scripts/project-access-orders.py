@@ -51,6 +51,7 @@ def main():
                 'reference': text(raw.get('referentieklant')),
                 'generalDescription': text(raw.get('algemene_omschrijving')),
                 'client': text(raw.get('klantnaam')), 'orderContact': text(raw.get('contactpersoon')),
+                'orderMobile': text(raw.get('contactgsm')),
                 'billingName': text(raw.get('factuurnaam')), 'billingAddress': text(raw.get('factuuradres')),
                 'billingCity': text(raw.get('factuurpcdplaats')), 'billingCountry': text(raw.get('factuurland')),
                 'executionAddress': text(raw.get('uitvoeringsadres')), 'executionCity': text(raw.get('uitvoeringsplaats')),

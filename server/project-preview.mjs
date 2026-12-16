@@ -17,6 +17,8 @@ const errorWithCode=(code)=>Object.assign(Error(code),{code});
 const json=(error,status)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
 const importedFolders=new Set(['supplied','photos','design','proofs']);
 const importedKey=/^access:102:(?:drij|belettering):\d{1,15}$/;
+const locationFields={supplied:'locAangeleverd',photos:'locFotos',design:'locOntwerp',proofs:'locProeven'};
+const folderFormats={photos:new Set(['.jpg','.jpeg']),design:new Set(['.pdf']),proofs:new Set(['.pdf'])};
 
 async function importedParts(findOrder,key,folder,session,number){
  if(!importedKey.test(key)||!importedFolders.has(folder))return null;
@@ -95,20 +97,23 @@ export function createProjectPreview({readFile,workspaceAccess,findOrder}){
  return async (request,session)=>{
   const origin=new URL(request.url).origin;
   if(!isProjectOwner(session)||request.headers.get('origin')!==origin)
-   return json('Alleen de interne beheerder kan aangeleverde bestanden bekijken.',403);
+   return json('Alleen de interne beheerder kan projectbestanden bekijken.',403);
   if(request.method!=='POST')return json('Gebruik POST.',405);
   if(!request.headers.get('content-type')?.startsWith('application/json'))return json('Ongeldige aanvraag.',415);
   const input=await request.json().catch(()=>null);
-  const number=input?.orderNumber,name=input?.name;
+  const number=input?.orderNumber,name=input?.name,folder=input?.folder??'supplied';
   if(typeof number!=='string'||!/^\d{1,15}$/.test(number)||typeof name!=='string'||name.length>255||
    /[\\/]/.test(name)||!projectFolderParts('P:\\Projects\\'+name))return json('Ongeldige order of bestandsnaam.',400);
-  if(!Object.hasOwn(formats,extname(name).toLowerCase()))return json('Voor dit bestandstype is geen voorvertoning beschikbaar.',415);
+  if(!importedFolders.has(folder))return json('Ongeldige projectmap.',400);
+  const extension=extname(name).toLowerCase();
+  if(!Object.hasOwn(formats,extension)||folder!=='supplied'&&!folderFormats[folder].has(extension))
+   return json('Voor dit bestandstype is geen voorvertoning beschikbaar.',415);
   if(!readFile)return json('De P:-schijf is in deze omgeving nog niet aangesloten.',503);
   try{
    let parts;
    if(input.archiveKey!==undefined){
     if(typeof input.archiveKey!=='string')return json('Ongeldige order.',400);
-    parts=await importedParts(findOrder,input.archiveKey,'supplied',session,number);
+    parts=await importedParts(findOrder,input.archiveKey,folder,session,number);
    }else{
     const lookup=new Request(origin+'/api/cloud/production-state?number='+number);
     const order=await workspaceAccess(lookup,session);
@@ -116,10 +121,10 @@ export function createProjectPreview({readFile,workspaceAccess,findOrder}){
     const {records}=await order.json();
     const header=records.find(record=>record.kind==='orderHeaders'&&String(record.data?.orderNumber)===number)?.data;
     const entry=header?.workflowHistory?.findLast?.(event=>event.action==='orderProjectsChanged');
-    const location=String(entry?.locations?.supplied??header?.locAangeleverd??'').trim().replaceAll('/','\\').replace(/\\+$/,'');
+    const location=String(entry?.locations?.[folder]??header?.[locationFields[folder]]??'').trim().replaceAll('/','\\').replace(/\\+$/,'');
     parts=projectFolderParts(location);
    }
-   if(!parts?.length)return json('Bij deze order is geen map Aangeleverd op P: gekoppeld.',404);
+   if(!parts?.length)return json('Bij deze order is geen locatie voor deze map op P: gekoppeld.',404);
    const bytes=await readFile([...parts,name]);
    if(bytes.length>previewBytesLimit)throw errorWithCode('PROJECTS_FILE_TOO_LARGE');
    const type=mimeType(name,bytes);
@@ -128,7 +133,7 @@ export function createProjectPreview({readFile,workspaceAccess,findOrder}){
     'Content-Type':type,'Cache-Control':'no-store','Content-Security-Policy':"sandbox; default-src 'none'"
    }});
   }catch(error){
-   if(error.code==='ENOENT')return json('Dit bestand is niet meer in de map Aangeleverd gevonden.',404);
+   if(error.code==='ENOENT')return json('Dit bestand is niet meer in de projectmap gevonden.',404);
    if(error.code==='PROJECTS_FILE_TOO_LARGE')return json('Dit bestand is groter dan 12 MB en kan niet worden voorvertoond.',413);
    if(error.code==='PROJECTS_PREVIEW_UPDATE')return json('Start de nieuwe P:-koppeling op de Windows-computer met toegang tot de P:-schijf.',503);
    if(error.code==='PROJECTS_OFFLINE')return json('De Windows-koppeling met de P:-schijf is niet actief.',503);

@@ -122,7 +122,8 @@ test('a complete order number opens the Supabase order when the bulk archive is 
   assert.equal(options.headers.Authorization,'Bearer test-session');
   calls.push(JSON.parse(options.body));
   return Response.json([{route:'belettering',header:{orderid:24032,ordernummer:526882,klantnaam:'Voorbeeld',
-   algemene_omschrijving:title,orderbedrag:3600,locaangeleverd:'P:\\Projects\\526882'},
+   algemene_omschrijving:title,orderbedrag:3600,locaangeleverd:'P:\\Projects\\526882',
+   contactpersoon:'Voorbeeld Contact',contactgsm:'06 12345678'},
    lines:[{line:{orderregelid:59926,ordernummer:526882,orderregelomschrijving:'Verwijderen gevelbelettering'},
     articles:[{artikelnummer:123}]}],edit:null}]);
  });
@@ -145,6 +146,8 @@ test('a complete order number opens the Supabase order when the bulk archive is 
  await new Promise(resolve=>setImmediate(resolve));
  const loaded=vm.runInContext(`OrderSearch.find('${key}')`,ctx);
  assert.equal(loaded.description,title);
+ assert.equal(loaded.sources[0].orderContact,'Voorbeeld Contact');
+ assert.equal(loaded.sources[0].orderMobile,'06 12345678');
  assert.equal(loaded.lines[0].order.accessDetails[0].data.artikelnummer,123);
  assert.match(table.innerHTML,/beletteringen pand Elst \(ex-Stronati\)/);
  assert.equal(lookupRequests,2);
@@ -153,24 +156,83 @@ test('a complete order number opens the Supabase order when the bulk archive is 
  assert.deepEqual(calls,[{p_number:number},{p_key:key}]);
 });
 
+test('order header puts the client beside the number and only shows known contact details',()=>{
+ const group={key:'access:102:belettering:24032',number:'526882',client:'Voorbeeld & Partners',route:'Belettering',
+  description:'Order',lines:[],sources:[{orderContact:'Anne Voorbeeld',orderMobile:'06 12345678'}]};
+ let header;
+ const ctx=vm.createContext({
+  clientMode:false,window:{},AccessOrders:{groups:()=>[group]},
+  document:{addEventListener(){}},esc:value=>String(value??'').replaceAll('&','&amp;'),
+  showModal(title,body,subtitle,tabs,heading){header=heading;}
+ });
+ vm.runInContext(readFileSync('web/order-search.js','utf8'),ctx);
+ vm.runInContext(`OrderSearch.preview('${group.key}')`,ctx);
+ assert.match(header,/526882<\/span> <strong class="order-identity-client">Voorbeeld &amp; Partners<\/strong>/);
+ assert.match(header,/Anne Voorbeeld · GSM 06 12345678/);
+ group.sources[0]={orderContact:'',orderMobile:'0'};
+ vm.runInContext(`OrderSearch.preview('${group.key}')`,ctx);
+ assert.match(header,/data-order-preview-contact hidden><\/p>/);
+ assert.doesNotMatch(header,/GSM/);
+});
+
 test('historical order details lead with sequence, description, status, line total and invoice',()=>{
  const group={key:'access:102:belettering:42',number:'526882',client:'Proefklant',route:'Belettering',
   description:'Testorder',referenceTotal:null,sources:[],lines:[
-   {id:'interne-regel-77821',order:{volgnr:4,subject:'Voorzijde',status:'factuur',price:125.5,invoice:20261234}},
+   {id:'interne-regel-77821',order:{volgnr:4,subject:'<div>Voor<strong>zijde</strong><br>Foto&nbsp;&amp; tekst</div>',status:'factuur',price:125.5,invoice:20261234}},
    {id:'interne-regel-77822',order:{subject:'Achterzijde',status:'order',orderregelBedrag:0,invoice:0}}
   ]};
  let html;
  const ctx=vm.createContext({
   clientMode:false,window:{},document:{addEventListener(){}},
-  AccessOrders:{groups:()=>[group]},esc:String,money:value=>`€ ${value.toFixed(2)}`,
+  AccessOrders:{groups:()=>[group]},esc:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),money:value=>`€ ${value.toFixed(2)}`,
   showModal(title,body){html=body;}
  });
  vm.runInContext(readFileSync('web/order-search.js','utf8'),ctx);
  vm.runInContext(`OrderSearch.preview('${group.key}')`,ctx);
  assert.match(html,/<th scope="col">Volgnr\.<\/th><th scope="col">Omschrijving<\/th><th scope="col">Status<\/th><th scope="col" class="money">Regeltotaal<\/th><th scope="col">Factuurnummer<\/th>/);
  assert.doesNotMatch(html,/interne-regel-7782[12]/);
- assert.match(html,/<th scope="row">4<\/th><td><strong class="order-preview-description">Voorzijde<\/strong>[\s\S]*?<td>Gefactureerd<\/td>\s*<td class="money">€ 125.50<\/td><td>20261234<\/td>/);
+ assert.match(html,/<th scope="row">4<\/th><td><strong class="order-preview-description">Voorzijde Foto &amp; tekst<\/strong>[\s\S]*?<td>Gefactureerd<\/td>\s*<td class="money">€ 125.50<\/td><td>20261234<\/td>/);
  assert.match(html,/<th scope="row">2<\/th><td><strong class="order-preview-description">Achterzijde<\/strong>[\s\S]*?<td>Order<\/td>\s*<td class="money">€ 0.00<\/td><td><\/td>/);
+});
+
+test('inactive orders are omitted and inactive lines can be shown without renumbering',()=>{
+ const group={key:'access:102:belettering:24032',number:'526882',client:'Voorbeeld',route:'Belettering',
+  description:'Order',referenceTotal:60,sources:[{status:'order'}],lines:[
+   {id:'1',order:{subject:'Zichtbare regel',status:'order'}},
+   ...['Verwijderd',' vervallen ','Verloren'].map((status,index)=>({id:String(index+2),
+    order:{subject:'Verborgen regel '+index,status}})),
+   {id:'5',order:{subject:'Laatste regel',status:'factuur'}}
+  ]};
+ const orders=[group,...['verwijderd','vervallen','verloren'].map((status,index)=>({
+  ...group,key:'access:102:belettering:'+(100+index),number:String(600100+index),sources:[{status}]
+ }))];
+ const events=[],hiddenRows=[{hidden:true},{hidden:true},{hidden:true}],counter={};
+ const attributes={'aria-expanded':'false','aria-controls':'order-lines-list'};
+ const button={dataset:{total:'5',hidden:'3'},getAttribute:key=>attributes[key],
+  setAttribute:(key,value)=>{attributes[key]=value;},closest:()=>({querySelector:()=>counter})};
+ const screen={querySelectorAll:()=>hiddenRows,querySelector:()=>null};
+ let html;
+ const ctx=vm.createContext({
+  db:{},clientMode:false,window:{},AccessOrders:{groups:()=>orders},esc:String,money:String,
+  document:{getElementById:()=>screen,addEventListener(type,fn){if(type==='click')events.push(fn);}},
+  showModal(_,body){html=body;}
+ });
+ for(const script of ['dossiers.js','order-search.js'])vm.runInContext(readFileSync('web/'+script,'utf8'),ctx);
+ const search=vm.runInContext('OrderSearch',ctx);
+ assert.equal(search.search({customer:'Voorbeeld'}).length,1);
+ search.preview(group.key);
+ assert.match(html,/Orderregels <span[^>]+>\(2\)/);
+ assert.match(html,/Onzichtbare regels zichtbaar/);
+ assert.equal((html.match(/data-inactive-order-line hidden/g)||[]).length,3);
+ assert.match(html,/<tr id="order-preview-line-4"><th scope="row">5<\/th>/);
+ const event={target:{closest:selector=>selector==='[data-order-line-toggle]'?button:null}};
+ events.forEach(fn=>fn(event));
+ assert(hiddenRows.every(row=>!row.hidden));
+ assert.equal(counter.textContent,'(5)');
+ assert.equal(attributes['aria-expanded'],'true');
+ events.forEach(fn=>fn(event));
+ assert(hiddenRows.every(row=>row.hidden));
+ assert.equal(counter.textContent,'(2)');
 });
 
 test('the order opens current Supabase planning immediately and isolates the matching order',async()=>{
@@ -200,4 +262,43 @@ test('the order opens current Supabase planning immediately and isolates the mat
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(content.innerHTML,/Actuele planregel/);
  assert.doesNotMatch(content.innerHTML,/Oude lokale regel|Andere route|Andere order|Centrale order met hetzelfde nummer/);
+});
+
+test('imported order and planning show file counts before any folder is opened',async()=>{
+ const archiveKey='access:102:belettering:24032',number='526882';
+ const group={key:archiveKey,number,route:'Belettering',client:'Voorbeeld',description:'Order',
+  lines:[],sources:[],projectFolders:{supplied:'P:\\Projects\\Bestanden',photos:'P:\\Projects\\Fotos'}};
+ const task={id:123,orderNumber:number,order:number+'-59926',accessArchiveKey:archiveKey,subject:'Voorbereiden',
+  dept:'Studio',people:['Luc'],date:'2026-12-16',hours:1,sort:1};
+ const buttons=['supplied','photos','design','proofs'].map(folder=>{
+  const badge={setAttribute(){}};
+  return {badge,dataset:{orderProjectFolder:folder},querySelector:()=>badge};
+ });
+ const panel={isConnected:true,querySelectorAll:()=>buttons};
+ const requests=[];
+ const ctx=vm.createContext({
+  db:{plan:[task],orders:[],orderHeaders:[]},clientMode:false,window:{},AccessOrders:{groups:()=>[group]},
+  DateFields:{show:String},esc:String,icon:()=>'',showModal(){},
+  document:{querySelector:selector=>selector==='[data-order-projects]'?panel:null,addEventListener(){}},
+  fetch:url=>{
+   const request=new URL(url,'https://test.invalid');
+   assert.equal(request.pathname,'/api/orders/projects/imported');
+   assert.equal(request.searchParams.get('archiveKey'),archiveKey);
+   assert.equal(request.searchParams.get('count'),'1');
+   const folder=request.searchParams.get('folder');
+   requests.push(folder);
+   return Promise.resolve(folder==='supplied'?Response.json({fileCount:3}):folder==='photos'?
+    Response.json({fileCount:0}):Response.json({error:'Map ontbreekt'},{status:404}));
+  },URLSearchParams
+ });
+ for(const script of ['order-projects.js','order-search.js','planning.js'])vm.runInContext(readFileSync('web/'+script,'utf8'),ctx);
+ vm.runInContext(`OrderSearch.preview('${archiveKey}')`,ctx);
+ assert.deepEqual(requests,['supplied','photos']);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(buttons.map(button=>button.badge.textContent),['3','0','—','—']);
+ requests.length=0;
+ vm.runInContext('Planning.open(123)',ctx);
+ assert.deepEqual(requests,['supplied','photos','design','proofs']);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(buttons.map(button=>button.badge.textContent),['3','0','—','—']);
 });

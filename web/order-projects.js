@@ -70,7 +70,7 @@ const OrderProjects=(()=>{
     <strong>Projectmappen</strong>
     ${editable?'<button class="btn small" type="button" data-order-project-generate>Aanmaken</button>':''}
     ${Object.entries(folders).map(([key,label])=>`<button class="btn order-project-folder" type="button" data-order-project-folder="${key}" aria-expanded="false">
-     ${label}<span class="order-project-count" data-project-file-count aria-label="Aantal bestanden onbekend" title="Aantal bestanden onbekend">0</span>
+     ${label}<span class="order-project-count" data-project-file-count aria-label="Aantal bestanden onbekend" title="Aantal bestanden onbekend">—</span>
     </button>`).join('')}
     ${planning}${orderLabel}
    </div>
@@ -97,23 +97,32 @@ const OrderProjects=(()=>{
   if(!response.ok||!reply||!countOnly&&!Array.isArray(reply.entries))throw Error(reply?.error||'De map kon niet worden gelezen. Probeer het opnieuw.');
   return reply;
  }
- function showCount(button,result){
+ function countBadge(button,value,label){
   const badge=button.querySelector('[data-project-file-count]');
   if(!badge)return;
-  const count=result?.fileCount,exact=result?.fileCountExact!==false;
-  const known=Number.isSafeInteger(count)&&count>=0&&(exact||count>0);
-  const label=!known?'Aantal bestanden onbekend':(exact?'':'Minstens ')+count+(count===1?' bestand':' bestanden');
-  badge.textContent=!known?'0':(exact?'':'≥')+count;
+  badge.textContent=value;
   badge.title=label;
   badge.setAttribute('aria-label',label);
  }
+ function showCount(button,result){
+  const count=result?.fileCount,exact=result?.fileCountExact!==false;
+  const known=Number.isSafeInteger(count)&&count>=0&&(exact||count>0);
+  const label=!known?'Aantal bestanden onbekend':(exact?'':'Minstens ')+count+(count===1?' bestand':' bestanden');
+  countBadge(button,known?(exact?'':'≥')+count:'—',label);
+ }
  async function hydrate(header,section){
-  const assigned=locations(header),requests=new Map();
+  const {archiveKey,projectFolders}=header;
+  const assigned=archiveKey?projectFolders:locations(header),requests=new Map();
   await Promise.all(Array.from(section?.querySelectorAll?.('[data-order-project-folder]')||[],async button=>{
-   const path=assigned[button.dataset.orderProjectFolder];
-   if(!path)return;
-   if(!requests.has(path))requests.set(path,readFolder(path,{countOnly:true}).catch(()=>null));
-   const count=await requests.get(path);
+   const folder=button.dataset.orderProjectFolder,path=assigned?.[folder];
+   if(assigned&&!path){
+    countBadge(button,'—','Geen map gekoppeld');
+    return;
+   }
+   countBadge(button,'…','Aantal bestanden ophalen');
+   const key=archiveKey?folder:path;
+   if(!requests.has(key))requests.set(key,readFolder(path,{countOnly:true,archiveKey,folder}).catch(()=>null));
+   const count=await requests.get(key);
    if(section.isConnected&&!openedCounts.has(button))showCount(button,count);
   }));
  }
@@ -151,11 +160,11 @@ const OrderProjects=(()=>{
   sessions.set(form,{header,key,history:structuredClone(header.workflowHistory),sequence:0});
   return browse(form,projectsRoot);
  }
- const previewable=name=>/\.(?:pdf|jpe?g|png|gif|webp)$/i.test(name);
- async function previewFile(header,name){
+ const previewFormats={supplied:/\.(?:pdf|jpe?g|png|gif|webp)$/i,photos:/\.jpe?g$/i,design:/\.pdf$/i,proofs:/\.pdf$/i};
+ async function previewFile(header,name,folder){
   const dialog=document.createElement('dialog'),controller=new AbortController();
   dialog.className='pc-dialog order-project-preview';
-  dialog.setAttribute('aria-label','Aangeleverd bestand bekijken');
+  dialog.setAttribute('aria-label','Projectbestand bekijken');
   dialog.innerHTML=`<div class="pc-heading"><h3>${esc(name)}</h3>
    <button type="button" class="btn" data-project-preview-close>Sluiten</button></div>
    <p role="status" data-preview-status>Bestand ophalen van P:…</p>
@@ -175,7 +184,7 @@ const OrderProjects=(()=>{
   try{
    const response=await fetch('/api/orders/projects/preview',{
     method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({orderNumber:String(header.orderNumber),name,archiveKey:header.archiveKey})
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({orderNumber:String(header.orderNumber),name,folder,archiveKey:header.archiveKey})
    });
    if(!response.ok){
     const reply=await response.json().catch(()=>null);
@@ -242,9 +251,9 @@ const OrderProjects=(()=>{
    openedCounts.add(button);
    showCount(button,reply);
    panel.innerHTML=heading+(reply.entries.length?`<ul class="order-project-files">${reply.entries.map(entry=>`<li>
-    <span>${entry.directory?'Map · ':''}${esc(entry.name)}</span>
-    ${key==='supplied'&&!entry.directory&&previewable(entry.name)?
-      `<button type="button" class="btn small" data-order-project-preview="${esc(entry.name)}">Voorvertoning</button>`:''}</li>`).join('')}</ul>`:'<p>Deze map is leeg.</p>')+
+    ${!entry.directory&&previewFormats[key].test(entry.name)?
+      `<button type="button" class="textlink" data-order-project-preview="${esc(entry.name)}" data-preview-folder="${key}">${esc(entry.name)}</button>`:
+      `<span>${entry.directory?'Map · ':''}${esc(entry.name)}</span>`}</li>`).join('')}</ul>`:'<p>Deze map is leeg.</p>')+
     (reply.truncated?'<p>Alleen de eerste 500 items worden getoond.</p>':'');
   }catch(err){if(section.isConnected&&button.getAttribute('aria-expanded')==='true')panel.innerHTML=heading+`<p>${esc(err.message)}</p>`;}
  }
@@ -273,7 +282,7 @@ const OrderProjects=(()=>{
    content.textContent='Bij deze order zijn nog geen projectmappen gekoppeld.';
    return;
   }
-  if(button.hasAttribute('data-order-project-preview'))return previewFile(header,button.dataset.orderProjectPreview);
+  if(button.hasAttribute('data-order-project-preview'))return previewFile(header,button.dataset.orderProjectPreview,button.dataset.previewFolder);
   if(button.hasAttribute('data-order-project-generate'))return editDescription(header);
   if(button.hasAttribute('data-order-project-pick'))return pick(header,button.dataset.orderProjectPick);
   return openFolder(section,button,header);

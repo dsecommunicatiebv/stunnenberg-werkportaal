@@ -4,6 +4,13 @@ const OrderSearch=(()=>{
  let exactLookup=null;
  const exactNumber=()=>/^[1-9][0-9]{5,14}$/.test(query.trim())?query.trim():'';
  const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const hiddenRecord=row=>(typeof Dossiers!=='undefined'&&Dossiers.inactive?.(row))||norm(row?.status).trim()==='verwijderen';
+ function hiddenOrder(group){
+  const header=group.header||(!group.missingHead&&group.key.startsWith('access:102:')?group.sources[0]:null);
+  if(header)return hiddenRecord(header);
+  const orders=group.lines.filter(line=>line.order);
+  return orders.length>0&&orders.every(line=>hiddenRecord(line.order));
+ }
  const words=value=>norm(value).split(/\s+/).filter(Boolean);
  function includesWords(text,terms){
   const normalized=norm(text);
@@ -38,7 +45,19 @@ const OrderSearch=(()=>{
   })?1:0;
  }
  function vehicleText(row){if(!row)return '';const labels={kenteken:'Kenteken',contractnummer:'Contract',chassisnummer:'Chassis',meldcode:'Meldcode'};return vehicleKeys.map(k=>{const values=[...new Set([row.vehicleData?.[k],row[k]].filter(v=>v!==undefined&&v!==null&&v!==''&&String(v)!=='0'))];return values.length?`<span class="subtext">${labels[k]}: ${esc(values.join(' / '))}</span>`:'';}).join('');}
- const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+ const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
+ function clean(value){
+  return String(value??'')
+   .replace(/<\/?(?:div|p|li|tr|td|th|br)\b[^>]*>/gi,' ')
+   .replace(/<\/?[a-z][\w:-]*(?:\s[^>]*|\/)?>/gi,'')
+   .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,(entity,name)=>{
+    if(name[0]!=='#')return entities[name.toLowerCase()];
+    const hex=name[1].toLowerCase()==='x';
+    const point=Number.parseInt(name.slice(hex?2:1),hex?16:10);
+    return point>0&&point<=0x10ffff&&!(point>=0xd800&&point<=0xdfff)?String.fromCodePoint(point):entity;
+   })
+   .replace(/\s+/g,' ').trim();
+ }
  function index(){
   if(clientMode)return [];
   if(typeof Planning!=='undefined')Planning.ensure();
@@ -69,6 +88,7 @@ const OrderSearch=(()=>{
   for(const group of groups.values()){
    const header=headers.get(group.number);
    if(header){
+    group.header=header;
     group.documentNumber=header.documentNumber;
     group.documentYear=header.documentYear;
     const title=clean(generalTexts(header)[0]||header.title);
@@ -114,6 +134,7 @@ const OrderSearch=(()=>{
   const customerWords=words(terms.customer??customerTerm),descriptionWords=words(terms.description??descriptionTerm);
   const work=terms.route??routeFilter,year=String(terms.year??yearFilter).trim(),ranked=[[],[],[]];
   for(const group of index()){
+   if(hiddenOrder(group))continue;
    if(work!=='all'&&group.route!==work)continue;
    if(year&&!orderYears(group).has(year))continue;
    if(customerWords.length&&![group.client,...group.sources.map(row=>row.client)].some(name=>includesWords(name,customerWords)))continue;
@@ -144,9 +165,10 @@ const OrderSearch=(()=>{
   const rows=search();
   if(exact?.pending&&!rows.some(row=>row.number===exact.number))return '<p class="empty" role="status">Order ophalen uit Supabase…</p>';
   if(exact?.error&&!rows.some(row=>row.number===exact.number))return `<p class="empty" role="alert">${esc(exact.error)}</p>`;
-  const notice=typeof AccessOrders==='undefined'||exactNumber()&&rows.some(row=>row.number===exactNumber())?
+  const exactLoaded=typeof AccessOrders!=='undefined'&&exactNumber()&&AccessOrders.groups().some(group=>group.number===exactNumber());
+  const notice=typeof AccessOrders==='undefined'||exactLoaded?
    '':AccessOrders.loadError?.()||'';
-  if(!rows.length&&typeof AccessOrders!=='undefined'&&AccessOrders.ready?.()===false)return notice;
+  if(!rows.length&&!exactLoaded&&typeof AccessOrders!=='undefined'&&AccessOrders.ready?.()===false)return notice;
   if(!rows.length)return '<p class="empty">Geen order gevonden met deze combinatie. Controleer de zoekwoorden en het filter op werksoort.</p>';
   return `${notice}<div class="table-scroll"><table class="order-search-table"><thead><tr>
    <th class="row-number" scope="col">#</th><th class="order-search-action" scope="col">Actie</th>
@@ -158,8 +180,8 @@ const OrderSearch=(()=>{
    const reference=group.accessEdit?[group.accessEdit.po,group.accessEdit.customerReference].filter(Boolean).join(' · '):
     sourceValue(group,['po','POnummer','PONummer','ponummer','reference','referentieklant','REFERENTIEKLANT','klantreferentie']);
    const plates=[...new Set(group.sources.flatMap(row=>[row.vehicleData?.kenteken,row.kenteken]).filter(Boolean))];
-   const statuses=[...new Set(group.sources.map(row=>statusText(row.status)).filter(Boolean))].join(', ');
-   const orderDate=sourceDate(group),count=group.lines.filter(entry=>entry.order).length;
+   const statuses=[...new Set(group.sources.filter(row=>!hiddenRecord(row)).map(row=>statusText(row.status)).filter(Boolean))].join(', ');
+   const orderDate=sourceDate(group),count=group.lines.filter(entry=>entry.order&&!hiddenRecord(entry.order)).length;
    const records=count+(count===1?' regel':' regels');
    return `<tr><td class="row-number" data-label="#">${index+1}</td>
     <td class="order-search-action"><button type="button" class="btn primary small" data-order-preview="${esc(group.key)}">Openen</button></td>
@@ -253,14 +275,34 @@ const OrderSearch=(()=>{
   const row=line.order||{},sequence=Number(row.lineNumber||row.volgnr||row.volgnummer);
   return Number.isSafeInteger(sequence)&&sequence>0?sequence:index+1;
  }
+ function lineToolbar(total,hidden){
+  return `<div class="order-line-visibility">
+   <h3>Orderregels <span class="subtext" data-visible-order-line-count>(${total-hidden})</span></h3>
+   ${hidden?`<button type="button" class="btn small" data-order-line-toggle data-total="${total}" data-hidden="${hidden}"
+    aria-controls="order-lines-list" aria-expanded="false">Onzichtbare regels zichtbaar</button>`:''}
+  </div>`;
+ }
+ function setLineVisibility(button,visible){
+  const list=document.getElementById(button.getAttribute('aria-controls'));
+  if(!list)return;
+  for(const row of list.querySelectorAll('[data-inactive-order-line]'))row.hidden=!visible;
+  const empty=list.querySelector('[data-visible-order-lines-empty]');
+  if(empty)empty.hidden=visible;
+  const {total,hidden}=button.dataset;
+  button.closest('.order-line-visibility').querySelector('[data-visible-order-line-count]').textContent=
+   '('+(Number(total)-(visible?0:Number(hidden)))+')';
+  button.setAttribute('aria-expanded',String(visible));
+  button.textContent=visible?'Onzichtbare regels verbergen':'Onzichtbare regels zichtbaar';
+ }
  function previewLines(lines,groupKey){
-  return `<div class="table-scroll"><table class="order-preview-lines">
+  const allHidden=lines.length&&lines.every(line=>hiddenRecord(line.order));
+  return `<div id="order-lines-list" class="table-scroll"><table class="order-preview-lines">
    <colgroup><col class="order-preview-number"><col><col class="order-preview-status"><col class="order-preview-total"><col class="order-preview-invoice"></colgroup>
    <thead><tr><th scope="col">Volgnr.</th><th scope="col">Omschrijving</th><th scope="col">Status</th><th scope="col" class="money">Regeltotaal</th><th scope="col">Factuurnummer</th></tr></thead>
    <tbody>${lines.map((line,index)=>{
     const row=line.order||{};
     const number=previewSequence(line,index);
-    const description=lineTexts(row)[0]||line.activities?.[0]?.subject||'Nog invullen';
+    const description=lineTexts(row).map(clean).find(Boolean)||clean(line.activities?.[0]?.subject)||'Nog invullen';
     const status=norm(row.status)==='factuur'?'Gefactureerd':statusText(row.status)||'—';
     const amount=[row.price,row.orderregelBedrag,row.regeltotaal].find(value=>value!==null&&value!==undefined&&
      String(value).trim()!==''&&Number.isFinite(Number(value)));
@@ -273,25 +315,40 @@ const OrderSearch=(()=>{
     const clipboard=typeof CalculationClipboard==='undefined'?'':CalculationClipboard.lookupButton(groupKey,line.id);
     const dimensions=[Number(row.qty)>0?'Aantal '+esc(row.qty):'',row.format?esc(row.format):''].filter(Boolean).join(' · ');
     const details=(dimensions?`<p>${dimensions}</p>`:'')+vehicleText(row)+articleList+label+clipboard;
-    return `<tr id="order-preview-line-${index}"><th scope="row">${number}</th><td><strong class="order-preview-description">${esc(description)}</strong>
+    return `<tr id="order-preview-line-${index}"${hiddenRecord(row)?' data-inactive-order-line hidden':''}><th scope="row">${number}</th><td><strong class="order-preview-description">${esc(description)}</strong>
      ${details?`<details class="order-preview-details"><summary>Regeldetails</summary>${details}</details>`:''}</td><td>${esc(status)}</td>
      <td class="money">${amount===undefined?'—':money(Number(amount))}</td><td>${esc(invoice||'')}</td></tr>`;
-   }).join('')}</tbody></table></div>`;
+   }).join('')}</tbody></table>${allHidden?'<p class="empty" data-visible-order-lines-empty>Geen zichtbare orderregels.</p>':''}</div>`;
+ }
+ function orderContactText({name,mobile}={}){
+  const person=String(name??'').trim(),gsm=String(mobile??'').trim();
+  return [person&&person!=='0'?person:'',/\d/.test(gsm)&&!/^0+$/.test(gsm)?'GSM '+gsm:''].filter(Boolean).join(' · ');
+ }
+ function orderIdentity(number,client,contact){
+  const details=orderContactText(contact);
+  return `<div class="order-identity">
+   <h2>Order <span class="order-heading-number">${esc(number)}</span>${client?` <strong class="order-identity-client">${esc(client)}</strong>`:''}</h2>
+   <p class="order-identity-contact" data-order-preview-contact${details?'':' hidden'}>${esc(details)}</p>
+  </div>`;
  }
  function preview(key){
   if(clientMode)return;
   const g=find(key);
   if(!g)return;
   const heading='Order '+(g.documentNumber||g.number),archiveKey=key.startsWith('access:102:')?key:'';
+  const header=g.missingHead?null:g.sources[0];
+  const contact={name:header?.orderContact,mobile:header?.orderMobile};
+  const projects=archiveKey&&typeof OrderProjects!=='undefined'?
+   {orderNumber:g.number,archiveKey,projectFolders:g.projectFolders}:null;
   if(typeof ActionLists!=='undefined')ActionLists.trackOrder(g.number,{client:g.client,title:g.description,reference:g.documentNumber});
   const invoices=g.partial?g.sources.filter(row=>row.sourceTable==='t_facturen'):[];
   const label=typeof OrderLabels==='undefined'?'':OrderLabels.orderButton(g.number,g.key);
   const copy=g.lines.length?`<button class="btn small" data-order-copy="${esc(g.key)}">Kopiëren naar nieuwe offerte</button>`:'';
   showModal(heading,`<div class="order-preview-screen">
    ${g.partial?'<p class="note">De orderkop ontbreekt. De beschikbare regels en facturen staan hieronder.</p>':''}
-   ${archiveKey&&typeof OrderProjects!=='undefined'?OrderProjects.panel({orderNumber:g.number,archiveKey},'',false):''}
+   ${projects?OrderProjects.panel(projects,'',false):''}
    <div class="order-preview-toolbar">
-    <h3>Orderregels <span class="subtext">(${g.lines.length})</span></h3>
+    ${lineToolbar(g.lines.length,g.lines.filter(line=>hiddenRecord(line.order)).length)}
     ${g.referenceTotal!=null?`<span>Orderbedrag <strong>${money(g.referenceTotal)}</strong></span>`:''}
     ${label||copy?`<div class="actions">${label}${copy}</div>`:''}
    </div>
@@ -300,8 +357,18 @@ const OrderSearch=(()=>{
    ${invoices.length?`<section class="box"><h3>Facturen bij deze order</h3>${invoices.map(row=>
     `<p>Factuur ${esc(row.invoice)} · ${DateFields.show(row.invoiceDate)} · ${money(row.invoiceAmount)} excl. btw</p>`).join('')}</section>`:''}
    ${typeof AccessOrders==='undefined'?'':AccessOrders.editOrder?.(g)||''}
-  </div>`,'','',`<h2>${esc(heading)}</h2>
-   <p class="order-preview-title" data-order-preview-title>${esc(g.description||'Orderomschrijving ontbreekt')}</p><p>${esc(g.client)} · ${esc(g.route)}</p>`);
+  </div>`,'','',`${orderIdentity(g.documentNumber||g.number,g.client,contact)}
+   <p class="order-preview-title" data-order-preview-title>${esc(g.description||'Orderomschrijving ontbreekt')}</p><p>${esc(g.route)}</p>`);
+  if(archiveKey&&header&&header.orderMobile===undefined&&typeof AccessOrders.lookup==='function'){
+   const node=document.querySelector?.('[data-order-preview-contact]');
+   if(node)void AccessOrders.lookup(g.number).then(rows=>{
+    const data=rows.find(row=>row.key===archiveKey)?.sources[0];
+    if(!node.isConnected||!data)return;
+    node.textContent=orderContactText({name:data.orderContact,mobile:data.orderMobile});
+    node.hidden=!node.textContent;
+   }).catch(()=>{});
+  }
+  if(projects)void OrderProjects.hydrate(projects,document.querySelector('[data-order-projects]'));
   if(typeof Planning!=='undefined'){
    const lines=new Map(g.lines.map((line,index)=>[String(line.order?.sourceOrderregelId??line.id),{index,number:previewSequence(line,index)}]));
    void Planning.hydrateOrderPanel(g.number,archiveKey,lines);
@@ -329,7 +396,16 @@ const OrderSearch=(()=>{
  document.addEventListener('change',e=>{if(clientMode||!e.target.matches?.('select[data-order-search]'))return;visibleLimit=100;routeFilter=e.target.value;document.querySelector('#order-search-results').innerHTML=results();});
  document.addEventListener('click',e=>{if(clientMode)return;if(e.target.closest?.('[data-order-search-more]')){visibleLimit+=100;document.querySelector('#order-search-results').innerHTML=results();return;}const b=e.target.closest?.('[data-order-preview],[data-order-copy],[data-order-edit-line],[data-order-edit-header],[data-order-remove-line],[data-order-remove-confirm],[data-order-search-reset]');if(!b)return;if(b.dataset.orderPreview){try{open(b.dataset.orderPreview);}catch(error){toast(error.message||'Order openen mislukt.');}}if(b.dataset.orderCopy){const g=find(b.dataset.orderCopy);if(g)headerForm(g);}if(b.dataset.orderEditLine)editLine(b.dataset.orderEditLine);if(b.dataset.orderEditHeader)headerEdit(b.dataset.orderEditHeader);if(b.dataset.orderRemoveLine)removeLine(b.dataset.orderRemoveLine);if(b.dataset.orderRemoveConfirm)removeLine(b.dataset.orderRemoveConfirm,true);if(b.hasAttribute('data-order-search-reset')){query=customerTerm=descriptionTerm=yearFilter='';exactLookup=null;routeFilter='all';render();}});
  document.addEventListener('submit',e=>{if(!['order-search-form','order-copy-form','copied-line-form'].includes(e.target.id))return;e.preventDefault();if(clientMode)return;const f=e.target;try{if(f.id==='order-search-form'){yearFilter=String(new FormData(f).get('year')||'');fetchSearchOrders({submit:true});document.querySelector('#order-search-results').innerHTML=results();return;}if(f.id==='order-copy-form'){if(f.dataset.created){Dossiers.open(f.dataset.created);return;}let v=Object.fromEntries(new FormData(f));if(typeof Directory!=='undefined')v=Directory.enrich(v,f);let d;if(f.dataset.dossier){d=Dossiers.get(f.dataset.dossier);if(!d?.copySource)throw Error('Concept niet gevonden.');updateHeader(d,v);}else{d=copy(f.dataset.source,v);f.dataset.created=d.id;}save();openCopiedDossier(d);toast('Offerteconcept opgeslagen. Controleer de regels en calculaties.');return;}const r=db.requests.find(r=>r.id===f.dataset.id);if(!r?.copySource)throw Error('Regel niet gevonden.');const raw=new FormData(f);if(raw.get('due')&&!DateFields.iso(raw.get('due')))throw Error('Gebruik dd-mm-jjjj voor de leverdatum.');updateLine(r,Object.fromEntries(raw));save();render();if(f.dataset.calculate==='yes')openDetail(r.id,'calculatie',true);else Dossiers.open(r.dossierId);}catch(err){toast(err.message);}});
- return {index,search,find,page,preview,rememberTable,restoreTable,restoreOpenedOrder,statusText,copy,clipboardSource,needsInfo,editLine,updateLine,headerEdit,updateHeader};
+ document.addEventListener('click',event=>{
+  if(clientMode)return;
+  const button=event.target.closest?.('[data-order-line-toggle]');
+  if(button)return setLineVisibility(button,button.getAttribute('aria-expanded')!=='true');
+  const link=event.target.closest?.('a[href^="#order-preview-line-"]');
+  if(!link||!document.getElementById(link.hash.slice(1))?.hidden)return;
+  const toggle=link.closest('.order-preview-screen')?.querySelector('[data-order-line-toggle]');
+  if(toggle)setLineVisibility(toggle,true);
+ });
+ return {index,search,find,page,preview,rememberTable,restoreTable,restoreOpenedOrder,statusText,hiddenRecord,lineToolbar,orderIdentity,copy,clipboardSource,needsInfo,editLine,updateLine,headerEdit,updateHeader};
 })();
 function openCopiedDossier(d){view='Aanvragen';filter='all';route='all';search='';render();Dossiers.open(d.id);}
 function openOrderSearchFromLink(){if(clientMode||window.location?.hash!=='#orders-zoeken')return;view='Orders zoeken';render();}

@@ -69,6 +69,38 @@ test('project jobs require the machine token and reject an offline connector',as
  assert.equal((await connector.handle(completion)).status,404);
 });
 
+test('JPG and JPEG previews use the photos folder and PDFs use the design or proofs folder',async()=>{
+ const prefix=['• 2026','Proefklant','• 526','526882_project'];
+ const folders={photos:'• fotos',design:'• ontwerp',proofs:'• proef'};
+ const projectFolders=Object.fromEntries(Object.entries(folders).map(([key,name])=>[
+  key,'P:\\Projects\\'+[...prefix,name].join('\\')
+ ]));
+ const image=Buffer.from('ffd8ffe00000','hex'),pdf=Buffer.from('%PDF-1.7\n'),reads=[];
+ const owner={user:{email:'arnoud@stunnenberg.nl'},accessToken:'owner-token'};
+ const handler=createProjectPreview({
+  findOrder:async()=>({number:'526882',projectFolders}),
+  async readFile(parts){
+   reads.push(parts);
+   return parts.at(-1).toLowerCase().endsWith('.pdf')?pdf:image;
+  }
+ });
+ const preview=(folder,name)=>handler(new Request(origin+'/api/orders/projects/preview',{
+  method:'POST',headers:{origin,'Content-Type':'application/json'},
+  body:JSON.stringify({orderNumber:'526882',archiveKey:'access:102:belettering:24032',folder,name})
+ }),owner);
+ const files=[['photos','Voorzijde.JPG'],['photos','Achterzijde.jpeg'],['design','Ontwerp.pdf'],['proofs','Proef.PDF']];
+ for(const [folder,name] of files){
+  const result=await preview(folder,name);
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('Content-Type'),folder==='photos'?'image/jpeg':'application/pdf');
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),folder==='photos'?image:pdf);
+ }
+ assert.equal((await preview('photos','Proef.pdf')).status,415);
+ assert.equal((await preview('proofs','Voorzijde.jpg')).status,415);
+ assert.equal((await preview('..','Proef.pdf')).status,400);
+ assert.deepEqual(reads,files.map(([folder,name])=>[...prefix,folders[folder],name]));
+});
+
 test('Werkportaal and the outbound connector create and list the order folders without an inbound share',async()=>{
  const root=await mkdtemp(join(tmpdir(),'werkportaal-projects-'));
  const parts=['• 2026','Proefklant','• 600','600007_Proef'];
