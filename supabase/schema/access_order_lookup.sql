@@ -36,28 +36,42 @@ begin
    't_belettering_artikelen','t_drij_artikelen')
   group by t.run_id,t.source,t.table_name
  ), heads as materialized (
-  select m.route,m.table_name,r.payload,m.positions,r.payload->>(m.positions->>'orderid')::integer order_id,
-   r.payload->>(m.positions->>'ordernummer')::integer order_number
-  from maps m join public.access_import_rows r on (r.run_id,r.source,r.table_name)=(m.run_id,m.source,m.table_name)
-  where r.table_name in ('t_belettering_orders','t_drij_orders')
+  select m.route,r.payload,m.positions,r.payload->>0 order_id,r.payload->>4 order_number
+  from maps m cross join lateral (
+   select x.payload from public.access_import_rows x
+   where p_number is not null and (x.run_id,x.source,x.table_name)=(m.run_id,m.source,m.table_name)
+    and x.table_name in ('t_belettering_orders','t_drij_orders') and x.payload->>4=p_number
+   union all
+   select x.payload from public.access_import_rows x
+   where p_key is not null and m.route=split_part(p_key,':',3)
+    and (x.run_id,x.source,x.table_name)=(m.run_id,m.source,m.table_name)
+    and x.table_name in ('t_belettering_orders','t_drij_orders') and x.payload->>0=split_part(p_key,':',4)
+   offset 0
+  ) r
+  where m.table_name=concat('t_',m.route,'_orders')
    and (m.positions->>'orderid',m.positions->>'ordernummer')=('0','4')
-   and (r.payload->>4=p_number
-    or (r.payload->>0=split_part(p_key,':',4) and m.route=split_part(p_key,':',3)))
  ), lines as materialized (
   select h.route,h.order_id,r.payload,m.positions,r.payload->>(m.positions->>'orderregelid')::integer line_id
   from heads h join maps m on m.route=h.route and m.table_name=concat('t_',h.route,'_orderregels')
-  join public.access_import_rows r on (r.run_id,r.source,r.table_name)=(m.run_id,m.source,m.table_name)
-  where r.table_name in ('t_belettering_orderregels','t_drij_orderregels')
-   and m.positions->>'orderid'='2' and r.payload->>2=h.order_id
+  cross join lateral (
+   select x.payload from public.access_import_rows x
+   where (x.run_id,x.source,x.table_name)=(m.run_id,m.source,m.table_name)
+    and x.table_name in ('t_belettering_orderregels','t_drij_orderregels') and x.payload->>2=h.order_id
+   offset 0
+  ) r
+  where m.positions->>'orderid'='2'
    and coalesce(nullif(r.payload->>(m.positions->>'ordernummer')::integer,'0'),h.order_number) is not distinct from h.order_number
  ), articles as materialized (
-  select l.route,l.order_id,l.line_id,r.payload,m.positions
-  from lines l join maps m on m.route=l.route and m.table_name=concat('t_',l.route,'_artikelen')
-  join public.access_import_rows r on (r.run_id,r.source,r.table_name)=(m.run_id,m.source,m.table_name)
-  where r.table_name in ('t_belettering_artikelen','t_drij_artikelen')
-   and m.positions->>'orderid'=case when r.table_name='t_belettering_artikelen' then '3' else '4' end
-   and (case when r.table_name='t_belettering_artikelen' then r.payload->>3 else r.payload->>4 end)=l.order_id
-   and r.payload->>(m.positions->>'orderregelid')::integer=l.line_id
+  select h.route,h.order_id,r.payload->>(m.positions->>'orderregelid')::integer line_id,r.payload,m.positions
+  from heads h join maps m on m.route=h.route and m.table_name=concat('t_',h.route,'_artikelen')
+  cross join lateral (
+   select x.payload from public.access_import_rows x
+   where (x.run_id,x.source,x.table_name)=(m.run_id,m.source,m.table_name)
+    and x.table_name in ('t_belettering_artikelen','t_drij_artikelen')
+    and (case when x.table_name='t_belettering_artikelen' then x.payload->>3 else x.payload->>4 end)=h.order_id
+   offset 0
+  ) r
+  where m.positions->>'orderid'=case when m.route='belettering' then '3' else '4' end
  )
  select coalesce(jsonb_agg(jsonb_build_object('route',h.route,
   'header',(select jsonb_object_agg(c.key,h.payload->c.value::integer) from jsonb_each_text(h.positions) c
