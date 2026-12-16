@@ -1,19 +1,28 @@
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 
 export function createPlanningAccess(config,fetcher=fetch,invoiceLookup){
- async function withInvoiceSource(data,token){
-  if(!invoiceLookup||!data?.accessArchiveKey)return data;
-  const {accessInvoiceSource,accessInvoiceStatus,...plan}=data;
-  if(plan.done!==true)return plan;
+ async function withInvoiceSources(rows,token){
+  if(!invoiceLookup)return rows;
+  const plans=rows.map(data=>{
+   if(!data?.accessArchiveKey)return data;
+   const {accessInvoiceSource,accessInvoiceStatus,...plan}=data;
+   return plan;
+  });
+  const done=plans.filter(plan=>plan?.accessArchiveKey&&plan.done===true);
+  if(!done.length)return plans;
   try{
-   const result=await invoiceLookup(plan,token);
-   if(result.source)plan.accessInvoiceSource=result.source;
-   plan.accessInvoiceStatus={state:result.state,message:result.message};
+   const results=invoiceLookup.forTasks?await invoiceLookup.forTasks(done,token):
+    await Promise.all(done.map(plan=>invoiceLookup(plan,token)));
+   for(const [index,plan] of done.entries()){
+    const result=results[index];
+    if(result.source)plan.accessInvoiceSource=result.source;
+    plan.accessInvoiceStatus={state:result.state,message:result.message};
+   }
   }catch(error){
-   plan.accessInvoiceStatus={state:'unavailable',message:'Ordergegevens uit MDB 102 konden niet worden opgehaald.'};
+   for(const plan of done)plan.accessInvoiceStatus={state:'unavailable',message:'De ordergegevens konden niet worden opgehaald.'};
    console.warn('Access-factuurkoppeling niet beschikbaar',error.name);
   }
-  return plan;
+  return plans;
  }
  async function rpc(name,token,args,{includeInvoiceSource=true}={}){
   try{
@@ -24,10 +33,10 @@ export function createPlanningAccess(config,fetcher=fetch,invoiceLookup){
    const result=await response.json();
    if(response.ok){
     if(includeInvoiceSource&&name==='portal_read_workspace_planning'&&Array.isArray(result.records)){
-     result.records=await Promise.all(result.records.map(async record=>record.deleted?record:
-      {...record,data:await withInvoiceSource(record.data,token)}));
+     const plans=await withInvoiceSources(result.records.map(record=>record.deleted?null:record.data),token);
+     result.records=result.records.map((record,index)=>record.deleted?record:{...record,data:plans[index]});
     }else if(name==='portal_write_access_planning'&&result.data){
-     result.data=await withInvoiceSource(result.data,token);
+     [result.data]=await withInvoiceSources([result.data],token);
     }
     return json(result);
    }

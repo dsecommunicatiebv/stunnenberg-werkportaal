@@ -66,17 +66,9 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
  const rosterStore=config.rosterAccessGatewayKey?createRosterStore(config):null;
  const personnelAccess=config.personnelAccessGatewayKey?createPersonnelAccessStore(config):null;
  const orderArchive=createOrderArchive(config);
- const invoiceLookup=createAccessInvoiceLookup(orderArchive);
  const importedOrderLookup=createImportedOrderLookup(config);
- const findImportedOrder=async (key,token)=>{
-  try{
-   const order=await importedOrderLookup.find(key,token);
-   if(order)return order;
-  }catch(error){
-   console.warn('Order rechtstreeks ophalen mislukt',error.status||error.name);
-  }
-  return invoiceLookup.findOrder(key,token);
- };
+ const invoiceLookup=createAccessInvoiceLookup(orderArchive,importedOrderLookup.findMany);
+ const findImportedOrder=importedOrderLookup.find;
  const orderEdits=createAccessOrderEdits(config,findImportedOrder);
  const workInvoices=createWorkInvoiceApi(config,{lookup:invoiceLookup,orderEdits,async loadCustomer(number,session){
   const request=new Request(new URL('/api/directory/customer?number='+number,config.origin),{
@@ -92,14 +84,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
  const importedProjectList=createImportedProjectList({readFolder:readProjectFolder,findOrder:findImportedOrder});
  const quoteTestMail=createQuoteTestMail(config.quoteTestMail);
  const productionCompletionMail=createProductionCompletionMail(config);
- const planningAccess=createPlanningAccess(config,fetch,async(task,token)=>{
-  const result=await invoiceLookup(task,token);
-  if(result.source){
-   const edit=await orderEdits.find(result.source.archiveKey,token);
-   if(edit)Object.assign(result.source,{po:edit.po,title:edit.description,customerReference:edit.customerReference});
-  }
-  return result;
- });
+ const planningAccess=createPlanningAccess(config,fetch,invoiceLookup);
  const workerEnv={...config.workerEnv,LOGISTICS_STORE:createLogisticsStore(config)};
  return async request=>{
   let result,cookies=[];

@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { loadConfig } from './server/config.mjs';
 import { createAuth } from './server/auth.mjs';
 import { createApp } from './server/app.mjs';
@@ -85,7 +87,9 @@ const server = createServer(
 
       const headers = Object.fromEntries(response.headers);
       const cookies = response.headers.getSetCookie();
-      const body = method === 'HEAD' || response.body === null
+      const archive = req.url?.split('?')[0] === '/api/orders/archive' && response.ok;
+      const stream = archive && method !== 'HEAD' && response.body;
+      const body = stream || method === 'HEAD' || response.body === null
         ? undefined
         : Buffer.from(await response.arrayBuffer());
 
@@ -95,7 +99,8 @@ const server = createServer(
 
       if (body !== undefined) headers['content-length'] = String(body.length);
       res.writeHead(response.status, headers);
-      res.end(body);
+      if (stream) await pipeline(Readable.fromWeb(stream),res);
+      else res.end(body);
     } catch (err) {
       console.error('REQUEST ERROR:', err);
 

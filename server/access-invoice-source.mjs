@@ -57,35 +57,34 @@ export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={},la
  }};
 }
 
-export function createAccessInvoiceLookup(orderArchive){
- let orderIndex,billingIndex;
- async function load(kind,token){
-  const response=await orderArchive(kind,new Request(archiveUrl),token);
-  if(!response.ok)throw Error('Access-gegevens ophalen mislukt.');
+export function createAccessInvoiceLookup(orderArchive,findOrders){
+ let billingIndex;
+ async function loadBilling(token){
+  const response=await orderArchive('billing',new Request(archiveUrl),token);
+  if(!response.ok)throw Error('Access-factuurgegevens ophalen mislukt.');
   const result=await response.json();
-  if(result.source!=='MDB 102')throw Error('Ongeldige Access-gegevens.');
+  if(result.source!=='MDB 102'||!result.records)throw Error('Ongeldige Access-factuurgegevens.');
   return result;
- }
- function groups(token){
-  if(!orderIndex){
-   orderIndex=load('orders',token).then(orders=>new Map(orders.groups.map(group=>[group.key,group])))
-    .catch(error=>{orderIndex=null;throw error;});
-  }
-  return orderIndex;
  }
  function billing(token){
   if(!billingIndex){
-   billingIndex=load('billing',token).then(result=>{
-    if(!result.records)throw Error('Ongeldige Access-factuurgegevens.');
-    return result;
-   }).catch(error=>{billingIndex=null;throw error;});
+   billingIndex=loadBilling(token).catch(error=>{billingIndex=null;throw error;});
   }
   return billingIndex;
  }
- async function lookupAccessInvoice(task,token){
-  const [orders,metadata]=await Promise.all([groups(token),billing(token)]);
-  return resolveAccessInvoiceSource(task,orders,metadata.records,metadata.layoutRates,metadata.layoutHours,metadata.orderContacts);
+ async function forTasks(tasks,token){
+  if(!tasks.length)return [];
+  const [orders,metadata]=await Promise.all([findOrders(tasks.map(task=>task.accessArchiveKey),token),billing(token)]);
+  return tasks.map(task=>{
+   const result=resolveAccessInvoiceSource(task,orders,metadata.records,metadata.layoutRates,metadata.layoutHours,metadata.orderContacts);
+   const edit=orders.get(task.accessArchiveKey)?.accessEdit;
+   if(result.source&&edit)Object.assign(result.source,{po:edit.po,title:edit.description,customerReference:edit.customerReference});
+   return result;
+  });
  }
- lookupAccessInvoice.findOrder=async (key,token)=>(await groups(token)).get(key);
+ async function lookupAccessInvoice(task,token){
+  return (await forTasks([task],token))[0];
+ }
+ lookupAccessInvoice.forTasks=forTasks;
  return lookupAccessInvoice;
 }

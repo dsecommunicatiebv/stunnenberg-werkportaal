@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {resolveAccessInvoiceSource} from '../server/access-invoice-source.mjs';
+import {createAccessInvoiceLookup,resolveAccessInvoiceSource} from '../server/access-invoice-source.mjs';
 import {createPlanningAccess} from '../server/planning-access.mjs';
 
 const key='access:102:drij:100';
@@ -63,4 +63,28 @@ test('planning returns the authoritative source after a completion or draft save
  assert.equal(returned.accessInvoiceDraft.hours,3.5);
  assert.equal(returned.accessInvoiceDraft.amountCents,33250);
  assert.equal(returned.accessInvoiceSource.hourlyRateCents,9500);
+});
+
+test('planning enriches a page with one bounded order lookup and never expands the full order archive',async()=>{
+ const requests=[];
+ const lookup=createAccessInvoiceLookup(async(kind)=>{
+  assert.equal(kind,'billing');
+  return Response.json({source:'MDB 102',records:billing,layoutRates:rates});
+ },async(keys,token)=>{
+  requests.push(keys);
+  assert.equal(token,'verified');
+  return groups;
+ });
+ const second={...task,id:124,orderregelid:3,sourceLineId:key+':orderregel:3'};
+ const records=[{data:task},{data:second},{data:{...task,done:false}},{data:task,deleted:true}];
+ const access=createPlanningAccess({supabase:'https://db.test.invalid',publicKey:'publishable'},
+  async()=>Response.json({records}),lookup);
+ const response=await access(new Request('https://app.test.invalid/api/cloud/read?kind=plan'),
+  {user:{email:'arnoud@stunnenberg.nl'},accessToken:'verified'});
+ const rows=(await response.json()).records;
+ assert.deepEqual(requests,[[key,key]]);
+ assert.equal(rows[0].data.accessInvoiceSource.price,1920);
+ assert.equal(rows[1].data.accessInvoiceStatus.state,'invoiced');
+ assert.equal(rows[2].data.accessInvoiceSource,undefined);
+ assert.deepEqual(rows[3],records[3]);
 });

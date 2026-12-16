@@ -31,8 +31,8 @@ function groupFromRows({route:routeId,header,lines,edit}){
 }
 
 export function createImportedOrderLookup(config,fetcher=fetch){
- async function read(args,token){
-  const response=await fetcher(new URL('/rest/v1/rpc/portal_lookup_imported_orders',config.supabase),{
+ async function read(args,token,rpc='portal_lookup_imported_orders'){
+  const response=await fetcher(new URL('/rest/v1/rpc/'+rpc,config.supabase),{
    method:'POST',headers:{'Content-Type':'application/json',apikey:config.publicKey,Authorization:'Bearer '+token},
    body:JSON.stringify(args),signal:AbortSignal.timeout(12000)
   });
@@ -43,6 +43,16 @@ export function createImportedOrderLookup(config,fetcher=fetch){
   async find(key,token){
    if(!keyPattern.test(key))return undefined;
    return (await read({p_key:key},token))[0];
+  },
+  async findMany(keys,token){
+   const valid=[...new Set(keys.filter(key=>keyPattern.test(key)))];
+   if(!valid.length)return new Map();
+   if(valid.length===1){
+    const order=(await read({p_key:valid[0]},token))[0];
+    return new Map(order?[[order.key,order]]:[]);
+   }
+   const rows=await read({p_keys:valid},token,'portal_lookup_imported_order_batch');
+   return new Map(rows.map(row=>[row.key,row]));
   },
   async handle(request,session){
    if(session.user?.email?.toLowerCase()!=='arnoud@stunnenberg.nl'||!session.accessToken)return json({error:'Geen toegang tot ordergegevens.'},403);

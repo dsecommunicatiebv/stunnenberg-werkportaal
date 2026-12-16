@@ -1,8 +1,25 @@
 import {createHash} from 'node:crypto';
-import {gunzipSync} from 'node:zlib';
+import {Readable,Transform} from 'node:stream';
+import {createGunzip} from 'node:zlib';
 
 const kinds=['orders','planning','billing'];
 const noCache={'Content-Type':'application/json','Cache-Control':'private, no-store'};
+const plainLimit=64*1024*1024;
+
+function inflateWithLimit(bytes){
+ const gzip=createGunzip();
+ let size=0;
+ const bounded=new Transform({transform(chunk,_,done){
+  size+=chunk.length;
+  if(size>plainLimit)done(Error('Orderarchief is te groot.'));
+  else done(null,chunk);
+ }});
+ gzip.on('error',error=>bounded.destroy(error));
+ bounded.on('close',()=>gzip.destroy());
+ gzip.pipe(bounded);
+ gzip.end(bytes);
+ return Readable.toWeb(bounded,{strategy:{highWaterMark:64*1024,size:chunk=>chunk.byteLength}});
+}
 
 export function createOrderArchive(config,fetcher=fetch){
  const cache=new Map();
@@ -46,8 +63,9 @@ export function createOrderArchive(config,fetcher=fetch){
     const [encoding,quality]=value.trim().toLowerCase().split(';');
     return encoding==='gzip'&&(!quality||Number(quality.split('=')[1])>0);
    });
-   return new Response(gzip?bytes:gunzipSync(bytes,{maxOutputLength:64*1024*1024}),{
-    headers:{...noCache,Vary:'Accept-Encoding',...(gzip?{'Content-Encoding':'gzip'}:{})}
+   if(!gzip&&bytes.readUInt32LE(bytes.length-4)>plainLimit)throw Error('Orderarchief is te groot.');
+   return new Response(gzip?Readable.toWeb(Readable.from([bytes])):inflateWithLimit(bytes),{
+    headers:{...noCache,Vary:'Accept-Encoding',...(gzip?{'Content-Encoding':'gzip','Content-Length':String(bytes.length)}:{})}
    });
   }catch(error){
    console.warn('Orderarchief ophalen mislukt',kind,error.status||error.name);

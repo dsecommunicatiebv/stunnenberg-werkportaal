@@ -95,4 +95,22 @@ end
 $$;
 revoke all on function public.portal_lookup_imported_orders(text,text) from public,anon,authenticated,service_role;
 grant execute on function public.portal_lookup_imported_orders(text,text) to authenticated;
+
+create or replace function public.portal_lookup_imported_order_batch(p_keys text[])
+returns jsonb language plpgsql stable security definer set search_path=''
+as $$
+declare result jsonb;
+begin
+ perform public.portal_require_planning_owner();
+ if p_keys is null or cardinality(p_keys)>50 then
+  raise exception using errcode='22023',message='Ongeldige orderselectie.';
+ end if;
+ select coalesce(jsonb_agg(item),'[]'::jsonb) into result
+ from (select distinct key from unnest(p_keys) input(key)) keys
+ cross join lateral jsonb_array_elements(public.portal_lookup_imported_orders(null,keys.key)) matched(item);
+ return result;
+end
+$$;
+revoke all on function public.portal_lookup_imported_order_batch(text[]) from public,anon,authenticated,service_role;
+grant execute on function public.portal_lookup_imported_order_batch(text[]) to authenticated;
 notify pgrst,'reload schema';
