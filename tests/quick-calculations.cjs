@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const scripts=[...fs.readFileSync('web/index.html','utf8').matchAll(/<script src="([^"?]+)/g)].map(m=>m[1]);
-function boot(initial={}){const stored={...initial},nodes={},events={};let fail=false;const stub=()=>({innerHTML:'',textContent:'',style:{},classList:{add(){},remove(){}},focus(){},querySelectorAll:()=>[]});const ctx=vm.createContext({console,Date,Intl,structuredClone,crypto:require('crypto').webcrypto,localStorage:{getItem:k=>stored[k]??null,setItem:(k,v)=>{if(fail)throw Error('quota');stored[k]=v;},removeItem:k=>{if(fail)throw Error('quota');delete stored[k];}},FormData:class{constructor(f){this.data=f.values||{};}get(k){return this.data[k]??null;}*[Symbol.iterator](){yield*Object.entries(this.data);}},document:{body:{style:{}},activeElement:null,querySelector:s=>nodes[s]??(nodes[s]=stub()),addEventListener:(n,f)=>(events[n]??=[]).push(f)},window:{location:{hash:'',origin:'https://example.test'},scrollTo(){},confirm:()=>true,addEventListener:(n,f)=>(events['window:'+n]??=[]).push(f)},setTimeout:()=>1,clearTimeout(){}});for(const file of scripts)vm.runInContext(fs.readFileSync('web/'+file,'utf8'),ctx,{filename:file});const run=s=>vm.runInContext(s,ctx);run('Vehicle.update=()=>{};Cloths.update=()=>{};Displays.update=()=>{};PrintWork.update=()=>{};Calculation.update=()=>{}');return {ctx,run,stored,nodes,events,fail:v=>fail=v,Q:run('QuickCalculations')};}
+function boot(initial={}){const stored={...initial},nodes={},events={};let fail=false;const stub=()=>({dataset:{},innerHTML:'',textContent:'',style:{},classList:{add(){},remove(){}},focus(){},addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]});const ctx=vm.createContext({console,Date,Intl,structuredClone,crypto:require('crypto').webcrypto,localStorage:{getItem:k=>stored[k]??null,setItem:(k,v)=>{if(fail)throw Error('quota');stored[k]=v;},removeItem:k=>{if(fail)throw Error('quota');delete stored[k];}},FormData:class{constructor(f){this.data=f.values||{};}get(k){return this.data[k]??null;}*[Symbol.iterator](){yield*Object.entries(this.data);}},document:{body:{style:{}},activeElement:null,querySelector:s=>nodes[s]??(nodes[s]=stub()),addEventListener:(n,f)=>(events[n]??=[]).push(f)},window:{location:{hash:'',origin:'https://example.test'},scrollTo(){},confirm:()=>true,addEventListener:(n,f)=>(events['window:'+n]??=[]).push(f)},setTimeout:()=>1,clearTimeout(){}});for(const file of scripts)vm.runInContext(fs.readFileSync('web/'+file,'utf8'),ctx,{filename:file});const run=s=>vm.runInContext(s,ctx);run('Vehicle.update=()=>{};Cloths.update=()=>{};Displays.update=()=>{};PrintWork.update=()=>{};Calculation.update=()=>{}');return {ctx,run,stored,nodes,events,fail:v=>fail=v,Q:run('QuickCalculations')};}
 function start(env,id){env.run(`Dossiers.startStandalone();globalThis.q={id:${JSON.stringify(id)},subject:'Telefonische prijs',route:'Belettering',type:'glasfolies',glassApplication:'internal',qty:1,format:'A4',material:'Folie',client:'',customerNumber:0,status:'calc',description:'Voorbeeld',history:[],files:[],date:new Date().toISOString().slice(0,10),calculation:{...Calculation.defaults({type:'glasfolies',route:'Belettering'}),lines:[{description:'Test',tariff:'amount',qty:1,rate:100}],orderCosts:false}};Dossiers.attach(q,Dossiers.context().id);Dossiers.consume();db.requests.push(q);save()`);return env.run('q');}
 const e=boot(),Q=e.Q,q=start(e,'quick-1');assert.equal(Q.lifetimeDays(),60);let main=JSON.parse(e.stored['dse-prototype-v1']);assert.ok(!main.requests.some(r=>r.id===q.id));assert.ok(!main.dossiers.some(d=>d.id===q.dossierId));assert.ok(JSON.parse(e.stored['dse-quick-calculations-v1']).requests.some(r=>r.id===q.id));assert.equal(e.run('QuoteNumbers.number(q)'),'');e.run("view='Calculaties'");assert.ok(!e.run('reqs()').some(r=>r.id===q.id));assert.equal(e.run('listData([q]).length'),0);assert.ok(Q.recoveryBanner().includes('quick-1'));
 Q.openSaveChoices(q.id);for(const choice of ['standard','customer','short'])assert.ok(e.nodes['#overlay'].innerHTML.includes('data-quick-choose="'+choice+'"'));
@@ -23,3 +23,28 @@ console.log('PASS: temporary-only recovery, refresh, three save choices, atomic 
 // A failed short save retains the choice screen and temporary data; no success transition.
 const retry=start(e,'save-retry');Q.openSaveChoices(retry.id);const beforeFailure=e.nodes['#overlay'].innerHTML;e.fail(true);assert.throws(()=>Q.promote(retry.id,'short',{shortDescription:'Nog bewaren'}),/Opslaan/);e.fail(false);assert.equal(e.nodes['#overlay'].innerHTML,beforeFailure);assert.equal(retry.standalonePurpose,'temporary');
 console.log('PASS: successful short save returns to the named short-calculation list with confirmation; failed saves keep the input screen and temporary data.');
+
+// Short signage quotes can start an outsourced line with either requested supplier.
+const outsourced=boot();
+outsourced.run("WorkThirdParty.update=()=>{};Dossiers.startStandalone(()=>chooseCalculation('sign'))");
+const shortMenu=outsourced.nodes['#overlay'].innerHTML;
+assert.match(shortMenu,/data-action="new-work-third-party"/);
+assert.doesNotMatch(shortMenu,/data-action="new-cloths"/);
+outsourced.run('WorkThirdParty.start();globalThis.third=db.requests.find(row=>row.type==="werk-derden")');
+assert.equal(outsourced.run('third.standalonePurpose'),'temporary');
+assert.equal(outsourced.run('third.customerNumber'),0);
+assert.match(outsourced.nodes['#overlay'].innerHTML,/work-third-party-calc-form/);
+outsourced.run("third.calculation.parts=WorkThirdParty.defaults(third).parts;third.calculation.parts[0].supplierManual='Probo';third.calculation.parts[0].purchase=25;save()");
+outsourced.run("QuickCalculations.promote(third.id,'short',{shortDescription:'Doek via leverancier'})");
+const reopened=boot(outsourced.stored);
+const savedThird=reopened.run("db.requests.find(row=>row.type==='werk-derden'&&row.standalonePurpose==='short')");
+assert.equal(savedThird.calculation.parts[0].purchase,25);
+assert.equal(savedThird.calculation.parts[0].supplierManual,'Probo');
+const editor=reopened.run("WorkThirdParty.editor(db.requests.find(row=>row.type==='werk-derden'&&row.standalonePurpose==='short'))");
+assert.match(editor,/<option selected>Probo<\/option>/);
+assert.match(editor,/<option >Print\.com<\/option>/);
+assert.match(editor,/data-third-probo\s*>Opvragen/);
+reopened.run("chooseCalculation('sign')");
+assert.match(reopened.nodes['#overlay'].innerHTML,/data-action="new-cloths"/);
+
+console.log("PASS: outsourced short calculations preserve the supplier and show the Probo action.");

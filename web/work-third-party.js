@@ -53,7 +53,9 @@ const WorkThirdParty=(()=>{
   }
   return html;
  }
- function partHtml(p,i,{identify=false}={}){
+ const shortLine=row=>['temporary','short'].includes(row?.standalonePurpose);
+ const shortSuppliers=['Probo','Print.com'];
+ function partHtml(p,i,{identify=false,short=false}={}){
   const counts=new Map();
   for(const [,name] of types())counts.set(name,(counts.get(name)||0)+1);
   return `<fieldset class="box" data-third-part ${identify?'data-third-identify':''} hidden><legend>Post ${i+1} · Artikelgegevens</legend>
@@ -68,11 +70,15 @@ const WorkThirdParty=(()=>{
    </div>
    <div data-third-price ${identify?'hidden':''}>
    <div class="form-grid">
-    <label><span class="label">Hoofdindeling leverancier</span><select class="field" data-third-field="supplierCategory">
+    <label ${short?'hidden':''}><span class="label">Hoofdindeling leverancier</span><select class="field" data-third-field="supplierCategory">
      ${WorkThirdPartySuppliers.categories.map(category=>`<option ${category===(p.supplierCategory||'Belettering')?'selected':''}>${category}</option>`).join('')}
     </select></label>
-    <label><span class="label">Leverancier uit lijst</span><select class="field" data-third-field="supplierLinkId">${supplierOptions(p)}</select></label>
-    <div data-third-manual ${p.supplierLinkId?'hidden':''}>${textField('supplierManual','Leverancier handmatig',p.supplierManual,160)}</div>
+    <label ${short?'hidden':''}><span class="label">Leverancier uit lijst</span><select class="field" data-third-field="supplierLinkId">${supplierOptions(p)}</select></label>
+    <div data-third-manual ${p.supplierLinkId?'hidden':''}>${short?`<div class="article-print-supplier">
+     <label><span class="label">Leverancier</span><select class="field" data-third-field="supplierManual"><option value="">Kies een leverancier</option>
+      ${shortSuppliers.map(name=>`<option ${name===p.supplierManual?'selected':''}>${name}</option>`).join('')}</select></label>
+     <button type="button" class="btn primary small" data-third-probo ${p.supplierManual==='Probo'?'':'hidden'}>Opvragen</button>
+    </div>`:textField('supplierManual','Leverancier handmatig',p.supplierManual,160)}</div>
    </div>
    <p class="subtext" data-third-unit>${escText(getType(p.typeId)?.[4]||'')}</p>
    <label><span class="label">Materiaal en specificaties</span><textarea class="field" data-third-field="memo" rows="3" maxlength="1500">${escText(p.memo)}</textarea></label>
@@ -127,7 +133,7 @@ const WorkThirdParty=(()=>{
     <button type="button" class="btn" data-third-remove disabled>× Verwijderen</button>
     <button type="submit" class="btn" value="draft" data-save-action>Opslaan</button>
    </div>
-   <div data-third-parts>${data.parts.map(partHtml).join('')}</div>
+   <div data-third-parts>${data.parts.map((item,index)=>partHtml(item,index,{short:shortLine(r)})).join('')}</div>
    <section class="box third-line-totals">
     <label class="calc-check"><input type="checkbox" name="orderCosts" ${data.orderCosts?'checked':''}> Orderkosten meerekenen</label>
     <p data-third-costs></p><p data-third-total role="status"></p><p class="op-save-error" data-third-error hidden role="alert"></p>
@@ -274,7 +280,23 @@ const WorkThirdParty=(()=>{
  function start(){
   if(clientMode)return;
   const d=Dossiers.context();
-  if(!d||d.standalonePurpose)return toast('Open een aanvraag en kies Belettering → Werk derden.');
+  if(!d)return toast('Open een korte calculatie of aanvraag en kies Belettering → Werk derden.');
+  if(shortLine(d)){
+   const now=new Date().toISOString();
+   const row={id:'A-'+crypto.randomUUID(),subject:'Doeken / banners met of zonder frame',route:'Belettering',type,
+    qty:1,format:'',material:'',description:'',date:now.slice(0,10),due:'In overleg',dueISO:'',
+    status:'calc',version:1,missing:'Werk derden nog calculeren.',history:[],files:[],materialCost:0};
+   row.calculation=defaults(row,{orderCosts:true});
+   Dossiers.attach(row,d.id);
+   db.requests.unshift(row);
+   if(save()===false){
+    db.requests=db.requests.filter(item=>item!==row);
+    return toast('De korte calculatie kon niet worden opgeslagen.');
+   }
+   Dossiers.consume();
+   return openDetail(row.id,'calculatie',true);
+  }
+  if(d.standalonePurpose)return;
   Dossiers.consume();
   if(typeof LineArticles!=='undefined')return LineArticles.addLine(d.id);
   addLine(d.id);
@@ -347,7 +369,11 @@ const WorkThirdParty=(()=>{
    const item=getSupplier(get('typeId').value,get('supplierCategory').value,field.value);
    get('markup').value=Calculation.decimalText(item?.[4]??getType(get('typeId').value)?.[3]??defaultMarkup());
   }
-  if(row)row.querySelector('[data-third-manual]').hidden=!!get('supplierLinkId').value;
+  if(row){
+   row.querySelector('[data-third-manual]').hidden=!!get('supplierLinkId').value;
+   const probo=row.querySelector('[data-third-probo]');
+   if(probo)probo.hidden=get('supplierManual').value!=='Probo';
+  }
   update(form);
  });
  function selectArticle(form,index){
@@ -355,13 +381,42 @@ const WorkThirdParty=(()=>{
   form.querySelectorAll('[data-third-part]').forEach((item,i)=>{item.hidden=String(i)!==index;});
   form.querySelector('[data-third-remove]').disabled=index==='';
  }
+ function openShortProbo(form,row){
+  const field=key=>row.querySelector('[data-third-field="'+key+'"]');
+  if(!shortLine(currentLine(form.dataset.requestId))||field('supplierManual').value!=='Probo')return;
+  const dialog=document.createElement('dialog');
+  dialog.className='pc-dialog';
+  dialog.setAttribute('aria-label','Uitvoering Probo');
+  dialog.innerHTML='<div class="pc-heading"><h3>Uitvoering Probo</h3><button type="button" class="btn" data-close>Sluiten</button></div><div data-options></div>';
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  ProboIntake.mount(dialog.querySelector('[data-options]'),{
+   workThirdParty:true,value:{qty:Number(form.elements.qty.value)||1,purchase:field('purchase').value},
+   onApply:({purchase,qty,format,paper,productName,code})=>{
+    if(!row.isConnected||field('supplierManual').value!=='Probo')throw Error('Open de Probo-uitvoering opnieuw.');
+    const summary=[qty+' × '+(productName||code),format,paper].filter(Boolean).join(' · ');
+    const memo=field('memo');
+    if(code&&memo.value.trim()!==summary){
+     const updated=[memo.value.trim(),summary].filter(Boolean).join('\n');
+     if(updated.length>memo.maxLength)throw Error('Er past geen Probo-uitvoering meer bij de huidige specificaties.');
+     memo.value=updated;
+    }
+    field('purchase').value=Calculation.decimalText(purchase);
+    update(form);
+    dialog.close();
+   }
+  });
+ }
  document.addEventListener('click',event=>{
-  const button=event.target.closest?.('[data-third-add],[data-third-remove],[data-third-new-line],[data-third-edit-line],[data-third-back],[data-third-price-open]');
+  const button=event.target.closest?.('[data-third-add],[data-third-remove],[data-third-new-line],[data-third-edit-line],[data-third-back],[data-third-price-open],[data-third-probo]');
   if(!button||clientMode)return;
   if(button.dataset.thirdNewLine)return addLine(button.dataset.thirdNewLine);
   if(button.dataset.thirdEditLine)return editLine(currentLine(button.dataset.thirdEditLine));
   if(button.dataset.thirdBack)return dossier(Dossiers.get(button.dataset.thirdBack));
   const form=button.closest('#work-third-party-calc-form'),container=form.querySelector('[data-third-parts]');
+  if(button.hasAttribute('data-third-probo'))return openShortProbo(form,button.closest('[data-third-part]'));
   if(button.hasAttribute('data-third-price-open')){
    const row=button.closest('[data-third-part]'),subject=row.querySelector('[data-third-field="subject"]'),
     kind=row.querySelector('[data-third-field="typeId"]'),error=row.querySelector('[data-third-article-error]');
@@ -381,7 +436,7 @@ const WorkThirdParty=(()=>{
    if(container.children.length>=maxParts)return toast('Maximaal '+maxParts+' artikelen per regel.');
    if(!container.children.length)form.dataset.manualTotal=form.elements.manualTotal.value.trim();
    const index=container.children.length;
-   container.insertAdjacentHTML('beforeend',partHtml(part({prepressHours:.25}),index,{identify:true}));
+   container.insertAdjacentHTML('beforeend',partHtml(part({prepressHours:.25}),index,{identify:true,short:shortLine(currentLine(form.dataset.requestId))}));
    selectArticle(form,String(index));
    container.lastElementChild.querySelector('[data-third-field="typeId"]')?.focus();
   }else{
