@@ -43,7 +43,11 @@ assert.equal(savedThird.calculation.parts[0].supplierManual,'Probo');
 const editor=reopened.run("WorkThirdParty.editor(db.requests.find(row=>row.type==='werk-derden'&&row.standalonePurpose==='short'))");
 assert.match(editor,/<option selected>Probo<\/option>/);
 assert.match(editor,/<option >Print\.com<\/option>/);
-assert.match(editor,/data-third-probo\s*>Opvragen/);
+assert.match(editor,/data-third-probo\s*>Probo inlezen/);
+assert.match(editor,/data-third-printcom hidden>Print.com inlezen/);
+assert.ok(editor.indexOf('name="qty"')<editor.indexOf('name="subject"'));
+assert.ok(editor.indexOf('name="subject"')<editor.indexOf('data-third-field="supplierManual"'));
+assert.doesNotMatch(editor,/data-third-add|Prijsinvoer openen/);
 reopened.run("chooseCalculation('sign')");
 assert.match(reopened.nodes['#overlay'].innerHTML,/data-action="new-cloths"/);
 

@@ -55,6 +55,28 @@ const WorkThirdParty=(()=>{
  }
  const shortLine=row=>['temporary','short'].includes(row?.standalonePurpose);
  const shortSuppliers=['Probo','Print.com'];
+ const clothDescription='Doeken / banners met of zonder frame';
+ const directEntry=r=>shortLine(r)&&r.calculation?.workThirdParty&&r.calculation.parts?.length<=1&&!r.calculation.parts[0]?.supplierLinkId;
+ function shortSupplier(p,direct=false){
+  const selected=p.supplierManual||p.supplierName;
+  return `<div class="article-print-supplier">
+   <label><span class="label">Leverancier</span><select class="field" data-third-field="supplierManual"><option value="">Kies een leverancier</option>
+    ${shortSuppliers.map(name=>`<option ${name===selected?'selected':''}>${name}</option>`).join('')}</select></label>
+   <button type="button" class="btn primary small" data-third-probo ${selected==='Probo'?'':'hidden'}>${direct?'Probo inlezen':'Opvragen'}</button>
+   ${direct?`<button type="button" class="btn primary small" data-third-printcom ${selected==='Print.com'?'':'hidden'}>Print.com inlezen</button>`:''}
+  </div>`;
+ }
+ function shortEntry(p){
+  return `<div data-third-part>
+   ${shortSupplier(p,true)}
+   <div class="form-grid">${numberField(p,'purchase','Inkoop hele oplage (€)')}${numberField(p,'markup','Opslag (%)')}</div>
+   <details ${p.memo?'open':''}><summary>Specificaties en extra kosten</summary>
+    <label><span class="label">Materiaal en specificaties</span><textarea class="field" data-third-field="memo" rows="3" maxlength="1500">${escText(p.memo)}</textarea></label>
+    <div class="form-grid">${numberField(p,'extraPurchase','Extra inkoop (€)')}${numberField(p,'extraMarkup','Opslag extra inkoop (%)')}
+     ${numberField(p,'prepressHours','Prepress (uren)')}${numberField(p,'prepressRate','Prepresstarief (€/uur)')}</div>
+   </details>
+  </div>`;
+ }
  function partHtml(p,i,{identify=false,short=false}={}){
   const counts=new Map();
   for(const [,name] of types())counts.set(name,(counts.get(name)||0)+1);
@@ -74,11 +96,7 @@ const WorkThirdParty=(()=>{
      ${WorkThirdPartySuppliers.categories.map(category=>`<option ${category===(p.supplierCategory||'Belettering')?'selected':''}>${category}</option>`).join('')}
     </select></label>
     <label ${short?'hidden':''}><span class="label">Leverancier uit lijst</span><select class="field" data-third-field="supplierLinkId">${supplierOptions(p)}</select></label>
-    <div data-third-manual ${p.supplierLinkId?'hidden':''}>${short?`<div class="article-print-supplier">
-     <label><span class="label">Leverancier</span><select class="field" data-third-field="supplierManual"><option value="">Kies een leverancier</option>
-      ${shortSuppliers.map(name=>`<option ${name===p.supplierManual?'selected':''}>${name}</option>`).join('')}</select></label>
-     <button type="button" class="btn primary small" data-third-probo ${p.supplierManual==='Probo'?'':'hidden'}>Opvragen</button>
-    </div>`:textField('supplierManual','Leverancier handmatig',p.supplierManual,160)}</div>
+    <div data-third-manual ${p.supplierLinkId?'hidden':''}>${short?shortSupplier(p):textField('supplierManual','Leverancier handmatig',p.supplierManual,160)}</div>
    </div>
    <p class="subtext" data-third-unit>${escText(getType(p.typeId)?.[4]||'')}</p>
    <label><span class="label">Materiaal en specificaties</span><textarea class="field" data-third-field="memo" rows="3" maxlength="1500">${escText(p.memo)}</textarea></label>
@@ -93,15 +111,18 @@ const WorkThirdParty=(()=>{
  }
  function read(form){
   const r=currentLine(form.dataset.requestId),previous=r?.calculation;
+  const direct=form.hasAttribute('data-third-direct');
+  const subject=form.elements.subject.value.trim();
   const parts=Array.from(form.querySelectorAll('[data-third-part]'),(row,index)=>{
    const values=Object.fromEntries(Array.from(row.querySelectorAll('[data-third-field]'),field=>[field.dataset.thirdField,field.value.trim()]));
+   if(direct)return {...values,subject,typeId:'',supplierLinkId:'',supplierName:values.supplierManual,supplierCategory:'Belettering',typeName:clothDescription};
    const supplier=getSupplier(values.typeId,values.supplierCategory,values.supplierLinkId);
    const saved=previous?.parts?.[index];
    const sameSupplier=values.supplierLinkId&&String(saved?.supplierLinkId)===values.supplierLinkId&&String(saved?.typeId)===values.typeId;
    return {...values,supplierId:supplier?.[2]??(sameSupplier?saved.supplierId:null),supplierName:supplier?.[3]||(sameSupplier?saved.supplierName:'')||values.supplierManual||'',supplierCustomerNumber:supplier?.[5]??(sameSupplier?saved.supplierCustomerNumber:null),
     typeName:getType(values.typeId)?.[1]||(String(saved?.typeId)===values.typeId?saved.typeName:'')||''};
   });
-  return {version:1,workThirdParty:true,branch,subject:form.elements.subject.value.trim(),description:form.elements.description.value.trim(),parts,reviewed:form.elements.reviewed.checked,
+  return {version:1,workThirdParty:true,branch,subject,description:form.elements.description.value.trim(),parts,reviewed:form.elements.reviewed.checked,
    qty:form.elements.qty.value.trim(),invoiceReference:form.elements.invoiceReference.value.trim(),
    orderCosts:form.elements.orderCosts.checked,manualTotal:(parts.length?form.dataset.manualTotal:form.elements.manualTotal.value.trim())||0,
    planningExtras:structuredClone(previous?.planningExtras||[])};
@@ -114,15 +135,20 @@ const WorkThirdParty=(()=>{
  }
  function editor(r){
   const data=r.calculation||defaults(r);
+  const direct=directEntry(r);
+  const subject=data.subject||r.subject;
+  const articleSubject=data.parts[0]?.subject||(subject===clothDescription?'':subject);
   const invoice=r.invoiceNumber||r.factuurnummer||data.invoiceReference||'';
   const hasPhase=typeof CalculationNext!=='undefined'&&typeof activeId!=='undefined'&&activeId===r.id;
-  return `<form class="compact-calculation third-line-editor" id="work-third-party-calc-form" data-request-id="${escText(r.id)}" data-manual-total="${escText(data.manualTotal||0)}" novalidate>
+  return `<form class="compact-calculation third-line-editor" id="work-third-party-calc-form" data-request-id="${escText(r.id)}" data-manual-total="${escText(data.manualTotal||0)}" ${direct?'data-third-direct':''} novalidate>
    <div class="third-line-fields">
-    <label><span class="label">Aantal</span><input class="field" name="qty" inputmode="decimal" required value="${escText(r.qty||1)}"></label>
-    <label><span class="label">Orderregelomschrijving</span><textarea class="field" name="subject" rows="3" required>${escText(data.subject||r.subject)}</textarea></label>
-    <label><span class="label">Ex btw</span><input class="field" name="manualTotal" inputmode="decimal" value="${escText(data.manualTotal||0)}" ${data.parts.length?'readonly':''}></label>
-    <label><span class="label">Factuurnr</span><input class="field" name="invoiceReference" maxlength="40" value="${escText(invoice)}" ${r.invoiceNumber?'readonly':''}></label>
+    <label><span class="label">Aantal</span><input class="field" name="qty" ${direct?'type="number" min="1" step="1"':'inputmode="decimal"'} required value="${escText(r.qty||1)}"></label>
+    <label><span class="label">${direct?'Artikelomschrijving':'Orderregelomschrijving'}</span><textarea class="field" name="subject" rows="${direct?2:3}" required>${escText(direct?articleSubject:subject)}</textarea></label>
+    <label ${direct?'hidden':''}><span class="label">Ex btw</span><input class="field" name="manualTotal" inputmode="decimal" value="${escText(data.manualTotal||0)}" ${data.parts.length?'readonly':''}></label>
+    <label ${direct?'hidden':''}><span class="label">Factuurnr</span><input class="field" name="invoiceReference" maxlength="40" value="${escText(invoice)}" ${r.invoiceNumber?'readonly':''}></label>
    </div>
+   ${direct?`<div class="box">${shortEntry({...part(),purchase:data.manualTotal||0,...data.parts[0]})}</div>
+    <button type="submit" class="btn" value="draft" data-save-action hidden>Opslaan</button>`:`
    <h3>Artikelen</h3>
    <div class="table-scroll"><table class="calculation-list calculation-legacy-articles">
     <thead><tr><th scope="col">Keuze</th><th scope="col">Werksoort</th><th scope="col">Omschrijving</th><th scope="col" class="money">Ex btw</th></tr></thead>
@@ -133,7 +159,7 @@ const WorkThirdParty=(()=>{
     <button type="button" class="btn" data-third-remove disabled>× Verwijderen</button>
     <button type="submit" class="btn" value="draft" data-save-action>Opslaan</button>
    </div>
-   <div data-third-parts>${data.parts.map((item,index)=>partHtml(item,index,{short:shortLine(r)})).join('')}</div>
+   <div data-third-parts>${data.parts.map((item,index)=>partHtml(item,index,{short:shortLine(r)})).join('')}</div>`}
    <section class="box third-line-totals">
     <label class="calc-check"><input type="checkbox" name="orderCosts" ${data.orderCosts?'checked':''}> Orderkosten meerekenen</label>
     <p data-third-costs></p><p data-third-total role="status"></p><p class="op-save-error" data-third-error hidden role="alert"></p>
@@ -149,7 +175,8 @@ const WorkThirdParty=(()=>{
   const total=form.querySelector('[data-third-total]'),net=form.elements.manualTotal;
   try{
    const result=calculate(data);
-   if(refreshRows)form.querySelector('[data-third-article-rows]').innerHTML=articleRows(data.parts,result.parts,selected);
+   const rows=form.querySelector('[data-third-article-rows]');
+   if(refreshRows&&rows)rows.innerHTML=articleRows(data.parts,result.parts,selected);
    for(const [i,out] of Array.from(form.querySelectorAll('[data-third-breakdown]')).entries()){
     const p=result.parts[i];
     out.textContent='Verkoop werk derden '+money(p.work)+' · Extra '+money(p.extra)+' · Prepress '+money(p.prepress)+' · Artikel excl. btw '+money(p.sale);
@@ -160,7 +187,8 @@ const WorkThirdParty=(()=>{
     (result.planningExtra?' · Extra planuren '+money(result.planningExtra):'');
    total.textContent='Artikeltotaal '+money(result.articleTotal)+' · Orderregel excl. btw '+money(result.final);
   }catch(error){
-   form.querySelector('[data-third-article-rows]').innerHTML=articleRows(data.parts,[],selected);
+   const rows=form.querySelector('[data-third-article-rows]');
+   if(rows)rows.innerHTML=articleRows(data.parts,[],selected);
    total.textContent=error.message;
   }
  }
@@ -283,7 +311,7 @@ const WorkThirdParty=(()=>{
   if(!d)return toast('Open een korte calculatie of aanvraag en kies Belettering → Werk derden.');
   if(shortLine(d)){
    const now=new Date().toISOString();
-   const row={id:'A-'+crypto.randomUUID(),subject:'Doeken / banners met of zonder frame',route:'Belettering',type,
+   const row={id:'A-'+crypto.randomUUID(),subject:clothDescription,route:'Belettering',type,
     qty:1,format:'',material:'',description:'',date:now.slice(0,10),due:'In overleg',dueISO:'',
     status:'calc',version:1,missing:'Werk derden nog calculeren.',history:[],files:[],materialCost:0};
    row.calculation=defaults(row,{orderCosts:true});
@@ -350,6 +378,15 @@ const WorkThirdParty=(()=>{
   const field=event.target,form=field.closest?.('#work-third-party-calc-form');
   if(!form||clientMode)return;
   if(field.hasAttribute?.('data-third-select'))return selectArticle(form,field.value);
+  if(form.hasAttribute('data-third-direct')){
+   if(field.dataset.thirdField==='supplierManual'){
+    form.querySelector('[data-third-probo]').hidden=field.value!=='Probo';
+    form.querySelector('[data-third-printcom]').hidden=field.value!=='Print.com';
+    form.querySelector('[data-third-field="purchase"]').value='';
+    form.querySelector('[data-third-field="memo"]').value='';
+   }
+   return update(form);
+  }
   const row=field.closest('[data-third-part]'),get=key=>row?.querySelector('[data-third-field="'+key+'"]');
   if(field.dataset.thirdField==='typeId'){
    const item=getType(field.value);
@@ -381,42 +418,69 @@ const WorkThirdParty=(()=>{
   form.querySelectorAll('[data-third-part]').forEach((item,i)=>{item.hidden=String(i)!==index;});
   form.querySelector('[data-third-remove]').disabled=index==='';
  }
- function openShortProbo(form,row){
+ function openShortSupplier(form,row,vendor){
   const field=key=>row.querySelector('[data-third-field="'+key+'"]');
-  if(!shortLine(currentLine(form.dataset.requestId))||field('supplierManual').value!=='Probo')return;
+  if(!shortLine(currentLine(form.dataset.requestId))||field('supplierManual').value!==vendor)return;
+  const direct=form.hasAttribute('data-third-direct');
+  const qty=Number(form.elements.qty.value),subject=form.elements.subject.value.trim();
+  const status=form.querySelector('[data-third-error]');
+  if(direct&&(!Number.isSafeInteger(qty)||qty<1||!subject)){
+   status.textContent='Vul eerst het aantal en de artikelomschrijving in.';
+   status.hidden=false;
+   (Number.isSafeInteger(qty)&&qty>=1?form.elements.subject:form.elements.qty).focus();
+   return;
+  }
+  status.hidden=true;
+  const originalPurchase=field('purchase').value;
   const dialog=document.createElement('dialog');
   dialog.className='pc-dialog';
-  dialog.setAttribute('aria-label','Uitvoering Probo');
-  dialog.innerHTML='<div class="pc-heading"><h3>Uitvoering Probo</h3><button type="button" class="btn" data-close>Sluiten</button></div><div data-options></div>';
+  dialog.setAttribute('aria-label','Uitvoering '+vendor);
+  dialog.innerHTML=`<div class="pc-heading"><h3>Uitvoering ${vendor}</h3><div class="actions">
+   ${vendor==='Print.com'?'<a class="btn small" href="https://app.print.com/" target="_blank" rel="noopener noreferrer">Open Print.com-app</a>':''}
+   <button type="button" class="btn" data-close>Sluiten</button></div></div><div data-options></div>`;
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
-  ProboIntake.mount(dialog.querySelector('[data-options]'),{
-   workThirdParty:true,value:{qty:Number(form.elements.qty.value)||1,purchase:field('purchase').value},
-   onApply:({purchase,qty,format,paper,productName,code})=>{
-    if(!row.isConnected||field('supplierManual').value!=='Probo')throw Error('Open de Probo-uitvoering opnieuw.');
-    const summary=[qty+' × '+(productName||code),format,paper].filter(Boolean).join(' · ');
-    const memo=field('memo');
-    if(code&&memo.value.trim()!==summary){
-     const updated=[memo.value.trim(),summary].filter(Boolean).join('\n');
-     if(updated.length>memo.maxLength)throw Error('Er past geen Probo-uitvoering meer bij de huidige specificaties.');
-     memo.value=updated;
-    }
-    field('purchase').value=Calculation.decimalText(purchase);
-    update(form);
-    dialog.close();
-   }
+  const root=dialog.querySelector('[data-options]');
+  const apply=(purchase,specifications,copies)=>{
+   if(!dialog.isConnected||!row.isConnected||field('supplierManual').value!==vendor||field('purchase').value!==originalPurchase||
+      (direct&&(Number(form.elements.qty.value)!==qty||form.elements.subject.value.trim()!==subject)))
+    throw Error('De artikelgegevens zijn gewijzigd. Open de leveranciersuitvoering opnieuw.');
+   const memo=field('memo'),details=specifications.filter(Boolean).join(' · ');
+   const summary=direct||memo.value.trim()===details?details:[memo.value.trim(),details].filter(Boolean).join('\n');
+   if(summary.length>memo.maxLength)throw Error('Er past geen leveranciersuitvoering meer bij de huidige specificaties.');
+   if(summary)memo.value=summary;
+   if(direct&&Number.isSafeInteger(copies)&&copies>0)form.elements.qty.value=copies;
+   if(direct&&summary)memo.closest('details').open=true;
+   field('purchase').value=Calculation.decimalText(purchase);
+   update(form);
+   dialog.close();
+  };
+  if(vendor==='Probo'){
+   return ProboIntake.mount(root,{
+    workThirdParty:true,value:{qty:qty||1,purchase:originalPurchase},
+    onApply:({purchase,qty:copies,format,paper,productName,code})=>apply(purchase,
+     code?[copies+' × '+(productName||code),format,paper]:[],copies)
+   });
+  }
+  PrintApiIntake.mount(root,{customer:{},source:{route:'Drukwerk',type:'doeken-banners',subject,qty,
+   customerInput:{quickProductId:'doeken-banners'}},pricing:{copies:qty,quantity:qty},
+   onSubmit:input=>PrintcomPrice.open({supplier:'print.com',productKind:input.printApi.productId,
+    sku:input.printApi.sku,catalogOptions:input.printApi.options,technique:'auto'},proof=>
+    apply(proof.total,[input.printApi.name,...input.printApi.rows.map(([label,value])=>label+': '+value)],input.qty))
   });
  }
  document.addEventListener('click',event=>{
-  const button=event.target.closest?.('[data-third-add],[data-third-remove],[data-third-new-line],[data-third-edit-line],[data-third-back],[data-third-price-open],[data-third-probo]');
+  const button=event.target.closest?.('[data-third-add],[data-third-remove],[data-third-new-line],[data-third-edit-line],[data-third-back],[data-third-price-open],[data-third-probo],[data-third-printcom]');
   if(!button||clientMode)return;
   if(button.dataset.thirdNewLine)return addLine(button.dataset.thirdNewLine);
   if(button.dataset.thirdEditLine)return editLine(currentLine(button.dataset.thirdEditLine));
   if(button.dataset.thirdBack)return dossier(Dossiers.get(button.dataset.thirdBack));
-  const form=button.closest('#work-third-party-calc-form'),container=form.querySelector('[data-third-parts]');
-  if(button.hasAttribute('data-third-probo'))return openShortProbo(form,button.closest('[data-third-part]'));
+  const form=button.closest('#work-third-party-calc-form');
+  if(button.hasAttribute('data-third-probo')||button.hasAttribute('data-third-printcom'))
+   return openShortSupplier(form,button.closest('[data-third-part]'),button.hasAttribute('data-third-probo')?'Probo':'Print.com');
+  const container=form.querySelector('[data-third-parts]');
   if(button.hasAttribute('data-third-price-open')){
    const row=button.closest('[data-third-part]'),subject=row.querySelector('[data-third-field="subject"]'),
     kind=row.querySelector('[data-third-field="typeId"]'),error=row.querySelector('[data-third-article-error]');
@@ -529,6 +593,8 @@ const WorkThirdParty=(()=>{
    const data=read(form),ready=event.submitter?.value==='ready',qty=number(data.qty,'aantal');
    if(!qty||!data.subject||data.description.length>1000||data.invoiceReference.length>40)
     throw Error('Vul een positief aantal en een orderregelomschrijving in en controleer de overige velden.');
+   if(form.hasAttribute('data-third-direct')&&(!Number.isSafeInteger(qty)||!shortSuppliers.includes(data.parts[0]?.supplierManual)))
+    throw Error('Vul een geheel aantal in en kies Probo of Print.com als leverancier.');
    if(form.querySelector('[data-third-identify]'))throw Error('Open eerst de prijsinvoer van het nieuwe artikel of verwijder het artikel.');
    const result=calculate(data);
    if(ready&&(!data.reviewed||!data.parts.length||result.final<=0||data.parts.some(p=>!p.subject||!p.typeName)))
@@ -554,5 +620,5 @@ const WorkThirdParty=(()=>{
    toast(ready?'Werk derden gecontroleerd en opgeslagen.':'Orderregel opgeslagen.');
   }catch(reason){error.textContent=reason.message;error.hidden=false;}
  });
- return {calculate,defaults,editor,read,start,update,hasDossier,dossier,lineWork,lineWorkSelect,lineWorkFields,saveLineWork};
+ return {calculate,defaults,directEntry,editor,read,start,update,hasDossier,dossier,lineWork,lineWorkSelect,lineWorkFields,saveLineWork};
 })();

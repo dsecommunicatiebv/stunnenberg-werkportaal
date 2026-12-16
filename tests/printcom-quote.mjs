@@ -26,3 +26,30 @@ assert.equal((await printcomRoute(request({'oai-authenticated-user-email':'other
 assert.equal((await printcomRoute(request({},'https://evil.test'),proxyEnv)).status,403);
 r=await printcomRoute(request(),proxyEnv,async(url,opts)=>{forwarded=JSON.parse(opts.body);return handler(new Request(url,opts));});assert.equal(r.status,200);assert.equal(forwarded.actorEmail,'arnoud@stunnenberg.nl');assert.equal(forwarded.payload.spec.email,undefined);assert.equal(forwarded.payload.spec.memo,undefined);
 console.log('PASS: exact catalogue matching, selfcover/total pages, missing choices, changed supplier options, shipping/currency failures, authenticated proxy and product-only disclosure.');
+
+const clothSpec={supplier:'print.com',productKind:'doeken-banners',sku:'fabric-banner',technique:'Inkjet',catalogOptions:{copies:3}};
+const clothProduct={sku:'fabric-banner',active:true,name:'Fabric banner',properties:[
+ {slug:'copies',title:'Aantal',required:true,min:1,max:50},
+ {slug:'printingmethod',title:'Druktechniek',options:[{slug:'inkjet'}]}
+]};
+const clothActions=[];
+const clothRequest=new Request('https://portal.test/api/printcom/quote',{method:'POST',
+ headers:{origin:'https://portal.test','content-type':'application/json',
+  'oai-authenticated-user-id':'owner','oai-authenticated-user-email':'arnoud@stunnenberg.nl'},
+ body:JSON.stringify({spec:clothSpec})});
+const clothResponse=await printcomRoute(clothRequest,proxyEnv,async(url,options)=>{
+ const {action,payload}=JSON.parse(options.body);
+ clothActions.push(action);
+ if(action==='product')return Response.json({result:clothProduct});
+ assert.deepEqual(payload,{sku:'fabric-banner',options:{copies:3,printingmethod:'inkjet'}});
+ if(action==='price')return Response.json({result:{options:payload.options,prices:{currency:'EUR',salesPrice:42}}});
+ assert.equal(action,'shipping');
+ return Response.json({result:{results:[{deliveryDate:'2026-12-18',possibilities:[{
+  method:'DHG_EUROPLUS',urgency:'standard',allowedDeliveryPromises:[0],price:{cost:6.95,urgency:0}
+ }]}]}});
+});
+assert.equal(clothResponse.status,200);
+const clothPrice=await clothResponse.json();
+assert.equal(clothPrice.product,42);
+assert.equal(clothPrice.deliveries[0].cost,6.95);
+assert.deepEqual(clothActions,['product','price','shipping']);

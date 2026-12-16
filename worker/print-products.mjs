@@ -1,5 +1,8 @@
 // Generic print products: catalogue identifiers are discovered, never guessed.
 export const printProfiles={
+ 'doeken-banners':{title:'Doeken, banners en frames',
+  include:/banner|spandoek|peesdoek|textiel.?doek|textiel.?frame|seg.?fabric|tension.?frame|textile.?frame|canvas.?banner|roll.?up|sign.?fabric|backlit.?fabric/i,
+  exclude:/beach.?flag|bureau.?vlag|banner.?pen/i,identityOnly:true},
  leaflets:{title:'Leaflets',include:/flyer|leaflet|strooifolder/i,exclude:/folded|folding|gevouw|folder|magazine|brochure|flyerholder|election|verkiezing/i},
  folders:{title:'Folders',include:/folded.?flyer|folded.?leaflet|folding.?flyer|folders|gevouwen.?folder/i,exclude:/presentation|pocket|document|map|binder/i},
  mappen:{title:'Presentatiemappen',include:/presentation.?folder|pocket.?folder|document.?folder|presentatiemap|mappen/i},
