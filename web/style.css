@@ -654,8 +654,9 @@ th.row-number,td.row-number{width:42px;min-width:36px;text-align:right;font-vari
 .order-preview-toolbar .actions { margin: 0; }
 .order-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .9rem; }
 .order-identity h2 { margin: 0; overflow-wrap: anywhere; }
+.order-identity :is(.order-identity-client,.order-identity-contact) { font-size: .9rem; }
 .order-identity h2 .order-identity-client { color: #000; font-weight: 800; text-transform: none; }
-.order-identity .order-identity-contact { margin: 0; color: #30362f; font-size: .9rem; overflow-wrap: anywhere; }
+.order-identity .order-identity-contact { margin: 0; color: #30362f; overflow-wrap: anywhere; }
 .order-preview-title { font-weight: 700; color: var(--ink); }
 .order-preview-edit summary { cursor: pointer; font-weight: 700; }
 .order-preview-edit[open] form { margin-top: .75rem; }
