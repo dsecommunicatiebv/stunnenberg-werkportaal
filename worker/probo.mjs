@@ -1,9 +1,17 @@
 const proboOut=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const proboCode=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(value);
 const proboLabel=value=>String(value??'').slice(0,200);
+function unwrapToken(value){
+ const pairs={'"':'"',"'":"'",'“':'”','‘':'’'};
+ const end=pairs[value[0]];
+ return end&&value.endsWith(end)&&value.length>1?value.slice(1,-1).trim():value;
+}
 function normalizeToken(value){
  if(typeof value!=='string')return '';
- return value.replace(/\p{Cf}/gu,'').trim().replace(/^Basic\p{White_Space}+/iu,'').replace(/\p{White_Space}/gu,'');
+ const header=unwrapToken(value.replace(/\p{Cf}/gu,'').trim());
+ const token=header.replace(/^Authorization[ \t]*:[ \t]*(?=Basic\p{White_Space})/iu,'')
+  .replace(/^Basic\p{White_Space}+/iu,'');
+ return unwrapToken(token).replace(/\p{White_Space}/gu,'');
 }
 function upstreamError(status,operation){
  console.warn('Probo',operation,'HTTP',status);
@@ -18,7 +26,7 @@ function getProductData(path,token,fetcher){
  });
 }
 const priceValue=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
-const searchText=value=>value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim();
+const searchText=value=>value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\bdecostof\b/g,'dekostof');
 async function proboCatalogue(input,token,fetcher,test){
  const query=typeof input?.query==='string'&&input.query.length<=100?searchText(input.query):'';
  if(!test&&query.length<2)return proboOut({error:'Vul minimaal twee letters of cijfers in.'},400);
@@ -63,7 +71,7 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
  }
  if(!token)return proboOut({error:'Vul het API-token in bij de bestelgegevens van Probo.'},503);
  if(!/^[A-Za-z0-9._~+/-]+=*$/.test(token))
-  return proboOut({error:'Het API-token bij de bestelgegevens van Probo bevat ongeldige tekens.'},503);
+  return proboOut({error:'Het API-token bij de bestelgegevens van Probo bevat ongeldige tekens. Kopieer het token opnieuw uit Mijn Account → Gegevens en Voorkeuren → API Koppeling bij Probo.'},503);
  try{
   if(search||test)return await proboCatalogue(input,token,fetcher,test);
   const options=input.options.map(({code,value})=>value===undefined?{code}:{code,value:value.replace(',','.')});

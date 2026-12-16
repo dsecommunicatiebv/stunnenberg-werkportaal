@@ -52,3 +52,43 @@ reopened.run("chooseCalculation('sign')");
 assert.match(reopened.nodes['#overlay'].innerHTML,/data-action="new-cloths"/);
 
 console.log("PASS: outsourced short calculations preserve the supplier and show the Probo action.");
+
+// A supplier price returned by Probo is copied to the direct Werk derden fields.
+const direct=boot(outsourced.stored);
+const directId=direct.run("db.requests.find(row=>row.type==='werk-derden'&&row.standalonePurpose==='short').id");
+const specDetails={open:false};
+const fields={
+ supplierManual:{value:'Probo'},
+ purchase:{value:''},
+ memo:{value:'',maxLength:1500,closest:()=>specDetails}
+};
+for(const name of ['markup','extraPurchase','extraMarkup','prepressHours','prepressRate'])fields[name]={value:'0'};
+for(const [name,field] of Object.entries(fields))field.dataset={thirdField:name};
+const responseStatus={hidden:true};
+let quantity='1';
+const qtyField={get value(){return quantity;},set value(value){quantity=String(value);}};
+const directForm={
+ dataset:{requestId:directId},
+ hasAttribute:name=>name==='data-third-direct',
+ elements:{qty:qtyField,subject:{value:'Decostof zonder frame'},description:{value:''},invoiceReference:{value:''},
+  reviewed:{checked:false},orderCosts:{checked:false},manualTotal:{value:''}},
+ querySelector:()=>responseStatus,
+ querySelectorAll:selector=>selector==='[data-third-part]'?[article]:[]
+};
+const article={isConnected:true,querySelector:selector=>fields[selector.match(/"([^"]+)"/)[1]],querySelectorAll:()=>Object.values(fields)};
+const dialog={isConnected:true,addEventListener(){},setAttribute(){},showModal(){},close(){this.isConnected=false;},querySelector:()=>({})};
+direct.ctx.document.createElement=()=>dialog;
+direct.ctx.document.body.append=()=>{};
+direct.run(`ProboIntake.mount=(root,config)=>{
+  globalThis.proboInput=config.value;
+  config.onApply({purchase:17.84,qty:1,format:'150 × 200 cm',paper:'Decostof',productName:'Doek zonder frame',code:'deco-fabric'});
+ };`);
+const proboButton={dataset:{},hasAttribute:name=>name==='data-third-probo',
+ closest:selector=>selector==='#work-third-party-calc-form'?directForm:article};
+const proboTarget={closest:selector=>selector.startsWith('[data-third-add]')?proboButton:null};
+for(const handler of direct.events.click)handler({target:proboTarget});
+assert.equal(direct.run('proboInput.qty'),1);
+assert.equal(Number(fields.purchase.value.replace(',','.')),17.84);
+assert.match(fields.memo.value,/Doek zonder frame · 150 × 200 cm · Decostof/);
+assert.equal(specDetails.open,true);
+assert.equal(dialog.isConnected,false);

@@ -22,6 +22,9 @@ const request=(path,body)=>new Request(origin+'/api/probo/'+path,{method:'POST',
 test('the signed-in Werkportaal uses only the stored Probo token for catalogue and price requests',async t=>{
  let apiToken='\uFEFFBa\u200Bsic\u00A0'+token.slice(0,8)+'\r\n\u200F'+token.slice(8)+'\t',proboStatus=200;
  const requests=[];
+ const cloth={code:'deco-fabric',options:[
+  {code:'amount',value:'1'},{code:'width',value:'150'},{code:'height',value:'200'},{code:'without-frame'}
+ ]};
  const upstream=t.mock.method(globalThis,'fetch',async (url,options)=>{
   const target=new URL(url);
   requests.push(target.href);
@@ -41,8 +44,14 @@ test('the signed-in Werkportaal uses only the stored Probo token for catalogue a
    assert.equal(options.method,'GET');
    return Response.json({data:[{code:'deco-fabric',translations:{nl:{title:'Dekostof'}}}]});
   }
+  assert.deepEqual(JSON.parse(options.body).products,[cloth]);
+  if(target.pathname==='/products/configure')return Response.json({status:'ok',products:[{
+   code:cloth.code,can_order:true,amount:1,width:150,height:200,selected_options:[
+    {code:'width',name:'Breedte',value:150,unit_code:'cm'},
+    {code:'height',name:'Hoogte',value:200,unit_code:'cm'},{code:'without-frame',name:'Zonder frame'}
+   ]
+  }]});
   assert.equal(target.pathname,'/price');
-  assert.deepEqual(JSON.parse(options.body).products,[{code:'dibond',options:[{code:'quantity',value:'2'}]}]);
   return Response.json({status:'ok',prices:{products_purchase_price:12.34},
    deliveries:[{prices:{purchase_shipping_price:4.5,purchase_packaging_price:1}}]});
  });
@@ -51,7 +60,7 @@ test('the signed-in Werkportaal uses only the stored Probo token for catalogue a
   supplierAccessGatewayKey:'fixture-gateway',workerEnv:{WORKSPACE_FUNCTION_URL:'https://database.example/functions/v1/workspace'}},
   {auth:{async handle(){return null;},async authenticate(){return {user:sessionUser,accessToken:'verified-owner-token',setCookies:[]};}},
    data:{directory:{customers:[{number:relationNumber}]},accessSupplierIndex:{[relationNumber]:'204780'}}});
- const search=()=>app(request('search',{query:'dekostof'}));
+ const search=()=>app(request('search',{query:'decostof'}));
  const check=()=>app(request('test',{}));
  const connection=await check();
  assert.equal(connection.status,200);
@@ -59,14 +68,21 @@ test('the signed-in Werkportaal uses only the stored Probo token for catalogue a
  const product=await search();
  assert.equal(product.status,200);
  assert.deepEqual(await product.json(),{products:[{code:'deco-fabric',name:'Dekostof'}]});
- const price=await app(request('price',{code:'dibond',options:[{code:'quantity',value:'2'}]}));
+ apiToken='“Authorization: Basic '+token+'”';
+ const configured=await app(request('configure',cloth));
+ assert.equal(configured.status,200);
+ const execution=await configured.json();
+ assert.deepEqual([execution.complete,execution.amount,execution.width,execution.height],[true,1,150,200]);
+ assert.deepEqual(execution.rows.at(-1),['Zonder frame','Zonder frame']);
+ apiToken='Basic "'+token+'"';
+ const price=await app(request('price',cloth));
  assert.equal(price.status,200);
  const result=await price.text();
  assert.deepEqual(JSON.parse(result),{purchase:12.34,shipping:4.5,packaging:1});
  assert.doesNotMatch(result,/fixture-(?:probo|supplier)/);
  assert.deepEqual(requests.filter(url=>url.startsWith('https://api.proboprints.com')), [
   'https://api.proboprints.com/products?language=nl',
-  'https://api.proboprints.com/products?language=nl','https://api.proboprints.com/price'
+  'https://api.proboprints.com/products?language=nl','https://api.proboprints.com/products/configure','https://api.proboprints.com/price'
  ]);
  proboStatus=403;
  const rejected=await check();
