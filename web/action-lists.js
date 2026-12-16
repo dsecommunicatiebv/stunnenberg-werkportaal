@@ -525,13 +525,14 @@ const ActionLists=(()=>{
  function productionList(visible,all){
   if(!visible.length)return '<p class="empty">Geen orderregels in deze selectie.</p>';
   const current=new Map(all.filter(row=>row.kind==='order'&&!row.invoiceLine).map(row=>[row.id,row]));
-  return `<div class="table-scroll"><table class="al-production-table">
+  return `<div class="table-scroll"><table class="al-production-table al-order-lines-table">
    <thead><tr><th scope="col">Orderregel</th><th scope="col">Omschrijving</th><th scope="col">Status</th><th scope="col">Actie</th></tr></thead>
    ${visible.map(({head,rows})=>{
     const order=current.get(String(head.orderNumber));
-    return `<tbody><tr class="al-order-group"><th colspan="3" scope="rowgroup">
-     ${esc([head.documentNumber||head.orderNumber,head.client,head.title].filter(Boolean).join(' · '))}
-     ${order?.stage==='planned'?`<span class="badge al-production-state">${esc(order.productionState)}</span>`:''}</th>
+    return `<tbody><tr class="al-order-group"><th colspan="2" scope="rowgroup">
+     ${esc([head.documentNumber||head.orderNumber,head.client].filter(Boolean).join(' · '))}
+     ${head.title?`<span class="al-production-title">${esc(head.title)}</span>`:''}</th>
+     <td>${order?.stage==='planned'?`<span class="badge al-production-state">${esc(order.productionState)}</span>`:''}</td>
      <td><div class="al-row-actions">${order&&rows.some(row=>!row.hidden)?actions(order):''}</div></td></tr>
      ${rows.map(({line,kind,status,hidden})=>`<tr class="${hidden?'al-inactive-line':''}">
       <td>${esc(line.id)}</td><td>${esc(line.subject||line.description||'—')}</td>

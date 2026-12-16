@@ -115,6 +115,19 @@
 .al-production-table .al-order-group { background: #f2f5ef; }
 .al-quote-table .al-order-group small { display: block; margin-top: 4px; font-weight: 400; }
 .al-production-table .al-inactive-line { color: #596254; }
+.al-order-lines-table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+.al-order-lines-table .al-order-group > * { vertical-align: top; }
+.al-order-lines-table .al-production-title {
+  display: block;
+  margin-top: 2px;
+  font-size: .9em;
+  font-weight: 400;
+}
+
 :is(.al-request-worklist, .al-quote-worklist, .al-compact-worklist) {
   background: #fff;
   color: #202622;

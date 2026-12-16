@@ -85,3 +85,22 @@ test('Actielijsten counts the dossiers shown by each list and its active filters
  assert.equal(tileCount('concepts'),0);
  assert.doesNotMatch(lists.page(),/class="recent-calculation"/);
 });
+
+test('In productie keeps the order identity, status, description and actions in their columns',()=>{
+ const orderNumber='600007';
+ const context=vm.createContext({
+  db:{orders:[{id:orderNumber+'-1',orderNumber,client:'Zorgtaxi',subject:'Lange omschrijving van een orderregel',status:'ordered'}],
+   requests:[],orderHeaders:[{orderNumber,client:'Zorgtaxi',title:'Dubbelzijdige stickers'}],
+   plan:[{id:1,order:orderNumber+'-1',dept:'Logistiek'}]},
+  view:'Overzicht',clientMode:false,esc:value=>String(value??''),price:()=>0,money:String,
+  DateFields:{show:value=>value||''},render(){},
+  document:{addEventListener(){},querySelector(){return null;}}
+ });
+ vm.runInContext(fs.readFileSync('web/action-lists.js','utf8'),context);
+ const lists=vm.runInContext('ActionLists',context);
+ lists.openStage('planned');
+ const html=lists.page();
+ assert.match(html,/al-order-lines-table/);
+ assert.match(html,/<th colspan="2" scope="rowgroup">\s+600007 · Zorgtaxi\s+<span class="al-production-title">Dubbelzijdige stickers<\/span><\/th>\s+<td><span class="badge al-production-state">[^<]+<\/span><\/td>\s+<td><div class="al-row-actions">/);
+ assert.match(html,/<td>600007-1<\/td><td>Lange omschrijving van een orderregel<\/td>\s+<td><span class="badge">In productie<\/span><\/td>\s+<td><button[^>]+>Openen<\/button><\/td>/);
+});
