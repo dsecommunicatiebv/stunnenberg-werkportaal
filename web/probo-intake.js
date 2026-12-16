@@ -43,6 +43,7 @@ const ProboIntake=(()=>{
     <p data-probo-search-status role="status"></p><div class="actions" data-probo-results></div>`:''}
    <label><span class="label">Probo-productcode</span><input class="field" data-probo-code maxlength="100" value="${esc(selectedCode)}"></label>
    <div class="actions"><button type="button" class="btn primary small" data-probo-load>Uitvoering ophalen</button>
+    <button type="button" class="btn small" data-probo-test>Verbinding testen</button>
     <a class="btn small" href="https://www.probo.nl/" target="_blank" rel="noopener noreferrer">Open Probo</a></div>
    <p data-probo-status role="status"></p><div data-probo-options></div>
    <label><span class="label">Aantal</span><input class="field" data-probo-qty type="number" min="1" value="${esc(value.qty||1)}"></label>
@@ -57,6 +58,22 @@ const ProboIntake=(()=>{
   const quoteButton=field('quote');
   const send=(path,choices)=>fetcher('/api/probo/'+path,{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({code:selectedCode,options:choices}),signal:AbortSignal.timeout(25000)});
+  const testButton=field('test');
+  testButton.onclick=async()=>{
+   if(busy)return;
+   busy=true;
+   testButton.disabled=true;
+   status.textContent='Probo-verbinding testen…';
+   try{
+    const response=await send('test',[]);
+    const result=await response.json();
+    if(!response.ok||result.connected!==true)throw Error(result.error||'De Probo-verbinding kon niet worden bevestigd.');
+    status.textContent='Verbinding in orde. Probo accepteert het token en geeft productgegevens terug.';
+   }catch(error){status.textContent=error.message;}finally{
+    testButton.disabled=false;
+    busy=false;
+   }
+  };
   if(workThirdParty){
    const search=field('search'),results=field('results'),message=field('search-status');
    const renderProducts=products=>{

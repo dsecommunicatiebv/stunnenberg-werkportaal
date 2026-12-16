@@ -1,24 +1,36 @@
 const proboOut=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const proboCode=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(value);
 const proboLabel=value=>String(value??'').slice(0,200);
-const authError='Probo weigert toegang. Controleer het API-token en de rechten in het Probo-account.';
-const normalizeToken=value=>typeof value==='string'?value.trim().replace(/^Basic\s+/i,''):'';
+function normalizeToken(value){
+ if(typeof value!=='string')return '';
+ return value.replace(/\p{Cf}/gu,'').trim().replace(/^Basic\p{White_Space}+/iu,'').replace(/\p{White_Space}/gu,'');
+}
+function upstreamError(status,operation){
+ console.warn('Probo',operation,'HTTP',status);
+ const error=[401,403].includes(status)
+  ?`Probo weigert toegang (HTTP ${status}). Controleer het API-token bij de bestelgegevens van Probo.`
+  :`Probo gaf HTTP ${status} terug bij deze aanvraag.`;
+ return proboOut({error},502);
+}
+function getProductData(path,token,fetcher){
+ return fetcher('https://api.proboprints.com/'+path,{
+  method:'GET',redirect:'manual',headers:{Authorization:'Basic '+token,Accept:'application/json'},signal:AbortSignal.timeout(20000)
+ });
+}
 const priceValue=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
 const searchText=value=>value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim();
-async function proboSearch(input,token,fetcher){
+async function proboCatalogue(input,token,fetcher,test){
  const query=typeof input?.query==='string'&&input.query.length<=100?searchText(input.query):'';
- if(query.length<2)return proboOut({error:'Vul minimaal twee letters of cijfers in.'},400);
- const response=await fetcher('https://api.proboprints.com/products?language=nl',{
-  redirect:'manual',headers:{Authorization:'Basic '+token,Accept:'application/json'},signal:AbortSignal.timeout(20000)
- });
- if([401,403].includes(response.status))return proboOut({error:authError},502);
- if(!response.ok)throw Error('catalogus');
+ if(!test&&query.length<2)return proboOut({error:'Vul minimaal twee letters of cijfers in.'},400);
+ const response=await getProductData('products?language=nl',token,fetcher);
+ if(!response.ok)return upstreamError(response.status,test?'verbindingstest':'catalogus');
  const result=await response.json();
- const products=Array.isArray(result)?result:result.products;
+ const products=Array.isArray(result)?result:result?.data??result?.products;
  if(!Array.isArray(products))throw Error('catalogus');
+ if(test)return proboOut({connected:true});
  const words=query.split(' ');
- const matches=products.filter(product=>proboCode(product?.code)).map(({code,name,label})=>
-  ({code,name:proboLabel(name||label||code)})).filter(({code,name})=>{
+ const matches=products.filter(product=>proboCode(product?.code)).map(({code,name,label,translations})=>
+  ({code,name:proboLabel(translations?.nl?.title||name||label||code)})).filter(({code,name})=>{
    const haystack=searchText(name+' '+code);
    return words.every(word=>haystack.includes(word));
   }).slice(0,25);
@@ -27,7 +39,7 @@ async function proboSearch(input,token,fetcher){
 
 export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.fetch(...args)){
  const url=new URL(request.url);
- const quote=url.pathname==='/api/probo/price',search=url.pathname==='/api/probo/search';
+ const quote=url.pathname==='/api/probo/price',search=url.pathname==='/api/probo/search',test=url.pathname==='/api/probo/test';
  if(!request.headers.get('oai-authenticated-user-id')||request.headers.get('oai-authenticated-user-email')?.toLowerCase()!=='arnoud@stunnenberg.nl')
   return proboOut({error:'Alleen de interne beheerder kan Probo-artikelen opvragen.'},403);
  if(request.method!=='POST')return proboOut({error:'Alleen POST.'},405);
@@ -38,7 +50,7 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
   const raw=await request.text();
   if(raw.length>16000)throw Error();
   input=JSON.parse(raw);
-  if(!search&&(!proboCode(input?.code)||!Array.isArray(input.options)||input.options.length>80||!input.options.every(option=>
+  if(!search&&!test&&(!proboCode(input?.code)||!Array.isArray(input.options)||input.options.length>80||!input.options.every(option=>
    proboCode(option?.code)&&(option.value===undefined||typeof option.value==='string'&&/^[0-9]+(?:[.,][0-9]+)?$/.test(option.value)&&option.value.length<20))))throw Error();
  }catch{return proboOut({error:'Controleer de Probo-productcode en opties.'},400);}
  const fallback=normalizeToken(env.PROBO_API_TOKEN);
@@ -50,8 +62,10 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
   token=fallback;
  }
  if(!token)return proboOut({error:'Vul het API-token in bij de bestelgegevens van Probo.'},503);
+ if(!/^[A-Za-z0-9._~+/-]+=*$/.test(token))
+  return proboOut({error:'Het API-token bij de bestelgegevens van Probo bevat ongeldige tekens.'},503);
  try{
-  if(search)return await proboSearch(input,token,fetcher);
+  if(search||test)return await proboCatalogue(input,token,fetcher,test);
   const options=input.options.map(({code,value})=>value===undefined?{code}:{code,value:value.replace(',','.')});
   const endpoint=quote?'price':'products/configure';
   const productInput={code:input.code};
@@ -64,12 +78,7 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
    method:'POST',redirect:'manual',headers:{Authorization:'Basic '+token,Accept:'application/json','Content-Type':'application/json'},
    body:JSON.stringify(payload),signal:AbortSignal.timeout(20000)
   });
-  if(response.status===401||response.status===403)
-   return proboOut({error:authError},502);
-  if(!response.ok){
-   console.warn('Probo',endpoint,'HTTP',response.status);
-   return proboOut({error:`Probo gaf HTTP ${response.status} terug bij deze aanvraag.`},502);
-  }
+  if(!response.ok)return upstreamError(response.status,endpoint);
   const result=await response.json(),product=result.products?.[0];
   if(quote){
    if(result.status!=='ok')throw Error();
@@ -97,7 +106,7 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
  }catch(error){
   const diagnostic=String(error?.message||'');
   const reason=/network connection lost|fetch failed|failed to fetch|connection refused|timed out|timeout|abort|internal error|outbound|egress|host not allowed|cannot make requests|invalid header|not a valid header|illegal invocation/i.exec(diagnostic)?.[0];
-  console.warn('Probo',quote?'prijs':'configuratie',error?.name||'Error',reason||'onbekend');
-  return proboOut({error:search?'De Probo-catalogus is tijdelijk niet bereikbaar.':'Probo kan deze uitvoering nu niet ophalen. Controleer de code of open Probo.'},502);
+  console.warn('Probo',test?'verbindingstest':search?'catalogus':quote?'prijs':'configuratie',error?.name||'Error',reason||'onbekend');
+  return proboOut({error:test?'De Probo-verbinding kon niet worden bevestigd.':search?'De Probo-catalogus is tijdelijk niet bereikbaar.':'Probo kan deze uitvoering nu niet ophalen. Controleer de code of open Probo.'},502);
  }
 }
