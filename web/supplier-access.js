@@ -2,6 +2,7 @@ const SupplierAccess=(()=>{
  const publicFields=['orderEmail','accountNumber','webshop','contact','phone'];
  const maskedFields=['password','apiToken'];
  const secretFields=['login',...maskedFields];
+ const proboRelationNumber=5475;
  const panels=new WeakMap();
  const field=(panel,name)=>panel.querySelector('[data-supplier-access-field="'+name+'"]');
  const status=panel=>panel.querySelector('[data-record-status]');
@@ -19,6 +20,39 @@ const SupplierAccess=(()=>{
   const result=await response.json();
   if(!response.ok)throw Object.assign(Error(result.error||'Bestelgegevens ophalen mislukt.'),{status:response.status});
   return result;
+ }
+ async function checkProbo(panel){
+  const state=panels.get(panel);
+  const notice=panel.querySelector('[data-probo-connection-status]');
+  if(!notice)return;
+  state.proboCheck?.abort();
+  const button=panel.querySelector('[data-supplier-access-test-probo]');
+  if(!state.hasApiToken){
+   state.proboCheck=null;
+   button.disabled=false;
+   notice.textContent='Er is geen API-token opgeslagen.';
+   return;
+  }
+  const check=new AbortController();
+  state.proboCheck=check;
+  button.disabled=true;
+  notice.textContent='Verbinding met Probo testen…';
+  try{
+   const response=await fetch('/api/probo/test',{
+    method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
+    body:'{}',signal:AbortSignal.any([check.signal,AbortSignal.timeout(25000)])
+   });
+   const result=await response.json();
+   if(!response.ok||result.connected!==true)throw Error(result.error||'De Probo-verbinding kon niet worden bevestigd.');
+   if(panel.isConnected&&state.proboCheck===check)notice.textContent='Probo-verbinding in orde. Het opgeslagen token werkt.';
+  }catch(reason){
+   if(panel.isConnected&&state.proboCheck===check)notice.textContent=reason.message||'De Probo-verbinding kon niet worden bevestigd.';
+  }finally{
+   if(state.proboCheck===check){
+    state.proboCheck=null;
+    button.disabled=false;
+   }
+  }
  }
  function setSecretsVisible(panel,visible){
   for(const name of maskedFields)field(panel,name).type=visible?'text':'password';
@@ -45,6 +79,7 @@ const SupplierAccess=(()=>{
   const state=panels.get(panel);
   state.revision=result.revision;
   state.loaded=true;
+  state.hasApiToken=result.hasApiToken===true;
   renderSource(panel,result.source);
   for(const name of publicFields){
    const input=field(panel,name);
@@ -76,7 +111,10 @@ const SupplierAccess=(()=>{
      await new Promise(resolve=>setTimeout(resolve,400));
     }
    }
-   if(panel.isConnected)loadPublic(panel,result);
+   if(panel.isConnected){
+    loadPublic(panel,result);
+    if(state.number===proboRelationNumber)void checkProbo(panel);
+   }
   }catch(reason){
    if(panel.isConnected){error(panel,reason.message);status(panel).textContent='';reload.hidden=false;}
   }finally{state.loading=false;}
@@ -108,8 +146,10 @@ const SupplierAccess=(()=>{
     <div class="actions">
      <button type="button" class="btn primary" data-supplier-access-save>Bestelgegevens opslaan</button>
      <button type="button" class="btn small" data-supplier-access-reveal hidden>Opgeslagen inloggegevens tonen</button>
+     ${Number(data.customer.number)===proboRelationNumber?'<button type="button" class="btn small" data-supplier-access-test-probo>Verbinding met Probo testen</button>':''}
     </div>
    </fieldset>
+   ${Number(data.customer.number)===proboRelationNumber?'<p class="note" data-probo-connection-status role="status"></p>':''}
    <details class="directory-supplier-source" hidden><summary>Geïmporteerde leveranciersgegevens</summary><p class="subtext">Dit is het Excel-bronoverzicht. Wijzig de actieve bestelgegevens in de velden hierboven.</p><div data-supplier-access-source></div></details>
    <p class="note" data-supplier-access-error role="alert" hidden></p>
    <button type="button" class="btn small" data-supplier-access-reload hidden>Opnieuw laden</button>
@@ -128,6 +168,7 @@ const SupplierAccess=(()=>{
   error(panel,'');
   try{
    if(button.hasAttribute('data-supplier-access-reload')){await load(panel);return;}
+   if(button.hasAttribute('data-supplier-access-test-probo')){await checkProbo(panel);return;}
    if(button.hasAttribute('data-supplier-access-reveal')){
     const password=field(panel,'password');
     if(password.type==='text'){
@@ -149,7 +190,11 @@ const SupplierAccess=(()=>{
    inputs.disabled=true;
    try{
     const result=await request(panel,'save',values);
-    if(panel.isConnected){loadPublic(panel,result);status(panel).textContent='Bestelgegevens opgeslagen';}
+    if(panel.isConnected){
+     loadPublic(panel,result);
+     status(panel).textContent='Bestelgegevens opgeslagen';
+     if(state.number===proboRelationNumber&&Object.hasOwn(values,'apiToken'))await checkProbo(panel);
+    }
    }finally{inputs.disabled=false;}
   }catch(reason){if(panel.isConnected)error(panel,reason.message);}
   finally{state.busy=false;button.disabled=false;}
@@ -162,8 +207,8 @@ const SupplierAccess=(()=>{
   else setSecretsVisible(panel,false);
  }
  document.addEventListener('click',e=>{
-  const button=e.target.closest?.('[data-supplier-access-save],[data-supplier-access-reveal],[data-supplier-access-reload]');
-  if(button?.hasAttribute?.('data-supplier-access-save')||button?.hasAttribute?.('data-supplier-access-reveal')||button?.hasAttribute?.('data-supplier-access-reload'))handle(button);
+  const button=e.target.closest?.('[data-supplier-access-save],[data-supplier-access-reveal],[data-supplier-access-reload],[data-supplier-access-test-probo]');
+  if(button)void handle(button);
  });
  return {render,hide,activate};
 })();
