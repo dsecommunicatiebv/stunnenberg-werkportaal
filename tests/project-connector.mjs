@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createProjectConnector} from '../server/project-connector.mjs';
 import {createApp,projectCreator,projectReader} from '../server/app.mjs';
-import {previewBytesLimit} from '../server/project-preview.mjs';
+import {createImportedProjectList,createProjectPreview,previewBytesLimit} from '../server/project-preview.mjs';
 
 const origin='https://app.stunnenberg.nl';
 const prefix='/api/internal/project-connector/';
@@ -13,6 +13,47 @@ const token='9'.repeat(64);
 const request=(path,{secret=token,body,preview=false}={})=>new Request(origin+prefix+path,{
  method:body?'POST':'GET',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json',...(preview?{'X-Projects-Preview':'1'}:{})},
  ...(body?{body:JSON.stringify(body)}:{})
+});
+
+test('imported order and planning use the same read-only folder and preview',async()=>{
+ const archiveKey='access:102:belettering:24032',orderNumber='526882',name='proef.pdf';
+ const parts=['• 2026','Proefklant','• 526','526882_project','• aangeleverd'];
+ const owner={user:{email:'arnoud@stunnenberg.nl'},accessToken:'owner-token'};
+ const document=Buffer.from('%PDF-1.7\n');
+ let supplied='\\\\stun-dcfs01\\projects$\\projects\\'+parts.join('\\');
+ const findOrder=async (key,token)=>{
+  assert.equal(token,owner.accessToken);
+  if(key===archiveKey)return {number:orderNumber,projectFolders:{supplied}};
+ };
+ let lists=0,previews=0;
+ const list=createImportedProjectList({findOrder,async readFolder(path){
+  lists++;
+  assert.deepEqual(path,parts);
+  return {entries:[{name,directory:false}],fileCount:1};
+ }});
+ const preview=createProjectPreview({findOrder,async readFile(path){
+  previews++;
+  assert.deepEqual(path,[...parts,name]);
+  return document;
+ }});
+ const get=()=>new Request(origin+'/api/orders/projects/imported?'+new URLSearchParams({archiveKey,folder:'supplied'}));
+ const post=(number=orderNumber)=>new Request(origin+'/api/orders/projects/preview',{
+  method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({orderNumber:number,archiveKey,name})
+ });
+ for(const screen of ['order','planning']){
+  const found=await list(get(),owner);
+  assert.equal((await found.json()).entries[0].name,name,screen);
+  assert.deepEqual(Buffer.from(await (await preview(post(),owner)).arrayBuffer()),document,screen);
+ }
+ assert.equal((await list(get(),{...owner,user:{email:'other@example.com'}})).status,403);
+ assert.equal((await preview(post('526917'),owner)).status,404);
+ supplied='\\\\another-server\\projects$\\projects\\'+parts.join('\\');
+ assert.equal((await list(get(),owner)).status,404);
+ assert.equal((await preview(post(),owner)).status,404);
+ supplied='P:\\Projects\\..\\buiten';
+ assert.equal((await list(get(),owner)).status,404);
+ assert.equal(lists,2);
+ assert.equal(previews,2);
 });
 
 test('project jobs require the machine token and reject an offline connector',async()=>{

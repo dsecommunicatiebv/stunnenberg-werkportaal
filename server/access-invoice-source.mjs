@@ -2,6 +2,7 @@ const archiveUrl='https://archive.invalid/';
 const statuses=new Set(['factuur','invoiced','gefactureerd','0-factuur','nulfactuur','zeroinvoice']);
 const cancelled=new Set(['vervallen','geannuleerd','verwijderd','cancelled','canceled','deleted','verloren']);
 const text=value=>String(value??'').trim();
+const orderText=value=>text(value).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 const status=value=>text(value).toLowerCase();
 const hasInvoice=value=>/^[1-9]\d*$/.test(text(value));
 
@@ -36,7 +37,7 @@ export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={},la
  }
 
  const [invoiceId,vatCode,vatPercentage,waitingForPO]=billing[key]||[];
- const subject=text(line.subject);
+ const subject=orderText(line.subject);
  const fixedService=Number(line.qty)===0&&/^(opmaak|dtp)\b/i.test(subject)&&/\bprijs\s+dtp\b/i.test(subject);
  const quantity=Number(line.qty)>0?Number(line.qty):fixedService?1:null;
  const override=task.accessInvoiceHourlyRateCents;
@@ -47,7 +48,7 @@ export function resolveAccessInvoiceSource(task,groups,billing,layoutRates={},la
   hoursHundredths/100:null;
  return {state:'linked',source:{
   planId:task.id,archiveKey:key,sourceOrderId:group.orderId,sourceLineId:line.sourceOrderregelId,
-  orderNumber:group.number,customerNumber:group.customerNumber,client:group.client,title:group.description,
+  orderNumber:group.number,customerNumber:group.customerNumber,client:group.client,title:orderText(group.description),
   subject,route:group.route,price:Number.isFinite(line.price)&&line.price>0?line.price:null,quantity,
   billingUnit:fixedService?'DTP-opdracht':'',hourlyRateCents,calculatedLayoutHours,
   sourceOplage:line.qty,po:purchaseOrder(header),customerReference:text(header.reference),orderContact:text(orderContacts[key]),poRequired:waitingForPO===true,

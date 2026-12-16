@@ -1,10 +1,10 @@
-// Historical orders use the archived MDB data and separately stored order edits.
+// Imported orders and their edits are loaded from Supabase.
 const AccessOrders=(()=>{
  let promise=null,data=null,error='',editsError='';
  async function read(){
   const response=await fetch('/api/orders/archive',{credentials:'same-origin',cache:'no-store'});
   const archive=await response.json();
-  if(!response.ok)throw Error(archive.error||'Historisch archief ophalen mislukt.');
+  if(!response.ok)throw Error(archive.error||'Orders ophalen mislukt.');
   return archive;
  }
  async function orderEdits(values){
@@ -35,7 +35,7 @@ const AccessOrders=(()=>{
  function groups(){return clientMode?[]:data?.groups||[];}
  function loadError(){
   if(error)return `<p class="subtext" role="alert">${esc(error)} <button type="button" class="textlink" data-orders-reload>Opnieuw proberen</button></p>`;
-  return promise&&!data?'<p class="subtext" role="status">Historische orders worden geladen…</p>':'';
+  return promise&&!data?'<p class="subtext" role="status">Orders worden geladen…</p>':'';
  }
  function editOrder(group){
   if(!group.key.startsWith('access:102:')||group.missingHead)return '';

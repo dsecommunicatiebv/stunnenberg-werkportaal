@@ -15,6 +15,39 @@ const formats={
 };
 const errorWithCode=(code)=>Object.assign(Error(code),{code});
 const json=(error,status)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
+const importedFolders=new Set(['supplied','photos','design','proofs']);
+const importedKey=/^access:102:(?:drij|belettering):\d{1,15}$/;
+
+async function importedParts(findOrder,key,folder,session,number){
+ if(!importedKey.test(key)||!importedFolders.has(folder))return null;
+ const order=await findOrder(key,session.accessToken);
+ if(!order||number!==undefined&&order.number!==number)return null;
+ const location=String(order.projectFolders?.[folder]??'').trim().replaceAll('/','\\').replace(/\\+$/,'');
+ return projectFolderParts(location.replace(/^\\\\stun-dcfs01\\projects\$\\projects(?=\\)/i,()=> 'P:\\Projects'));
+}
+
+function isProjectOwner(session){
+ return session.user?.email?.toLowerCase()==='arnoud@stunnenberg.nl'&&session.accessToken;
+}
+
+export function createImportedProjectList({findOrder,readFolder}){
+ return async (request,session)=>{
+  if(!isProjectOwner(session))return json('Alleen de interne beheerder kan projectmappen bekijken.',403);
+  if(request.method!=='GET')return json('Gebruik GET.',405);
+  const {searchParams}=new URL(request.url);
+  const key=searchParams.get('archiveKey')||'',folder=searchParams.get('folder')||'';
+  try{
+   const parts=await importedParts(findOrder,key,folder,session);
+   if(!parts?.length)return json('Bij deze order is geen locatie voor deze map op P: gekoppeld.',404);
+   if(!readFolder)return json('De P:-schijf is in deze omgeving nog niet aangesloten.',503);
+   const result=await readFolder(parts,{countOnly:searchParams.get('count')==='1'});
+   return Response.json(result,{headers:{'Cache-Control':'private, no-store'}});
+  }catch(error){
+   if(error.code==='ENOENT')return json('Deze projectmap is niet gevonden.',404);
+   return json(error.code==='PROJECTS_OFFLINE'?error.message:'De projectmap kon niet worden gelezen.',503);
+  }
+ };
+}
 
 function within(root,path){
  const difference=relative(root,path);
@@ -58,10 +91,10 @@ function mimeType(name,bytes){
  return type;
 }
 
-export function createProjectPreview({readFile,workspaceAccess}){
+export function createProjectPreview({readFile,workspaceAccess,findOrder}){
  return async (request,session)=>{
   const origin=new URL(request.url).origin;
-  if(session.user?.email?.toLowerCase()!=='arnoud@stunnenberg.nl'||!session.accessToken||request.headers.get('origin')!==origin)
+  if(!isProjectOwner(session)||request.headers.get('origin')!==origin)
    return json('Alleen de interne beheerder kan aangeleverde bestanden bekijken.',403);
   if(request.method!=='POST')return json('Gebruik POST.',405);
   if(!request.headers.get('content-type')?.startsWith('application/json'))return json('Ongeldige aanvraag.',415);
@@ -71,16 +104,22 @@ export function createProjectPreview({readFile,workspaceAccess}){
    /[\\/]/.test(name)||!projectFolderParts('P:\\Projects\\'+name))return json('Ongeldige order of bestandsnaam.',400);
   if(!Object.hasOwn(formats,extname(name).toLowerCase()))return json('Voor dit bestandstype is geen voorvertoning beschikbaar.',415);
   if(!readFile)return json('De P:-schijf is in deze omgeving nog niet aangesloten.',503);
-  const lookup=new Request(origin+'/api/cloud/production-state?number='+number);
-  const order=await workspaceAccess(lookup,session);
-  if(!order.ok)return json(order.status===404?'Deze order staat nog niet centraal.':'De gekoppelde ordermap kon niet worden gecontroleerd.',order.status);
-  const {records}=await order.json();
-  const header=records.find(record=>record.kind==='orderHeaders'&&String(record.data?.orderNumber)===number)?.data;
-  const entry=header?.workflowHistory?.findLast?.(event=>event.action==='orderProjectsChanged');
-  const location=String(entry?.locations?.supplied??header?.locAangeleverd??'').trim().replaceAll('/','\\').replace(/\\+$/,'');
-  const parts=projectFolderParts(location);
-  if(!parts)return json('Bij deze order is geen map Aangeleverd op P: gekoppeld.',404);
   try{
+   let parts;
+   if(input.archiveKey!==undefined){
+    if(typeof input.archiveKey!=='string')return json('Ongeldige order.',400);
+    parts=await importedParts(findOrder,input.archiveKey,'supplied',session,number);
+   }else{
+    const lookup=new Request(origin+'/api/cloud/production-state?number='+number);
+    const order=await workspaceAccess(lookup,session);
+    if(!order.ok)return json(order.status===404?'Deze order staat nog niet centraal.':'De gekoppelde ordermap kon niet worden gecontroleerd.',order.status);
+    const {records}=await order.json();
+    const header=records.find(record=>record.kind==='orderHeaders'&&String(record.data?.orderNumber)===number)?.data;
+    const entry=header?.workflowHistory?.findLast?.(event=>event.action==='orderProjectsChanged');
+    const location=String(entry?.locations?.supplied??header?.locAangeleverd??'').trim().replaceAll('/','\\').replace(/\\+$/,'');
+    parts=projectFolderParts(location);
+   }
+   if(!parts?.length)return json('Bij deze order is geen map Aangeleverd op P: gekoppeld.',404);
    const bytes=await readFile([...parts,name]);
    if(bytes.length>previewBytesLimit)throw errorWithCode('PROJECTS_FILE_TOO_LARGE');
    const type=mimeType(name,bytes);

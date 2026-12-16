@@ -65,7 +65,7 @@ const OrderProjects=(()=>{
   }));
  }
  function panel(header,planning,editable,orderLabel=''){
-  return `<section class="box order-projects" data-order-projects="${esc(header.orderNumber)}" data-projects-editable="${editable}">
+  return `<section class="box order-projects" data-order-projects="${esc(header.orderNumber)}" data-projects-archive-key="${esc(header.archiveKey||'')}" data-projects-editable="${editable}">
    <div class="actions order-project-toolbar" role="group" aria-label="Projectmappen">
     <strong>Projectmappen</strong>
     ${editable?'<button class="btn small" type="button" data-order-project-generate>Aanmaken</button>':''}
@@ -89,8 +89,10 @@ const OrderProjects=(()=>{
   </form>`,'Order '+number);
   sessions.set(document.querySelector('#order-projects-form'),{header,generate:true,history:structuredClone(header.workflowHistory)});
  }
- async function readFolder(path,{countOnly=false}={}){
-  const response=await fetch('/api/orders/projects?path='+encodeURIComponent(path)+(countOnly?'&count=1':''),{credentials:'same-origin',cache:'no-store'});
+ async function readFolder(path,{countOnly=false,archiveKey='',folder=''}={}){
+  const url=archiveKey?'/api/orders/projects/imported?'+new URLSearchParams({archiveKey,folder}):
+   '/api/orders/projects?path='+encodeURIComponent(path);
+  const response=await fetch(url+(countOnly?'&count=1':''),{credentials:'same-origin',cache:'no-store'});
   const reply=await response.json();
   if(!response.ok||!countOnly&&!Array.isArray(reply.entries))throw Error(reply.error||'De map kon niet worden gelezen.');
   return reply;
@@ -173,7 +175,7 @@ const OrderProjects=(()=>{
   try{
    const response=await fetch('/api/orders/projects/preview',{
     method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({orderNumber:String(header.orderNumber),name})
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({orderNumber:String(header.orderNumber),name,archiveKey:header.archiveKey})
    });
    if(!response.ok){
     const reply=await response.json().catch(()=>null);
@@ -226,16 +228,16 @@ const OrderProjects=(()=>{
   }
   for(const item of section.querySelectorAll('[data-order-project-folder]'))item.setAttribute('aria-expanded',String(item===button));
   panel.hidden=false;
-  const path=locations(header)[key];
-  if(!path){
+  const archiveKey=header.archiveKey,path=archiveKey?'':locations(header)[key];
+  if(!path&&!archiveKey){
    if(section.dataset.projectsEditable==='true')return pick(header,key);
    panel.textContent='Bij deze order is nog geen locatie gekoppeld aan '+folders[key]+'.';return;
   }
-  const heading=`<h3>${folders[key]}</h3><p class="subtext">${esc(path)}</p>
+  const heading=`<h3>${folders[key]}</h3>${path?`<p class="subtext">${esc(path)}</p>`:''}
    ${section.dataset.projectsEditable==='true'?`<button class="textlink" type="button" data-order-project-pick="${key}">Map wijzigen</button>`:''}`;
   panel.innerHTML=heading+'<p>Mapinhoud ophalen…</p>';
   try{
-   const reply=await readFolder(path);
+   const reply=await readFolder(path,{archiveKey,folder:key});
    if(!section.isConnected||button.getAttribute('aria-expanded')!=='true')return;
    openedCounts.add(button);
    showCount(button,reply);
@@ -262,7 +264,9 @@ const OrderProjects=(()=>{
   }
   const button=event.target.closest?.('[data-order-project-folder],[data-order-project-pick],[data-order-project-generate],[data-order-project-preview]');
   if(!button)return;
-  const section=button.closest('[data-order-projects]'),header=headerFor(section.dataset.orderProjects);
+  const section=button.closest('[data-order-projects]');
+  const {orderProjects:orderNumber,projectsArchiveKey:archiveKey}=section.dataset;
+  const header=archiveKey?{orderNumber,archiveKey}:headerFor(orderNumber);
   if(!header){
    const content=section.querySelector('[data-order-project-content]');
    content.hidden=false;

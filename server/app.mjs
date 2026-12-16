@@ -12,7 +12,7 @@ import {createAccessOrderEdits} from './access-order-edits.mjs';
 import {withCentralInvoiceBilling} from './customer-directory.mjs';
 import {createWorkInvoiceApi} from './work-invoices.mjs';
 import {createProjectConnector} from './project-connector.mjs';
-import {createProjectPreview,projectPreviewReader} from './project-preview.mjs';
+import {createImportedProjectList,createProjectPreview,projectPreviewReader} from './project-preview.mjs';
 import {createProductionCompletionMail} from './production-completion-mail.mjs';
 import {createQuoteTestMail} from './quote-test-mail.mjs';
 import {createWorker,orderProjectSubfolders} from '../worker/index.mjs';
@@ -56,8 +56,9 @@ export function projectCreator(directory){
 }
 export function createApp(config,{auth,assets={},data={},worker}={}){
  const projects=createProjectConnector(config.projectsConnectorToken);
+ const readProjectFolder=projectReader(config.projectsDir)??projects?.read;
  worker??=createWorker(assets,{...data,
-  projectFolders:projectReader(config.projectsDir)??projects?.read,
+  projectFolders:readProjectFolder,
   createProjectFolders:projectCreator(config.projectsDir)??projects?.create
  });
  const supplierAccess=createSupplierAccess(config,data);
@@ -75,7 +76,9 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
   return (await withCentralInvoiceBilling(config,response,session.accessToken)).json();
  }});
  const workspaceAccess=createWorkspaceAccess(config);
- const projectPreview=createProjectPreview({readFile:projectPreviewReader(config.projectsDir)??projects?.preview,workspaceAccess});
+ const projectPreview=createProjectPreview({readFile:projectPreviewReader(config.projectsDir)??projects?.preview,
+  workspaceAccess,findOrder:invoiceLookup.findOrder});
+ const importedProjectList=createImportedProjectList({readFolder:readProjectFolder,findOrder:invoiceLookup.findOrder});
  const quoteTestMail=createQuoteTestMail(config.quoteTestMail);
  const productionCompletionMail=createProductionCompletionMail(config);
  const planningAccess=createPlanningAccess(config,fetch,async(task,token)=>{
@@ -91,7 +94,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
   let result,cookies=[];
   try{
    const url=new URL(request.url);
-   if(url.pathname==='/healthz')result=new Response('ok');
+   if(url.pathname==='/healthz')result=new Response('ok',{headers:{'X-Werkportaal-Orderbron':'supabase-import-v1'}});
    else if(url.origin!==config.origin)result=json('Ongeldige host.',400);
    else if(url.pathname.startsWith('/api/internal/project-connector/'))result=projects?
     await projects.handle(request):json('De Windows-koppeling is nog niet ingesteld.',503);
@@ -107,6 +110,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
      const session=await auth.authenticate(request);cookies=session.setCookies;
      if(!session.user)result=url.pathname.startsWith('/api/')?json('Aanmelding vereist.',401):new Response(null,{status:303,headers:{Location:'/login?returnTo='+encodeURIComponent(url.pathname+url.search)}});
      else if(url.pathname==='/api/orders/projects/preview')result=await projectPreview(request,session);
+     else if(url.pathname==='/api/orders/projects/imported')result=await importedProjectList(request,session);
      else if(url.pathname==='/api/orders/archive/edits')result=await orderEdits.handle(request,session);
      else if(url.pathname==='/api/production-completion-mail')result=await productionCompletionMail(request,session);
      else if(url.pathname==='/api/quote-test-mail')result=await quoteTestMail(request,session);
