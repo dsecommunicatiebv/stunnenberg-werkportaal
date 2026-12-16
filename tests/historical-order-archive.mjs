@@ -79,6 +79,39 @@ test('a combined order is searchable by its number, route and year while retaini
  assert.equal(orders.search({query:'600001',year:2026}).length,0);
 });
 
+test('the order search waits for the imported header and keeps planning subjects out of its description',async()=>{
+ const archiveKey='access:102:belettering:24032',number='526882';
+ const title='beletteringen pand Elst (ex-Stronati)',subject='Verwijderen bestaande gevelbelettering';
+ const order={id:'59926',subject,price:680};
+ const group={key:archiveKey,number,route:'Belettering',client:'Voorbeeld',
+  description:subject,referenceTotal:3600,sources:[{generalDescription:title,orderDate:'2026-12-02T00:00'}],lines:[{id:'59926',order}]};
+ const handlers=new Map(),table={};
+ let resolveArchive;
+ const ctx=vm.createContext({
+  db:{plan:[{order:'526882-59926',orderNumber:number,accessArchiveKey:archiveKey,route:'Belettering',
+   subject:'Planner benoemt de afzonderlijke klus',date:'2027-01-04'}],orderHeaders:[],orders:[]},
+  view:'Orders zoeken',clientMode:false,window:{},esc:String,money:String,render(){},
+  document:{querySelector:()=>table,addEventListener:(type,fn)=>handlers.set(type,fn)},
+  CustomerBrands:{known:[],number:()=>1},
+  fetch:url=>url==='/api/orders/archive'?new Promise(resolve=>{resolveArchive=resolve;}):Response.json({edits:[]})
+ });
+ for(const script of ['date-fields.js','access-orders.js','order-search.js'])vm.runInContext(readFileSync('web/'+script,'utf8'),ctx);
+ const load=vm.runInContext('AccessOrders.ensure()',ctx);
+ const search=vm.runInContext('OrderSearch',ctx);
+ assert.equal(search.search({query:number}).length,0);
+ resolveArchive(Response.json({source:'MDB 102',sourceRun:'verified-import',report:{},groups:[group]}));
+ await load;
+ const results=search.search({query:number});
+ assert.equal(results.length,1);
+ assert.equal(results[0].description,title);
+ assert.equal(search.search({description:subject})[0].key,archiveKey);
+ const form={querySelector:selector=>({value:({'[name=query]':number,'[name=route]':'all'})[selector]??''})};
+ handlers.get('input')({target:{matches:()=>true,closest:()=>form}});
+ assert.match(table.innerHTML,/<td><strong>beletteringen pand Elst \(ex-Stronati\)<\/strong>/);
+ assert.match(table.innerHTML,/02-12-2026/);
+ assert.doesNotMatch(table.innerHTML,/Verwijderen bestaande|Planner benoemt|Alleen planning|04-01-2027/);
+});
+
 test('historical order details lead with sequence, description, status, line total and invoice',()=>{
  const group={key:'access:102:belettering:42',number:'526882',client:'Proefklant',route:'Belettering',
   description:'Testorder',referenceTotal:null,sources:[],lines:[

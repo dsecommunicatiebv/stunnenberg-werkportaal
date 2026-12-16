@@ -133,8 +133,6 @@ def main():
         })
     for group in groups.values():
         group['lines'].sort(key=lambda line: (line['order']['lineNumber'] or 0, int(line['id'])))
-        if not group['description']:
-            group['description'] = next((line['order']['subject'] for line in group['lines'] if line['order']['subject']), '')
     payload = {'source': 'MDB 102', 'sourceRun': args.run, 'groups': list(groups.values()), 'report': counts}
     plain = json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
     compressed = gzip.compress(plain, mtime=0)

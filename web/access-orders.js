@@ -24,6 +24,7 @@ const AccessOrders=(()=>{
   promise=Promise.all([read(),orderEdits().catch(reason=>{editsError=reason.message;return {edits:[]};})]).then(([archive,changes])=>{
    if(!Array.isArray(archive.groups)||!archive.report)throw Error('Orderexport heeft een ongeldig formaat.');
    for(const group of archive.groups){
+    if(archive.sourceRun)group.description=group.missingHead?'':group.sources[0]?.generalDescription||'';
     if(archive.source==='MDB 102')group.sources.push(...group.lines.map(line=>line.order));
    }
    const edits=new Map(changes.edits.map(edit=>[edit.key,edit]));
@@ -35,7 +36,7 @@ const AccessOrders=(()=>{
  function groups(){return clientMode?[]:data?.groups||[];}
  function loadError(){
   if(error)return `<p class="subtext" role="alert">${esc(error)} <button type="button" class="textlink" data-orders-reload>Opnieuw proberen</button></p>`;
-  return promise&&!data?'<p class="subtext" role="status">Orders worden geladen…</p>':'';
+  return promise&&!data?'<p class="subtext" role="status">Ordergegevens uit Supabase worden geladen…</p>':'';
  }
  function editOrder(group){
   if(!group.key.startsWith('access:102:')||group.missingHead)return '';
@@ -83,5 +84,5 @@ const AccessOrders=(()=>{
   if(clientMode)return;
   if(event.target.closest?.('[data-orders-reload]')){promise=null;data=null;error='';ensure();render();return;}
  });
- return {ensure,groups,loadError,editOrder};
+ return {ensure,groups,ready:()=>data!==null,loadError,editOrder};
 })();
