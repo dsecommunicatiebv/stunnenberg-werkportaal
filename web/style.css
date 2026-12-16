@@ -778,8 +778,10 @@ th.row-number,td.row-number{width:42px;min-width:36px;text-align:right;font-vari
 .third-contact dd {margin: 0; overflow-wrap: anywhere}
 #third-dossier-title {display: flex; align-items: flex-end; gap: 8px; margin-bottom: 14px}
 #third-dossier-title label {flex: 1; min-width: 0}
-.third-supplier{display:grid;gap:6px;max-width:28rem;margin-bottom:10px}
-.third-supplier .actions{margin:0}
+.third-supplier{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:6px;max-width:34rem;margin-bottom:10px}
+.third-supplier>.label{grid-column:1/-1}
+.third-supplier>.actions{display:flex;flex-wrap:nowrap;gap:6px;margin:0}
+.third-supplier>.field{width:100%;min-width:0}
 [data-third-direct] .third-line-fields {grid-template-columns: 5rem minmax(0, 1fr)}
 .third-line-fields {display: grid; grid-template-columns: 5rem minmax(12rem, 1fr) minmax(6rem, .22fr) minmax(7rem, .25fr); gap: 8px}
 .third-line-editor [data-third-part][hidden] {display: none}
