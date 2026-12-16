@@ -1,17 +1,29 @@
 const proboOut=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const proboCode=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(value);
 const proboLabel=value=>String(value??'').slice(0,200);
+const tokenPattern=/^[A-Za-z0-9._~+/-]+=*$/;
 function unwrapToken(value){
- const pairs={'"':'"',"'":"'",'“':'”','‘':'’'};
+ const pairs={'"':'"',"'":"'",'“':'”','‘':'’',[String.fromCharCode(96)]:String.fromCharCode(96)};
  const end=pairs[value[0]];
  return end&&value.endsWith(end)&&value.length>1?value.slice(1,-1).trim():value;
 }
 function normalizeToken(value){
  if(typeof value!=='string')return '';
- const header=unwrapToken(value.replace(/\p{Cf}/gu,'').trim());
+ let header=unwrapToken(value.replace(/\p{Cf}/gu,'').trim());
+ if(/^curl\s/i.test(header)){
+  const matches=[...header.matchAll(/(?:^|\s)(?:-H|--header)(?:\s+|=)(['"])Authorization[ \t]*:[ \t]*Basic[ \t]+([^"'\r\n]+)\1/gi)];
+  if(matches.length!==1)return header;
+  header=matches[0][2];
+ }
  const token=header.replace(/^Authorization[ \t]*:[ \t]*(?=Basic\p{White_Space})/iu,'')
   .replace(/^Basic\p{White_Space}+/iu,'');
- return unwrapToken(token).replace(/\p{White_Space}/gu,'');
+ return unwrapToken(token).replace(/\p{White_Space}/gu,'').replace(/%(2b|2f|3d)/gi,encoded=>decodeURIComponent(encoded));
+}
+function tokenFormat(token){
+ if(/^https?:\/\//i.test(token))return 'link';
+ if(/^curl/i.test(token))return 'commando';
+ if(/[^\x20-\x7e]/.test(token))return 'bijzondere tekens';
+ return 'tekens buiten het tokenformaat';
 }
 function upstreamError(status,operation){
  console.warn('Probo',operation,'HTTP',status);
@@ -70,8 +82,11 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
   token=fallback;
  }
  if(!token)return proboOut({error:'Vul het API-token in bij de bestelgegevens van Probo.'},503);
- if(!/^[A-Za-z0-9._~+/-]+=*$/.test(token))
-  return proboOut({error:'Het API-token bij de bestelgegevens van Probo bevat ongeldige tekens. Kopieer het token opnieuw uit Mijn Account → Gegevens en Voorkeuren → API Koppeling bij Probo.'},503);
+ if(!tokenPattern.test(token)){
+  const format=tokenFormat(token);
+  console.warn('Probo token lokaal geweigerd:',format);
+  return proboOut({error:`Het opgeslagen Probo-token bevat ongeldige tekens (${format}). Gebruik de tokenwaarde uit Mijn Account → Gegevens en Voorkeuren → API Koppeling bij Probo.`},503);
+ }
  try{
   if(search||test)return await proboCatalogue(input,token,fetcher,test);
   const options=input.options.map(({code,value})=>value===undefined?{code}:{code,value:value.replace(',','.')});

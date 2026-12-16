@@ -84,6 +84,13 @@ test('the signed-in Werkportaal uses only the stored Probo token for catalogue a
   'https://api.proboprints.com/products?language=nl',
   'https://api.proboprints.com/products?language=nl','https://api.proboprints.com/products/configure','https://api.proboprints.com/price'
  ]);
+ apiToken='curl --header "Authorization: Basic '+token+'" https://api.proboprints.com/products';
+ assert.deepEqual(await (await check()).json(),{connected:true});
+ apiToken='https://eu.pwpush.com/copy-example';
+ const link=await check();
+ assert.equal(link.status,503);
+ assert.match((await link.json()).error,/\(link\)/);
+ apiToken=token;
  proboStatus=403;
  const rejected=await check();
  assert.equal(rejected.status,502);
