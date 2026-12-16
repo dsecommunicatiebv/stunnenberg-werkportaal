@@ -41,12 +41,14 @@ const savedThird=reopened.run("db.requests.find(row=>row.type==='werk-derden'&&r
 assert.equal(savedThird.calculation.parts[0].purchase,25);
 assert.equal(savedThird.calculation.parts[0].supplierManual,'Probo');
 const editor=reopened.run("WorkThirdParty.editor(db.requests.find(row=>row.type==='werk-derden'&&row.standalonePurpose==='short'))");
-assert.match(editor,/<option selected>Probo<\/option>/);
-assert.match(editor,/<option >Print\.com<\/option>/);
-assert.match(editor,/data-third-probo\s*>Probo inlezen/);
-assert.match(editor,/data-third-printcom hidden>Print.com inlezen/);
+assert.match(editor,/data-third-probo>Probo<\/button>/);
+assert.match(editor,/data-third-printcom>Print\.com<\/button>/);
+assert.match(editor,/placeholder="Kies een andere leverancier"[^>]+value="Probo"/);
 assert.ok(editor.indexOf('name="qty"')<editor.indexOf('name="subject"'));
-assert.ok(editor.indexOf('name="subject"')<editor.indexOf('data-third-field="supplierManual"'));
+assert.ok(editor.indexOf('name="subject"')<editor.indexOf('id="third-supplier-label"'));
+assert.ok(editor.indexOf('id="third-supplier-label"')<editor.indexOf('data-third-probo'));
+assert.ok(editor.indexOf('data-third-probo')<editor.indexOf('data-third-printcom'));
+assert.ok(editor.indexOf('data-third-printcom')<editor.indexOf('placeholder="Kies een andere leverancier"'));
 assert.doesNotMatch(editor,/data-third-add|Prijsinvoer openen/);
 reopened.run("chooseCalculation('sign')");
 assert.match(reopened.nodes['#overlay'].innerHTML,/data-action="new-cloths"/);
@@ -58,7 +60,7 @@ const direct=boot(outsourced.stored);
 const directId=direct.run("db.requests.find(row=>row.type==='werk-derden'&&row.standalonePurpose==='short').id");
 const specDetails={open:false};
 const fields={
- supplierManual:{value:'Probo'},
+ supplierManual:{value:''},
  purchase:{value:''},
  memo:{value:'',maxLength:1500,closest:()=>specDetails}
 };
@@ -72,7 +74,8 @@ const directForm={
  hasAttribute:name=>name==='data-third-direct',
  elements:{qty:qtyField,subject:{value:'Decostof zonder frame'},description:{value:''},invoiceReference:{value:''},
   reviewed:{checked:false},orderCosts:{checked:false},manualTotal:{value:''}},
- querySelector:()=>responseStatus,
+ querySelector:selector=>selector==='[data-third-error]'?responseStatus:
+  selector.startsWith('[data-third-field=')?article.querySelector(selector):responseStatus,
  querySelectorAll:selector=>selector==='[data-third-part]'?[article]:[]
 };
 const article={isConnected:true,querySelector:selector=>fields[selector.match(/"([^"]+)"/)[1]],querySelectorAll:()=>Object.values(fields)};
@@ -80,15 +83,51 @@ const dialog={isConnected:true,addEventListener(){},setAttribute(){},showModal()
 direct.ctx.document.createElement=()=>dialog;
 direct.ctx.document.body.append=()=>{};
 direct.run(`ProboIntake.mount=(root,config)=>{
-  globalThis.proboInput=config.value;
+  globalThis.proboInput=config;
   config.onApply({purchase:17.84,qty:1,format:'150 × 200 cm',paper:'Decostof',productName:'Doek zonder frame',code:'deco-fabric'});
  };`);
 const proboButton={dataset:{},hasAttribute:name=>name==='data-third-probo',
  closest:selector=>selector==='#work-third-party-calc-form'?directForm:article};
 const proboTarget={closest:selector=>selector.startsWith('[data-third-add]')?proboButton:null};
 for(const handler of direct.events.click)handler({target:proboTarget});
-assert.equal(direct.run('proboInput.qty'),1);
+assert.equal(direct.run('proboInput.value.qty'),1);
+assert.equal(direct.run('proboInput.focusSearch'),true);
+assert.equal(fields.supplierManual.value,'Probo');
 assert.equal(Number(fields.purchase.value.replace(',','.')),17.84);
 assert.match(fields.memo.value,/Doek zonder frame · 150 × 200 cm · Decostof/);
 assert.equal(specDetails.open,true);
 assert.equal(dialog.isConnected,false);
+
+direct.run(`PrintApiIntake.mount=(root,config)=>{globalThis.printInput=config;};`);
+const printButton={...proboButton,hasAttribute:name=>name==='data-third-printcom'};
+const printTarget={closest:selector=>selector.startsWith('[data-third-add]')?printButton:null};
+for(const handler of direct.events.click)handler({target:printTarget});
+assert.equal(fields.supplierManual.value,'Print.com');
+assert.equal(fields.purchase.value,'');
+assert.equal(fields.memo.value,'');
+assert.equal(direct.run('printInput.source.customerInput.quickProductId'),'doeken-banners');
+assert.equal(direct.run('printInput.searchCatalogue'),true);
+
+const otherSupplierField=fields.supplierManual;
+otherSupplierField.value='Andere leverancier';
+otherSupplierField.closest=selector=>selector==='#work-third-party-calc-form'?directForm:null;
+otherSupplierField.matches=()=>false;
+otherSupplierField.hasAttribute=()=>false;
+for(const handler of direct.events.change||[])handler({target:otherSupplierField});
+assert.equal(direct.run('WorkThirdParty.read').call(null,directForm).parts[0].supplierName,'Andere leverancier');
+
+const customer=boot();
+customer.run(`
+ const order=Dossiers.create({client:'Testklant',customerNumber:1,title:'Doeken'});
+ const orderRow={id:'customer-cloth',subject:'Doeken',qty:1,route:'Belettering',status:'calc',calculation:{
+  articleBased:true,articles:[{articleId:'customer-article',workType:'werk-derden',description:'Peesdoek',calculation:{}}]}};
+ Dossiers.attach(orderRow,order.id);
+ db.requests.push(orderRow);
+`);
+const customerButton={dataset:{lineArticleEdit:'customer-article',lineArticleLine:'customer-cloth'},closest:()=>null};
+const customerClick={closest:selector=>selector.startsWith('[data-line-article-new]')?customerButton:null};
+for(const handler of customer.events.click)handler({target:customerClick});
+const customerEditor=customer.nodes['#overlay'].innerHTML;
+assert.match(customerEditor,/data-kind="werk-derden"/);
+assert.match(customerEditor,/data-third-probo>Probo<\/button>[\s\S]+data-third-printcom>Print\.com<\/button>[\s\S]+placeholder="Kies een andere leverancier"/);
+assert.match(customerEditor,/list="third-supplier-customer-article"/);

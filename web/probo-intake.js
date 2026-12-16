@@ -31,7 +31,7 @@ const ProboIntake=(()=>{
  ];
  const knownProducts=[...new Map(catalogGroups.flatMap(([,products])=>products.map(product=>[product.code,product]))).values()];
  const searchable=value=>value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim();
- function mount(root,{value,prior,onProgress=()=>{},onApply,workThirdParty=false,fetcher=fetch}){
+ function mount(root,{value,prior,onProgress=()=>{},onApply,workThirdParty=false,focusSearch=false,fetcher=fetch}){
   let selectedCode=prior?.code||'',options=structuredClone(prior?.options||[]),product=null,busy=false;
   let productName=prior?.productName||'',price=null,searchRequest=null;
   root.innerHTML=`<div class="pc-entry-list">
@@ -140,6 +140,7 @@ const ProboIntake=(()=>{
     message.textContent='';
    });
    field('search-button').onclick=find;
+   if(focusSearch)search.focus();
   }
   function report(){
    const rows=[['Probo-productcode',field('code').value],['Aantal',field('qty').value],

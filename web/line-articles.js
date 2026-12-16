@@ -198,10 +198,6 @@ const LineArticles=(()=>{
   form.querySelector('[name=workType]')?.focus();
  }
  const input=(key,label,value='',type='text')=>`<label><span class="label">${label}</span><input class="field" name="${key}" type="${type}" value="${esc(value)}" ${type==='text'?'maxlength="160"':''}></label>`;
- function suppliers(typeId,selected){
-  return '<option value="">Geen / handmatig</option>'+WorkThirdPartyCatalog.suppliers.filter(entry=>String(entry[1])===String(typeId))
-   .map(([id,,,label])=>`<option value="${esc(id)}" ${String(id)===String(selected)?'selected':''}>${esc(label)}</option>`).join('');
- }
  function externalSupplier(typeId,linkId){
   return WorkThirdPartyCatalog.suppliers.find(row=>String(row[0])===String(linkId)&&String(row[1])===String(typeId));
  }
@@ -209,10 +205,22 @@ const LineArticles=(()=>{
   const supplier=externalSupplier(typeId,supplierLinkId);
   return text(supplier?.[3]||(supplierLinkId?'':supplierManual||supplierName)).toLowerCase()==='probo';
  }
- function showExternalProbo(box){
-  const fields={};
-  for(const name of ['typeId','supplierLinkId','supplierManual'])fields[name]=box.querySelector('[name="'+name+'"]').value;
-  box.querySelector('[data-line-probo]').hidden=!isExternalProbo(fields);
+ function setExternalSupplier(box,name){
+  const input=box.querySelector('[name="supplierManual"]');
+  const previous=input.dataset.selectedSupplier;
+  const typeId=box.querySelector('[name="typeId"]').value;
+  const linked=WorkThirdPartyCatalog.suppliers.find(row=>String(row[1])===typeId&&row[3].trim().toLowerCase()===name.toLowerCase());
+  if(previous&&previous.toLowerCase()!==name.toLowerCase()){
+   box.querySelector('[name="purchase"]').value='0';
+   const memo=box.querySelector('[name="memo"]');
+   const oldMemo=proboConfigurations.get(box)?.memo;
+   if(oldMemo&&memo.value.trim().endsWith(oldMemo))memo.value=memo.value.trim().slice(0,-oldMemo.length).trim();
+   proboConfigurations.delete(box);
+  }
+  input.value=name;
+  input.dataset.selectedSupplier=name;
+  box.querySelector('[name="supplierLinkId"]').value=linked?.[0]??'';
+  if(linked?.[4]!=null)box.querySelector('[name="markup"]').value=linked[4];
  }
  function printSupplier(c,{price=false}={}){
   if(typeof PrintSuppliers==='undefined')return input('supplier','Leverancier',c.supplier);
@@ -351,9 +359,10 @@ const LineArticles=(()=>{
    ${input('description','Artikelomschrijving',article.description)}
    ${ext?`<label><span class="label">Productsoort</span><select class="field" name="typeId"><option value="">Kies productsoort</option>
     ${WorkThirdPartyCatalog.types.map(([id,label])=>`<option value="${esc(id)}" ${String(id)===String(f.typeId)?'selected':''}>${esc(label)}</option>`).join('')}</select></label>
-    <div class="article-print-supplier"><label><span class="label">Leverancier</span><select class="field" name="supplierLinkId">${suppliers(f.typeId,f.supplierLinkId)}</select></label>
-    <button type="button" class="btn primary small" data-line-probo ${isExternalProbo(f)?'':'hidden'}>Opvragen</button></div>
-    ${input('supplierManual','Leverancier handmatig',f.supplierManual||(!f.supplierLinkId?f.supplierName:''))}
+    <input type="hidden" name="supplierLinkId" value="${esc(f.supplierLinkId||'')}">
+    ${WorkThirdParty.supplierChooser(externalSupplier(f.typeId,f.supplierLinkId)?.[3]||f.supplierName||f.supplierManual||'',{
+     id:'third-supplier-'+article.articleId,field:'name="supplierManual"'
+    })}
     ${input('purchase','Inkoop (€)',f.purchase)}${input('markup','Opslag (%)',f.markup)}
     ${input('extraPurchase','Extra inkoop (€)',f.extraPurchase)}${input('extraMarkup','Opslag extra (%)',f.extraMarkup)}
     ${input('prepressHours','Prepressuren',Calculation.decimalText(f.prepressHours))}${input('prepressRate','Prepresstarief (€)',f.prepressRate)}`:
@@ -593,7 +602,7 @@ const LineArticles=(()=>{
   const dialog=printcomDialog('Uitvoering Probo'),prior=original.proboConfiguration;
   const originalState=JSON.stringify(original);
   ProboIntake.mount(dialog.querySelector('[data-options]'),{
-   workThirdParty:true,prior,
+   workThirdParty:true,focusSearch:true,prior,
    value:{qty:prior?.qty||row.qty,format:prior?.format,innerPaper:prior?.paper,purchase:original.purchase},
    onApply:({purchase,qty,format,paper,productName,price,rows,...configuration})=>{
     if(!form.isConnected||!box.isConnected||!writable(line(row.id))||
@@ -616,6 +625,28 @@ const LineArticles=(()=>{
      field('memo').value=combined;
      proboConfigurations.set(box,{...configuration,qty,format,paper,productName,memo});
     }
+    dialog.close();
+    refresh(form);
+   }
+  });
+ }
+ function openExternalPrintcom(form,box,row){
+  const original=readArticle(external,box);
+  const originalState=JSON.stringify(original.calculation);
+  const dialog=printcomDialog('Uitvoering Print.com');
+  dialog.querySelector('.pc-heading .actions').insertAdjacentHTML('afterbegin',
+   '<a class="btn small" href="https://app.print.com/" target="_blank" rel="noopener noreferrer">Open Print.com-app</a>');
+  WorkThirdParty.mountPrintcom(dialog.querySelector('[data-options]'),{
+   subject:original.description,qty:Number(row.qty),
+   apply:(purchase,specifications)=>{
+    if(!dialog.isConnected||!form.isConnected||!box.isConnected||!writable(line(row.id))||
+       JSON.stringify(readArticle(external,box).calculation)!==originalState)
+     throw Error('Het artikel is gewijzigd. Open de Print.com-uitvoering opnieuw.');
+    const memo=box.querySelector('[name="memo"]');
+    const combined=[memo.value.trim(),specifications.filter(Boolean).join(' · ')].filter(Boolean).join('\n\n');
+    if(combined.length>memo.maxLength)throw Error('Er past geen Print.com-uitvoering meer bij de huidige specificaties.');
+    box.querySelector('[name="purchase"]').value=Calculation.decimalText(purchase);
+    memo.value=combined;
     dialog.close();
     refresh(form);
    }
@@ -933,13 +964,19 @@ const LineArticles=(()=>{
    box.querySelector('[name=description]')?.focus();
    return;
   }
-  const priceButton=event.target.closest?.('[data-line-printcom],[data-line-probo]');
+  const priceButton=event.target.closest?.('[data-line-printcom],[data-third-probo],[data-third-printcom]');
   if(priceButton&&!priceButton.hidden){
    const form=priceButton.closest('#article-work-form'),row=line(form?.dataset.id);
    if(!writable(row))return;
    const box=priceButton.closest('[data-line-article-box]');
    try{
-    if(form.dataset.kind===external)openExternalProbo(form,box,row);
+    if(form.dataset.kind===external){
+     const probo=priceButton.hasAttribute('data-third-probo');
+     setExternalSupplier(box,probo?'Probo':'Print.com');
+     refresh(form);
+     if(probo)openExternalProbo(form,box,row);
+     else openExternalPrintcom(form,box,row);
+    }
     if(form.dataset.kind==='druk:print')openProducerInput(form,box,row,{edit:priceButton.hasAttribute('data-print-edit-link')});
    }catch(error){toast(error.message);}
    return;
@@ -1021,14 +1058,10 @@ const LineArticles=(()=>{
   const element=name=>box.querySelector('[name='+name+']');
   if(field.name==='typeId'){
    const product=WorkThirdPartyCatalog.types.find(row=>String(row[0])===field.value);
-   element('supplierLinkId').innerHTML=suppliers(field.value,'');
    if(product){element('purchase').value=product[2];element('markup').value=product[3];}
+   setExternalSupplier(box,element('supplierManual').value.trim());
   }
-  if(field.name==='supplierLinkId'){
-   const selected=WorkThirdPartyCatalog.suppliers.find(row=>String(row[0])===field.value);
-   if(selected&&selected[4]!=null)element('markup').value=selected[4];
-  }
-  if(form.dataset.kind===external&&['typeId','supplierLinkId'].includes(field.name))showExternalProbo(box);
+  if(form.dataset.kind===external&&field.name==='supplierManual')setExternalSupplier(box,field.value.trim());
   if(field.name==='supplier'&&printComponent(form.dataset.kind)){
    const other=box.querySelector('[data-line-other-supplier]');
    if(other)other.hidden=field.value!=='anders';
@@ -1058,7 +1091,6 @@ const LineArticles=(()=>{
  document.addEventListener('input',event=>{
   const form=event.target.closest?.('#article-work-form');
   if(form&&!clientMode){
-   if(form.dataset.kind===external&&event.target.name==='supplierManual')showExternalProbo(event.target.closest('[data-line-article-box]'));
    refresh(form);
   }
  });

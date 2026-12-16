@@ -19,7 +19,7 @@ const PrintApiIntake=(()=>{
   return undefined;
  }
  const titles={services:'WAT KUNNEN WIJ VOOR JE DOEN?',design:'OPMAAK',basics:'Aantal en formaat',paper:'Papier / materiaal',printing:'Bedrukking',finishing:'Afwerking',extras:'Extra’s',contact:'Contact en levering',review:'Alles naar wens?'};
- function mount(root,{customer,source,onSubmit,fetcher=fetch,pricing=null,onLink,onProgress}={}){
+ function mount(root,{customer,source,onSubmit,fetcher=fetch,pricing=null,onLink,onProgress,searchCatalogue=false}={}){
   const form=document.createElement('form');form.className='intake-wizard print-api-wizard';form.noValidate=true;root.replaceChildren(form);let product=null,options=structuredClone(source.customerInput?.printApi?.options||{}),current=pricing?'basics':'services',editing=false,busy=false;
   const d={...IntakeWizard.initial(source),services:source.customerInput?.services||['print'],phone:customer.phone||source.contactPhone||'',email:customer.email||source.contactEmail||'',contactName:customer.contactName||source.contactName||'',brand:customer.brand||source.brand||'',description:source.customerInput?.description||'',due:source.customerInput?.due||'',designInput:source.customerInput?.designInput||'check',cardVariants:source.customerInput?.cardVariants||1};
   const fields=step=>(product?.properties||[]).filter(p=>(pricing?pricingGroup(p):group(p))===step);
@@ -75,7 +75,26 @@ const PrintApiIntake=(()=>{
    if(pricing)return input;const r=IntakeWizard.record(input,customer);r.customerInput=input;r.qty=qty;r.format=input.format;r.material=input.material;r.description=selectedRows.map(([k,v])=>k+': '+v).join('\n')+(d.description?'\nAanvullende wensen: '+d.description:'');r.supplier='print.com';return r;
   }
   function unavailable(reason){if(pricing){form.innerHTML='<p role="alert">'+esc(reason)+'</p><button type="button" class="btn" data-pai-catalog>Uitvoering kiezen</button>';return;}form.innerHTML='<h2>'+esc(d.subject)+'</h2><p>'+esc(reason)+'</p><p>Je kunt dezelfde productwens als prijsaanvraag doorgeven.</p><button type="button" class="btn primary" data-pai-manual>Prijsaanvraag invullen</button>';}
-  async function load(sku=''){form.innerHTML='<p role="status">Beschikbare productopties ophalen…</p>';try{const response=await fetcher('/api/customer-quick/catalog?productId='+encodeURIComponent(source.customerInput.quickProductId)+(sku?'&sku='+encodeURIComponent(sku):''),{signal:AbortSignal.timeout(30000)}),data=await response.json();if(!response.ok||!data.available){unavailable(data.reason||'De productopties zijn nu niet beschikbaar.');return;}if(!data.product){if(data.products?.length===1)return load(data.products[0].sku);form.innerHTML='<h2>Kies de uitvoering</h2><p>Selecteer de uitvoering die bij je artikel past.</p>'+data.products.map(p=>'<button type="button" class="btn" data-pai-sku="'+esc(p.sku)+'">'+esc(PrintApiLanguage.execution(p)||d.subject)+'</button>').join('');return;}product=data.product;
+  function chooseExecution(products){
+   form.innerHTML=`<h2>Kies de uitvoering</h2>
+    ${searchCatalogue?'<label><span class="label">Zoeken in Print.com</span><input type="search" class="field" data-pai-search></label>':''}
+    <div class="actions" data-pai-products></div>`;
+   const choices=form.querySelector('[data-pai-products]');
+   const render=(term='')=>{
+    const words=normalize(term).split(' ').filter(Boolean);
+    const matches=products.filter(p=>words.every(word=>normalize([p.name,p.title,p.sku].filter(Boolean).join(' ')).includes(word)));
+    choices.innerHTML=matches.length?matches.map(p=>
+     '<button type="button" class="btn" data-pai-sku="'+esc(p.sku)+'">'+esc(PrintApiLanguage.execution(p)||d.subject)+'</button>'
+    ).join(''):'<p role="status">Geen producten gevonden.</p>';
+   };
+   render();
+   if(searchCatalogue){
+    const search=form.querySelector('[data-pai-search]');
+    search.addEventListener('input',()=>render(search.value));
+    search.focus();
+   }
+  }
+  async function load(sku=''){form.innerHTML='<p role="status">Beschikbare productopties ophalen…</p>';try{const response=await fetcher('/api/customer-quick/catalog?productId='+encodeURIComponent(source.customerInput.quickProductId)+(sku?'&sku='+encodeURIComponent(sku):''),{signal:AbortSignal.timeout(30000)}),data=await response.json();if(!response.ok||!data.available){unavailable(data.reason||'De productopties zijn nu niet beschikbaar.');return;}if(!data.product){if(!searchCatalogue&&data.products?.length===1)return load(data.products[0].sku);chooseExecution(data.products||[]);return;}product=data.product;
    for(const p of product.properties){
     const requested=pricing?.[p.slug],match=articleChoice(p,requested);
     if(match!==undefined&&options[p.slug]===undefined)options[p.slug]=match;

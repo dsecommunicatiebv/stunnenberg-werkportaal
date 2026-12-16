@@ -57,14 +57,47 @@ const WorkThirdParty=(()=>{
  const shortSuppliers=['Probo','Print.com'];
  const clothDescription='Doeken / banners met of zonder frame';
  const directEntry=r=>shortLine(r)&&r.calculation?.workThirdParty&&r.calculation.parts?.length<=1&&!r.calculation.parts[0]?.supplierLinkId;
+ function otherSuppliers(){
+  const names=new Map(WorkThirdPartyCatalog.suppliers.map(([, , ,name, ,number])=>[Number(number),name]));
+  for(const record of Object.values(purchasingRecords()||{})){
+   if(record.kind!=='company')continue;
+   const number=Number(record.customerNumber),values=record.values||{};
+   if(record.deleted||values.inactive||values.relationCreditorEnabled===false)names.delete(number);
+   else if(values.name&&(names.has(number)||values.relationCreditorEnabled===true))names.set(number,values.name);
+  }
+  return [...new Set(names.values())].filter(name=>name&&!shortSuppliers.some(supplier=>supplier.toLowerCase()===name.trim().toLowerCase()))
+   .sort((a,b)=>a.localeCompare(b,'nl'));
+ }
+ function supplierChooser(selected,{id,field}){
+  return `<div class="third-supplier">
+   <span class="label" id="${escText(id)}-label">Leverancier</span>
+   <div class="actions" role="group" aria-labelledby="${escText(id)}-label">
+    <button type="button" class="btn primary small" data-third-probo>Probo</button>
+    <button type="button" class="btn primary small" data-third-printcom>Print.com</button>
+   </div>
+   <input type="search" class="field" placeholder="Kies een andere leverancier" aria-label="Kies een andere leverancier"
+    list="${escText(id)}" ${field} data-selected-supplier="${escText(selected)}" value="${escText(selected)}" maxlength="160" autocomplete="off">
+   <datalist id="${escText(id)}">${otherSuppliers().map(name=>`<option value="${escText(name)}"></option>`).join('')}</datalist>
+  </div>`;
+ }
  function shortSupplier(p,direct=false){
-  const selected=p.supplierManual||p.supplierName;
+  const selected=p.supplierManual||p.supplierName||'';
+  if(direct)return supplierChooser(selected,{id:'third-supplier',field:'data-third-field="supplierManual"'});
   return `<div class="article-print-supplier">
    <label><span class="label">Leverancier</span><select class="field" data-third-field="supplierManual"><option value="">Kies een leverancier</option>
     ${shortSuppliers.map(name=>`<option ${name===selected?'selected':''}>${name}</option>`).join('')}</select></label>
-   <button type="button" class="btn primary small" data-third-probo ${selected==='Probo'?'':'hidden'}>${direct?'Probo inlezen':'Opvragen'}</button>
-   ${direct?`<button type="button" class="btn primary small" data-third-printcom ${selected==='Print.com'?'':'hidden'}>Print.com inlezen</button>`:''}
+   <button type="button" class="btn primary small" data-third-probo ${selected==='Probo'?'':'hidden'}>Opvragen</button>
   </div>`;
+ }
+ function setDirectSupplier(form,supplier,name){
+  const previous=supplier.dataset.selectedSupplier;
+  supplier.value=name;
+  supplier.dataset.selectedSupplier=name;
+  if(previous&&previous.toLowerCase()!==name.toLowerCase()){
+   form.querySelector('[data-third-field="purchase"]').value='';
+   form.querySelector('[data-third-field="memo"]').value='';
+  }
+  update(form);
  }
  function shortEntry(p){
   return `<div data-third-part>
@@ -379,12 +412,7 @@ const WorkThirdParty=(()=>{
   if(!form||clientMode)return;
   if(field.hasAttribute?.('data-third-select'))return selectArticle(form,field.value);
   if(form.hasAttribute('data-third-direct')){
-   if(field.dataset.thirdField==='supplierManual'){
-    form.querySelector('[data-third-probo]').hidden=field.value!=='Probo';
-    form.querySelector('[data-third-printcom]').hidden=field.value!=='Print.com';
-    form.querySelector('[data-third-field="purchase"]').value='';
-    form.querySelector('[data-third-field="memo"]').value='';
-   }
+   if(field.dataset.thirdField==='supplierManual')return setDirectSupplier(form,field,field.value.trim());
    return update(form);
   }
   const row=field.closest('[data-third-part]'),get=key=>row?.querySelector('[data-third-field="'+key+'"]');
@@ -420,17 +448,15 @@ const WorkThirdParty=(()=>{
  }
  function openShortSupplier(form,row,vendor){
   const field=key=>row.querySelector('[data-third-field="'+key+'"]');
-  if(!shortLine(currentLine(form.dataset.requestId))||field('supplierManual').value!==vendor)return;
-  const direct=form.hasAttribute('data-third-direct');
-  const qty=Number(form.elements.qty.value),subject=form.elements.subject.value.trim();
-  const status=form.querySelector('[data-third-error]');
-  if(direct&&(!Number.isSafeInteger(qty)||qty<1||!subject)){
-   status.textContent='Vul eerst het aantal en de artikelomschrijving in.';
-   status.hidden=false;
-   (Number.isSafeInteger(qty)&&qty>=1?form.elements.subject:form.elements.qty).focus();
-   return;
+  if(!shortLine(currentLine(form.dataset.requestId)))return;
+  const direct=form.hasAttribute('data-third-direct'),supplier=field('supplierManual');
+  if(supplier.value!==vendor){
+   if(!direct)return;
+   setDirectSupplier(form,supplier,vendor);
   }
-  status.hidden=true;
+  const qty=Number(form.elements.qty.value),subject=form.elements.subject.value.trim();
+  const validQty=Number.isSafeInteger(qty)&&qty>0;
+  form.querySelector('[data-third-error]').hidden=true;
   const originalPurchase=field('purchase').value;
   const dialog=document.createElement('dialog');
   dialog.className='pc-dialog';
@@ -444,6 +470,7 @@ const WorkThirdParty=(()=>{
   dialog.showModal();
   const root=dialog.querySelector('[data-options]');
   const apply=(purchase,specifications,copies)=>{
+   if(direct&&(!validQty||!subject))throw Error('Vul in Werk derden eerst het aantal en de artikelomschrijving in.');
    if(!dialog.isConnected||!row.isConnected||field('supplierManual').value!==vendor||field('purchase').value!==originalPurchase||
       (direct&&(Number(form.elements.qty.value)!==qty||form.elements.subject.value.trim()!==subject)))
     throw Error('De artikelgegevens zijn gewijzigd. Open de leveranciersuitvoering opnieuw.');
@@ -459,13 +486,18 @@ const WorkThirdParty=(()=>{
   };
   if(vendor==='Probo'){
    return ProboIntake.mount(root,{
-    workThirdParty:true,value:{qty:qty||1,purchase:originalPurchase},
+    workThirdParty:true,focusSearch:direct,value:{qty:validQty?qty:1,purchase:originalPurchase},
     onApply:({purchase,qty:copies,format,paper,productName,code})=>apply(purchase,
      code?[copies+' × '+(productName||code),format,paper]:[],copies)
    });
   }
-  PrintApiIntake.mount(root,{customer:{},source:{route:'Drukwerk',type:'doeken-banners',subject,qty,
-   customerInput:{quickProductId:'doeken-banners'}},pricing:{copies:qty,quantity:qty},
+  mountPrintcom(root,{subject,qty,apply});
+ }
+ function mountPrintcom(root,{subject,qty,apply}){
+  const copies=Number.isSafeInteger(qty)&&qty>0?qty:1;
+  return PrintApiIntake.mount(root,{customer:{},searchCatalogue:true,source:{route:'Drukwerk',type:'doeken-banners',
+   subject:subject||clothDescription,qty:copies,customerInput:{quickProductId:'doeken-banners'}},
+   pricing:{copies,quantity:copies},
    onSubmit:input=>PrintcomPrice.open({supplier:'print.com',productKind:input.printApi.productId,
     sku:input.printApi.sku,catalogOptions:input.printApi.options,technique:'auto'},proof=>
     apply(proof.total,[input.printApi.name,...input.printApi.rows.map(([label,value])=>label+': '+value)],input.qty))
@@ -478,6 +510,7 @@ const WorkThirdParty=(()=>{
   if(button.dataset.thirdEditLine)return editLine(currentLine(button.dataset.thirdEditLine));
   if(button.dataset.thirdBack)return dossier(Dossiers.get(button.dataset.thirdBack));
   const form=button.closest('#work-third-party-calc-form');
+  if(!form)return;
   if(button.hasAttribute('data-third-probo')||button.hasAttribute('data-third-printcom'))
    return openShortSupplier(form,button.closest('[data-third-part]'),button.hasAttribute('data-third-probo')?'Probo':'Print.com');
   const container=form.querySelector('[data-third-parts]');
@@ -593,8 +626,8 @@ const WorkThirdParty=(()=>{
    const data=read(form),ready=event.submitter?.value==='ready',qty=number(data.qty,'aantal');
    if(!qty||!data.subject||data.description.length>1000||data.invoiceReference.length>40)
     throw Error('Vul een positief aantal en een orderregelomschrijving in en controleer de overige velden.');
-   if(form.hasAttribute('data-third-direct')&&(!Number.isSafeInteger(qty)||!shortSuppliers.includes(data.parts[0]?.supplierManual)))
-    throw Error('Vul een geheel aantal in en kies Probo of Print.com als leverancier.');
+   if(form.hasAttribute('data-third-direct')&&(!Number.isSafeInteger(qty)||!data.parts[0]?.supplierManual))
+    throw Error('Vul een geheel aantal in en kies een leverancier.');
    if(form.querySelector('[data-third-identify]'))throw Error('Open eerst de prijsinvoer van het nieuwe artikel of verwijder het artikel.');
    const result=calculate(data);
    if(ready&&(!data.reviewed||!data.parts.length||result.final<=0||data.parts.some(p=>!p.subject||!p.typeName)))
@@ -620,5 +653,5 @@ const WorkThirdParty=(()=>{
    toast(ready?'Werk derden gecontroleerd en opgeslagen.':'Orderregel opgeslagen.');
   }catch(reason){error.textContent=reason.message;error.hidden=false;}
  });
- return {calculate,defaults,directEntry,editor,read,start,update,hasDossier,dossier,lineWork,lineWorkSelect,lineWorkFields,saveLineWork};
+ return {calculate,defaults,directEntry,supplierChooser,mountPrintcom,editor,read,start,update,hasDossier,dossier,lineWork,lineWorkSelect,lineWorkFields,saveLineWork};
 })();
