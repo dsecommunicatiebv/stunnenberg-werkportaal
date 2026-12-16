@@ -5,6 +5,7 @@ import {createSupplierAccess} from './supplier-access.mjs';
 import {createRosterStore} from './roster-store.mjs';
 import {createPersonnelAccessStore} from './personnel-access-store.mjs';
 import {createOrderArchive} from './order-archive.mjs';
+import {createImportedOrderLookup} from './imported-order-lookup.mjs';
 import {createPlanningAccess} from './planning-access.mjs';
 import {createWorkspaceAccess} from './workspace-read.mjs';
 import {createAccessInvoiceLookup} from './access-invoice-source.mjs';
@@ -66,7 +67,17 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
  const personnelAccess=config.personnelAccessGatewayKey?createPersonnelAccessStore(config):null;
  const orderArchive=createOrderArchive(config);
  const invoiceLookup=createAccessInvoiceLookup(orderArchive);
- const orderEdits=createAccessOrderEdits(config,invoiceLookup.findOrder);
+ const importedOrderLookup=createImportedOrderLookup(config);
+ const findImportedOrder=async (key,token)=>{
+  try{
+   const order=await importedOrderLookup.find(key,token);
+   if(order)return order;
+  }catch(error){
+   console.warn('Order rechtstreeks ophalen mislukt',error.status||error.name);
+  }
+  return invoiceLookup.findOrder(key,token);
+ };
+ const orderEdits=createAccessOrderEdits(config,findImportedOrder);
  const workInvoices=createWorkInvoiceApi(config,{lookup:invoiceLookup,orderEdits,async loadCustomer(number,session){
   const request=new Request(new URL('/api/directory/customer?number='+number,config.origin),{
    headers:{'oai-authenticated-user-id':session.user.id,'oai-authenticated-user-email':session.user.email.toLowerCase()}
@@ -77,8 +88,8 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
  }});
  const workspaceAccess=createWorkspaceAccess(config);
  const projectPreview=createProjectPreview({readFile:projectPreviewReader(config.projectsDir)??projects?.preview,
-  workspaceAccess,findOrder:invoiceLookup.findOrder});
- const importedProjectList=createImportedProjectList({readFolder:readProjectFolder,findOrder:invoiceLookup.findOrder});
+  workspaceAccess,findOrder:findImportedOrder});
+ const importedProjectList=createImportedProjectList({readFolder:readProjectFolder,findOrder:findImportedOrder});
  const quoteTestMail=createQuoteTestMail(config.quoteTestMail);
  const productionCompletionMail=createProductionCompletionMail(config);
  const planningAccess=createPlanningAccess(config,fetch,async(task,token)=>{
@@ -118,6 +129,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
      else if(url.pathname==='/api/orders/projects/preview')result=await projectPreview(request,session);
      else if(url.pathname==='/api/orders/projects/imported')result=await importedProjectList(request,session);
      else if(url.pathname==='/api/orders/archive/edits')result=await orderEdits.handle(request,session);
+     else if(url.pathname==='/api/orders/lookup')result=await importedOrderLookup.handle(request,session);
      else if(url.pathname==='/api/production-completion-mail')result=await productionCompletionMail(request,session);
      else if(url.pathname==='/api/quote-test-mail')result=await quoteTestMail(request,session);
      else if(url.pathname==='/api/work-invoices')result=await workInvoices(request,session);

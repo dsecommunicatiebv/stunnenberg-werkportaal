@@ -1,6 +1,28 @@
 // Imported orders and their edits are loaded from Supabase.
 const AccessOrders=(()=>{
  let promise=null,data=null,error='',editsError='';
+ const direct=new Map(),pending=new Map();
+ let orders=[];
+ function refreshGroups(){
+  const groups=new Map((data?.groups||[]).map(group=>[group.key,group]));
+  for(const rows of direct.values())for(const row of rows)groups.set(row.key,row);
+  orders=[...groups.values()];
+ }
+ function lookup(number){
+  if(clientMode||!(/^[1-9][0-9]{0,14}$/).test(number))return Promise.resolve([]);
+  if(direct.has(number))return Promise.resolve(direct.get(number));
+  if(pending.has(number))return pending.get(number);
+  const request=fetch('/api/orders/lookup?'+new URLSearchParams({number}),{credentials:'same-origin',cache:'no-store'})
+   .then(async response=>{
+    const result=await response.json();
+    if(!response.ok||!Array.isArray(result.groups))throw Error(result.error||'Order ophalen mislukt.');
+    direct.set(number,result.groups);
+    refreshGroups();
+    return result.groups;
+   }).finally(()=>pending.delete(number));
+  pending.set(number,request);
+  return request;
+ }
  async function read(){
   const response=await fetch('/api/orders/archive',{credentials:'same-origin',cache:'no-store'});
   const archive=await response.json();
@@ -29,11 +51,12 @@ const AccessOrders=(()=>{
    }
    const edits=new Map(changes.edits.map(edit=>[edit.key,edit]));
    data={...archive,groups:archive.groups.map(group=>applyEdit(group,edits.get(group.key)))};error='';
+   refreshGroups();
   }).catch(reason=>{error=reason.message||'Orderexport ophalen mislukt.';})
    .finally(()=>{if(!clientMode&&view==='Orders zoeken')render();});
   return promise;
  }
- function groups(){return clientMode?[]:data?.groups||[];}
+ function groups(){return clientMode?[]:orders;}
  function loadError(){
   if(error)return `<p class="subtext" role="alert">${esc(error)} <button type="button" class="textlink" data-orders-reload>Opnieuw proberen</button></p>`;
   return promise&&!data?'<p class="subtext" role="status">Ordergegevens uit Supabase worden geladen…</p>':'';
@@ -68,7 +91,10 @@ const AccessOrders=(()=>{
    const fields=new FormData(form);
    const edit=await orderEdits({key:form.dataset.key,revision:Number(form.dataset.revision),
     po:fields.get('po'),description:fields.get('description'),customerReference:fields.get('customerReference')});
-   data.groups=data.groups.map(group=>group.key===edit.key?applyEdit(group,edit):group);
+   const update=group=>group.key===edit.key?applyEdit(group,edit):group;
+   if(data)data.groups=data.groups.map(update);
+   for(const [number,rows] of direct)direct.set(number,rows.map(update));
+   refreshGroups();
    const title=form.closest('.drawer')?.querySelector('[data-order-preview-title]');
    if(title)title.textContent=edit.description;
    form.dataset.revision=String(edit.revision);
@@ -82,7 +108,7 @@ const AccessOrders=(()=>{
  });
  document.addEventListener('click',event=>{
   if(clientMode)return;
-  if(event.target.closest?.('[data-orders-reload]')){promise=null;data=null;error='';ensure();render();return;}
+  if(event.target.closest?.('[data-orders-reload]')){promise=null;data=null;error='';refreshGroups();ensure();render();return;}
  });
- return {ensure,groups,ready:()=>data!==null,loadError,editOrder};
+ return {ensure,lookup,groups,ready:()=>data!==null,loadError,editOrder};
 })();

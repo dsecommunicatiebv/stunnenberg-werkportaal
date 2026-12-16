@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 import {gunzipSync,gzipSync} from 'node:zlib';
 import {createOrderArchive} from '../server/order-archive.mjs';
+import {createImportedOrderLookup} from '../server/imported-order-lookup.mjs';
 import {createWorker} from '../worker/index.mjs';
 
 test('historical archive keeps the existing owner gate and validates compressed data',async()=>{
@@ -110,6 +111,41 @@ test('the order search waits for the imported header and keeps planning subjects
  assert.match(table.innerHTML,/<td><strong>beletteringen pand Elst \(ex-Stronati\)<\/strong>/);
  assert.match(table.innerHTML,/02-12-2026/);
  assert.doesNotMatch(table.innerHTML,/Verwijderen bestaande|Planner benoemt|Alleen planning|04-01-2027/);
+});
+
+test('a complete order number opens the Supabase order when the bulk archive is unavailable',async()=>{
+ const number='526882',key='access:102:belettering:24032',title='beletteringen pand Elst (ex-Stronati)';
+ const owner={user:{email:'arnoud@stunnenberg.nl'},accessToken:'test-session'};
+ const calls=[];
+ const lookup=createImportedOrderLookup({supabase:'https://test.invalid',publicKey:'test'},async (url,options)=>{
+  assert.equal(url.pathname,'/rest/v1/rpc/portal_lookup_imported_orders');
+  assert.equal(options.headers.Authorization,'Bearer test-session');
+  calls.push(JSON.parse(options.body));
+  return Response.json([{route:'belettering',header:{orderid:24032,ordernummer:526882,klantnaam:'Voorbeeld',
+   algemene_omschrijving:title,orderbedrag:3600,locaangeleverd:'P:\\Projects\\526882'},
+   lines:[{line:{orderregelid:59926,ordernummer:526882,orderregelomschrijving:'Verwijderen gevelbelettering'},
+    articles:[{artikelnummer:123}]}],edit:null}]);
+ });
+ const endpoint='https://test.invalid/api/orders/lookup?number='+number;
+ assert.equal((await lookup.handle(new Request(endpoint),{user:{email:'someone@example.com'}})).status,403);
+ const handlers=new Map(),table={};
+ const ctx=vm.createContext({
+  db:{plan:[],orders:[],orderHeaders:[]},view:'Orders zoeken',clientMode:false,window:{},URLSearchParams,esc:String,money:String,render(){},
+  document:{querySelector:()=>table,addEventListener:(type,fn)=>handlers.set(type,fn)},
+  fetch:url=>url.startsWith('/api/orders/lookup?')?lookup.handle(new Request('https://test.invalid'+url),owner):
+   Promise.reject(Error('Bulkarchief niet beschikbaar'))
+ });
+ for(const script of ['date-fields.js','access-orders.js','order-search.js'])vm.runInContext(readFileSync('web/'+script,'utf8'),ctx);
+ const form={querySelector:s=>({value:({'[name=query]':number,'[name=route]':'all'})[s]??''})};
+ handlers.get('input')({target:{matches:()=>true,closest:()=>form}});
+ await new Promise(resolve=>setImmediate(resolve));
+ const loaded=vm.runInContext(`OrderSearch.find('${key}')`,ctx);
+ assert.equal(loaded.description,title);
+ assert.equal(loaded.lines[0].order.accessDetails[0].data.artikelnummer,123);
+ assert.match(table.innerHTML,/beletteringen pand Elst \(ex-Stronati\)/);
+ const fromPlanning=await lookup.find(key,owner.accessToken);
+ assert.equal(fromPlanning.projectFolders.supplied,loaded.projectFolders.supplied);
+ assert.deepEqual(calls,[{p_number:number},{p_key:key}]);
 });
 
 test('historical order details lead with sequence, description, status, line total and invoice',()=>{

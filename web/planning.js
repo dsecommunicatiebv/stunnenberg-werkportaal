@@ -341,7 +341,11 @@ async function order(id,pdf=false){
  const p=find(id);
  if(!p)return;
  if(!pdf&&p.accessArchiveKey&&typeof AccessOrders!=='undefined'&&typeof OrderSearch!=='undefined'){
-  await AccessOrders.ensure();
+  if(!OrderSearch.find(p.accessArchiveKey)){
+   const number=String(p.orderNumber||p.order||'').split('-')[0];
+   await AccessOrders.lookup(number).catch(()=>[]);
+  }
+  if(!OrderSearch.find(p.accessArchiveKey))await AccessOrders.ensure();
   if(!OrderSearch.find(p.accessArchiveKey)){toast('Order ophalen mislukt.');return;}
   return OrderSearch.preview(p.accessArchiveKey);
  }
