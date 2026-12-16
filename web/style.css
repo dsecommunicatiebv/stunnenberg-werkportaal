@@ -643,14 +643,15 @@ th.row-number,td.row-number{width:42px;min-width:36px;text-align:right;font-vari
 
 .drawer:has(.order-edit-screen) { width: min(1120px, 100%); }
 .drawer:has(.order-preview-lines) { width: min(1440px, 100%); }
-.order-preview-lines { width: 100%; min-width: 39rem; table-layout: fixed; }
+.order-preview-lines { width: 100%; min-width: 48rem; table-layout: fixed; white-space: normal; }
 .order-preview-lines .order-preview-number { width: 5rem; }
 .order-preview-lines .order-preview-status { width: 9rem; }
 .order-preview-lines .order-preview-total { width: 9rem; }
 .order-preview-lines .order-preview-invoice { width: 10rem; }
 .order-preview-lines th, .order-preview-lines td { vertical-align: top; }
-.order-preview-lines tbody th { white-space: nowrap; }
+.order-preview-lines tbody th { text-align: center; white-space: nowrap; }
 .order-preview-lines td { overflow-wrap: anywhere; }
+.order-preview-description { display: block; white-space: normal; overflow-wrap: anywhere; }
 .order-preview-lines .money { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .order-preview-details { margin-top: .35rem; font-size: .85em; }
 .order-preview-details summary { cursor: pointer; }

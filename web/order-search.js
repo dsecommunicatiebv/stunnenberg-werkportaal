@@ -199,7 +199,7 @@ const OrderSearch=(()=>{
      row.accessDetails?.length?'Onderliggende brongegevens beschikbaar; nog geen overneembare calculatie':'Onderliggende calculatie niet beschikbaar';
     const label=typeof OrderLabels==='undefined'?'':OrderLabels.button(line.order,groupKey);
     const clipboard=typeof CalculationClipboard==='undefined'?'':CalculationClipboard.lookupButton(groupKey,line.id);
-    return `<tr><th scope="row">${number}</th><td><strong>${esc(description)}</strong>
+    return `<tr><th scope="row">${number}</th><td><strong class="order-preview-description">${esc(description)}</strong>
      <details class="order-preview-details"><summary>Regeldetails</summary>
       <p>${esc(row.qty??'Nog invullen')} / ${esc(row.format||'Nog invullen')}</p>
       ${vehicleText(row)}<p>${calculation}</p>${label}${clipboard}

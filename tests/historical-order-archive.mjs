@@ -95,6 +95,6 @@ test('historical order details lead with sequence, description, status, line tot
  vm.runInContext(`OrderSearch.preview('${group.key}')`,ctx);
  assert.match(html,/<th scope="col">Volgnr\.<\/th><th scope="col">Omschrijving<\/th><th scope="col">Status<\/th><th scope="col" class="money">Regeltotaal<\/th><th scope="col">Factuurnummer<\/th>/);
  assert.doesNotMatch(html,/interne-regel-7782[12]/);
- assert.match(html,/<th scope="row">4<\/th><td><strong>Voorzijde<\/strong>[\s\S]*?<td>Gefactureerd<\/td>\s*<td class="money">€ 125.50<\/td><td>20261234<\/td>/);
- assert.match(html,/<th scope="row">2<\/th><td><strong>Achterzijde<\/strong>[\s\S]*?<td>Order<\/td>\s*<td class="money">€ 0.00<\/td><td><\/td>/);
+ assert.match(html,/<th scope="row">4<\/th><td><strong class="order-preview-description">Voorzijde<\/strong>[\s\S]*?<td>Gefactureerd<\/td>\s*<td class="money">€ 125.50<\/td><td>20261234<\/td>/);
+ assert.match(html,/<th scope="row">2<\/th><td><strong class="order-preview-description">Achterzijde<\/strong>[\s\S]*?<td>Order<\/td>\s*<td class="money">€ 0.00<\/td><td><\/td>/);
 });
