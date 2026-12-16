@@ -25,3 +25,20 @@ test('planning uses the verified Microsoft session for shared reads and Access e
   ['/rest/v1/rpc/portal_write_access_planning',{p_id:'101',p_revision:3,p_data:plan.data,p_deleted:false}]
  ]);
 });
+
+test('the order planning read uses the current Supabase records without looking up historical invoice data',async()=>{
+ const plan={id:'active-1',done:true,accessArchiveKey:'access:102:belettering:24032',orderNumber:'526882'};
+ const calls=[];
+ const access=createPlanningAccess({supabase:'https://db.test.invalid',publicKey:'publishable'},async(url,request)=>{
+  assert.equal(url.pathname,'/rest/v1/rpc/portal_read_workspace_planning');
+  assert.equal(request.headers.Authorization,'Bearer verified-session');
+  return Response.json({records:[{id:plan.id,data:plan}],more:false});
+ },async task=>{calls.push(task.id);return {state:'open'};});
+ const session={user:{email:'arnoud@stunnenberg.nl'},accessToken:'verified-session'};
+ const url='https://app.test.invalid/api/cloud/read?kind=plan';
+ const current=await access(new Request(url+'&withoutInvoiceSource=1'),session);
+ assert.deepEqual((await current.json()).records[0].data,plan);
+ assert.deepEqual(calls,[]);
+ await access(new Request(url),session);
+ assert.deepEqual(calls,[plan.id]);
+});

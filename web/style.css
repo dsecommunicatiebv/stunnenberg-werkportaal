@@ -658,6 +658,10 @@ th.row-number,td.row-number{width:42px;min-width:36px;text-align:right;font-vari
 .order-preview-details { margin-top: .35rem; font-size: .85em; }
 .order-preview-details summary { cursor: pointer; }
 .order-preview-details p { margin: .35rem 0; }
+.order-current-plan { min-width: 39rem; white-space: normal; }
+.order-current-plan td { vertical-align: top; overflow-wrap: anywhere; }
+.order-current-plan td:first-child { white-space: nowrap; }
+.order-current-plan tbody tr:nth-child(odd) > td { background: #fff8dc; }
 .order-address-summary {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));

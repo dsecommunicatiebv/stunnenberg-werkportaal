@@ -159,6 +159,35 @@ function body(rs,ds){return `${mode==='dag'?`<div class="plan-day-layout"><secti
 function hoursOverview(n,d){const work=available(n,d),planned=used(n,d),free=work-planned,target=Number(db.planningTarget)||(typeof MasterData!=='undefined'?MasterData.get('planningTarget',80)/100:.8);return `<div class="plan-hours-strip ${n==='Luc'?'plan-hours-luc':''}"><strong>${esc(n)}</strong><span>Werkuren <b>${hour(work)}</b></span><span>Ingepland <b>${hour(planned)}</b></span><span class="${Number.isFinite(free)&&free<0?'overbook':''}">Beschikbaar <b>${hour(free)}</b></span><small>Plandoel ${Math.round(target*100)}%: ${hour(Number.isFinite(work)?work*target-planned:NaN)} ruimte</small></div>`;}
 function capacity(n,d){const usedH=used(n,d),cap=available(n,d),free=cap-usedH,abs=typeof PlanningCapacity!=='undefined'?PlanningCapacity.registrationsFor?.(n,d)||[]:db.absences.filter(a=>a.person===n&&a.date===d);if(!Number.isFinite(cap))return `<div class="capacity"><b>${esc(n)}</b><small>Werkuren / beschikbaarheid nog niet bekend · ingepland ${hour(usedH)}</small></div>`;return `<div class="capacity">${hoursOverview(n,d)}<div class="capacity-track"><i style="width:${Math.max(0,Math.min(100,cap>0?usedH/cap*100:usedH?100:0))}%;background:${free<0?'#b44f37':'#fac400'}"></i></div>${abs.length?'<small>'+abs.map(a=>`${a.kind} ${hour(a.hours)}`).join(', ')+'</small>':''}</div>`;}
 function state(p){const extra=(Number(p.overtimeHours)>0?'<span class="badge op-overtime">Overwerk '+hour(p.overtimeHours)+'</span>':'')+(Number(p.priorityRank)>0?'<span class="badge" title="'+esc(p.priorityNote||'')+'">Vaste dagprioriteit '+p.priorityRank+'</span>':'');return extra+(p.done?'<span class="badge approved">Gereed</span>':p.parked?'<span class="badge expired">Geparkeerd</span>':`<span class="badge ${p.proof==='in proef'?'sent':'calc'}">${p.proof==='in proef'?'In proef':p.proof==='proef OK'?'Proef OK':'Gepland'}</span>`);}
+function orderPanel(){
+ return '<section class="box" data-current-order-planning><h3>Actuele planning</h3><div aria-live="polite">Planregels ophalen…</div></section>';
+}
+async function hydrateOrderPanel(orderNumber,archiveKey=''){
+ const section=document.querySelector('[data-current-order-planning]');
+ const content=section?.querySelector('[aria-live]');
+ if(!content)return;
+ try{
+  const records=await CloudStorage.currentPlanning({centralOnly:true});
+  if(!section.isConnected)return;
+  const number=String(orderNumber);
+  const items=records.filter(task=>task&&
+   String(task.orderNumber||String(task.order||'').split('-')[0])===number&&
+   (task.accessArchiveKey||'')===archiveKey)
+   .sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||
+    String(a.start||'').localeCompare(String(b.start||''))||(Number(a.sort)||0)-(Number(b.sort)||0));
+  if(!items.length){content.textContent='Geen actuele planregels voor deze order.';return;}
+  content.innerHTML=`<div class="table-scroll"><table class="order-current-plan"><thead><tr>
+   <th scope="col">Werkdag</th><th scope="col">Afdeling</th><th scope="col">Activiteit</th>
+   <th scope="col">Medewerker(s)</th><th scope="col">Gepland</th><th scope="col">Status</th>
+   </tr></thead><tbody>${items.map(task=>`<tr>
+    <td>${esc(DateFields.show(task.date)||'—')}${task.start?` · ${esc(task.start)}`:''}</td><td>${esc(task.dept||'—')}</td>
+    <td>${esc(task.subject||task.action||'—')}${task.action&&task.subject&&task.action!==task.subject?`<small>${esc(task.action)}</small>`:''}</td>
+    <td>${esc(task.people?.join(', ')||'—')}</td><td>${hour(task.hours)}</td><td>${state(task)}</td>
+   </tr>`).join('')}</tbody></table></div>`;
+ }catch{
+  if(section.isConnected)content.textContent='De actuele planning kon niet worden opgehaald uit Supabase.';
+ }
+}
 function canComplete(task){
  return !!task&&!task.done&&!task.parked&&!task.deleted&&!task.deletedAt&&
   !/^(cancelled|canceled|geannuleerd|vervallen|verloren|deleted|verwijderd)$/i.test(String(task.status||'').trim())&&
@@ -545,7 +574,7 @@ function demoVehicleData(task){
  const sample=initial.find(p=>p.vehicleData&&p.order===task.order&&p.client===task.client&&p.vehicle===task.vehicle);
  return sample?.vehicleData;
 }
-return {showSaved,page,ensure,rows,open,days,available,used,hoursOverview,setDept,headerDate,department:()=>dept,proposalPage,selectLogisticsDate,nextOpenItem,canComplete,completionButton,demoVehicleData,dayLoad:departmentLoad};
+return {showSaved,page,ensure,rows,open,orderPanel,hydrateOrderPanel,days,available,used,hoursOverview,setDept,headerDate,department:()=>dept,proposalPage,selectLogisticsDate,nextOpenItem,canComplete,completionButton,demoVehicleData,dayLoad:departmentLoad};
 })();
 
 // Direct link after the Planning module has been initialised.

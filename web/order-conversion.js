@@ -163,12 +163,14 @@ const OrderConversion=(()=>{
    ${repairAction||clipboardAction||billingActions?`<div class="actions">${repairAction}${clipboardAction}${billingActions}</div>`:''}
    ${typeof BillingSetup==='undefined'?'':BillingSetup.summary?.(header,lines)||''}
    ${orderLines(header,lines,editable)}
+   ${typeof Planning==='undefined'?'':Planning.orderPanel()}
    ${typeof CreditNotes==='undefined'?'':CreditNotes.panel(header,editable)}
    ${header.instruction?`<p class="subtext">Interne afspraak · ${esc(header.instruction)}</p>`:''}
    ${typeof FoilPlanning==='undefined'?'':FoilPlanning.orderLinks((db.plan||[]).filter(p=>String(p.foilLayout?.orderNumber)===number))}
    </div>`,'','',orderHeading(header,number,title,lines,editable));
   if(addresses)OrderAddresses.hydrate(header,document.querySelector('[data-order-address-summary]'),editable,lines);
   if(typeof OrderProjects!=='undefined')OrderProjects.hydrate(header,document.querySelector('[data-order-projects]'));
+  if(typeof Planning!=='undefined')void Planning.hydrateOrderPanel(number);
  }
  document.addEventListener('click',event=>{
   const confirmation=event.target.closest?.('[data-billing-confirm-order]');

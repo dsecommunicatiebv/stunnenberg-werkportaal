@@ -15,7 +15,7 @@ export function createPlanningAccess(config,fetcher=fetch,invoiceLookup){
   }
   return plan;
  }
- async function rpc(name,token,args){
+ async function rpc(name,token,args,{includeInvoiceSource=true}={}){
   try{
    const response=await fetcher(new URL('/rest/v1/rpc/'+name,config.supabase),{
     method:'POST',headers:{'Content-Type':'application/json',apikey:config.publicKey,Authorization:'Bearer '+token},
@@ -23,7 +23,7 @@ export function createPlanningAccess(config,fetcher=fetch,invoiceLookup){
    });
    const result=await response.json();
    if(response.ok){
-    if(name==='portal_read_workspace_planning'&&Array.isArray(result.records)){
+    if(includeInvoiceSource&&name==='portal_read_workspace_planning'&&Array.isArray(result.records)){
      result.records=await Promise.all(result.records.map(async record=>record.deleted?record:
       {...record,data:await withInvoiceSource(record.data,token)}));
     }else if(name==='portal_write_access_planning'&&result.data){
@@ -60,7 +60,8 @@ export function createPlanningAccess(config,fetcher=fetch,invoiceLookup){
   if(read){
    const offset=Number(url.searchParams.get('offset')||0);
    if(!Number.isInteger(offset)||offset<0||offset>100000)return json({error:'Ongeldige pagina.'},400);
-   return rpc('portal_read_workspace_planning',session.accessToken,{p_offset:offset});
+   return rpc('portal_read_workspace_planning',session.accessToken,{p_offset:offset},
+    {includeInvoiceSource:url.searchParams.get('withoutInvoiceSource')!=='1'});
   }
   const {accessInvoiceSource,accessInvoiceStatus,...data}=payload.data;
   const draft=data.accessInvoiceDraft;

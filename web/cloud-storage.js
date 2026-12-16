@@ -53,7 +53,7 @@ const CloudStorage=(()=>{
  }
  function snapshot(source=db){const clean=typeof QuickCalculations==='undefined'?source:QuickCalculations.persistentSnapshot(source),records=new Map();for(const kind of kinds){const rows=arrays.has(kind)?(clean[kind]||[]).map(data=>[data.id,data]):Object.entries(clean[kind]||{});for(const [id,data] of rows)if(id&&data&&managed(kind,data,clean,id)){const value=structuredClone(data);if(kind==='plan')value.central=true;const key=recordKey(kind,id);records.set(key,restoreOrderFormatting({id:String(id),kind,data:value,deleted:false},baseline.get(key)));}}return records;}
  async function signature(record){return stamp({data:record.data,deleted:record.deleted});}
- async function api(action,payload){const path=action==='read'?'read?kind='+encodeURIComponent(payload.kind)+'&offset='+payload.offset:action;const post=!['read','status','quote-link-updates'].includes(action)&&!action.startsWith('production-state?');const r=await fetch('/api/cloud/'+path,{method:post?'POST':'GET',credentials:'same-origin',cache:'no-store',...(post?{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'Centrale opslag is niet bereikbaar.'),{status:r.status});return data;}
+ async function api(action,payload){const path=action==='read'?'read?kind='+encodeURIComponent(payload.kind)+'&offset='+payload.offset+(payload.withoutInvoiceSource?'&withoutInvoiceSource=1':''):action;const post=!['read','status','quote-link-updates'].includes(action)&&!action.startsWith('production-state?');const r=await fetch('/api/cloud/'+path,{method:post?'POST':'GET',credentials:'same-origin',cache:'no-store',...(post?{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'Centrale opslag is niet bereikbaar.'),{status:r.status});return data;}
  async function remote(){
   const pages=await Promise.all(kinds.map(async kind=>{
    const records=[];
@@ -91,15 +91,17 @@ const CloudStorage=(()=>{
    repaint();
   }
  }
- async function currentPlanning(){
+ async function currentPlanning({centralOnly=false}={}){
   const rows=new Map();
   for(let offset=0;;offset+=50){
-   const page=await api('read',{kind:'plan',offset});
+   const page=await api('read',{kind:'plan',offset,withoutInvoiceSource:centralOnly});
    for(const record of page.records)rows.set(String(record.id),record);
    if(!page.more)break;
   }
+  const central=[...rows.values()].filter(row=>!row.deleted).map(row=>row.data);
+  if(centralOnly)return central;
   const local=(db.plan||[]).filter(row=>!rows.has(String(row.id))&&!row.central);
-  return [...local,...[...rows.values()].filter(row=>!row.deleted).map(row=>row.data)];
+  return [...local,...central];
  }
  async function refreshOrderProduction(number){
   if(clientMode)throw Error('Alleen medewerkers kunnen de centrale order openen.');

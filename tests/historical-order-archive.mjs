@@ -98,3 +98,32 @@ test('historical order details lead with sequence, description, status, line tot
  assert.match(html,/<th scope="row">4<\/th><td><strong class="order-preview-description">Voorzijde<\/strong>[\s\S]*?<td>Gefactureerd<\/td>\s*<td class="money">€ 125.50<\/td><td>20261234<\/td>/);
  assert.match(html,/<th scope="row">2<\/th><td><strong class="order-preview-description">Achterzijde<\/strong>[\s\S]*?<td>Order<\/td>\s*<td class="money">€ 0.00<\/td><td><\/td>/);
 });
+
+test('the order opens current Supabase planning immediately and isolates the matching order',async()=>{
+ const archiveKey='access:102:belettering:24032';
+ const group={key:archiveKey,number:'526882',client:'Proefklant',route:'Belettering',
+  description:'Testorder',referenceTotal:null,lines:[],sources:[]};
+ const content={};
+ const section={isConnected:true,querySelector:()=>content};
+ const make=(subject,extra={})=>({subject,orderNumber:'526882',accessArchiveKey:archiveKey,
+  date:'2026-12-16',dept:'Studio',people:['Luc'],hours:1,action:'Prepress',...extra});
+ let html,resolveFetch;
+ const called=[];
+ const ctx=vm.createContext({
+  db:{plan:[make('Oude lokale regel')],orders:[],orderHeaders:[]},clientMode:false,window:{},
+  document:{querySelector:()=>section,addEventListener(){}},
+  AccessOrders:{groups:()=>[group]},
+  CloudStorage:{currentPlanning(options){called.push(options.centralOnly);return new Promise(resolve=>{resolveFetch=resolve;});}},
+  DateFields:{show:value=>value},esc:String,showModal(title,body){html=body;}
+ });
+ for(const script of ['order-search.js','planning.js'])vm.runInContext(readFileSync('web/'+script,'utf8'),ctx);
+ vm.runInContext(`OrderSearch.preview('${archiveKey}')`,ctx);
+ assert.match(html,/Actuele planning/);
+ assert.doesNotMatch(html,/Historische planning/);
+ assert.deepEqual(called,[true]);
+ resolveFetch([make('Actuele planregel'),make('Andere route',{accessArchiveKey:'access:102:drij:24032'}),
+  make('Andere order',{orderNumber:'526917'}),make('Centrale order met hetzelfde nummer',{accessArchiveKey:undefined})]);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(content.innerHTML,/Actuele planregel/);
+ assert.doesNotMatch(content.innerHTML,/Oude lokale regel|Andere route|Andere order|Centrale order met hetzelfde nummer/);
+});
