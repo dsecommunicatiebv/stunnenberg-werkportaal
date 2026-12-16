@@ -642,15 +642,30 @@ th.row-number,td.row-number{width:42px;min-width:36px;text-align:right;font-vari
 
 
 .drawer:has(.order-edit-screen) { width: min(1120px, 100%); }
-.drawer:has(.order-preview-lines) { width: min(1440px, 100%); }
+.drawer:has(.order-preview-screen) { width: min(1440px, 100%); }
+.order-preview-screen { display: grid; gap: .75rem; }
+.order-preview-screen > .box { margin: 0; padding: .8rem 1rem; }
+.order-preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.order-preview-toolbar h3 { margin: 0 auto 0 0; }
+.order-preview-toolbar .actions { margin: 0; }
+.order-preview-title { font-weight: 700; color: var(--ink); }
+.order-preview-edit summary { cursor: pointer; font-weight: 700; }
+.order-preview-edit[open] form { margin-top: .75rem; }
+.drawer:has(.order-preview-screen) .al-progress-dossier > strong,
+.drawer:has(.order-preview-screen) .al-progress-steps:not(:has([aria-current], .done)) { display: none; }
+.drawer:has(.order-preview-screen) .al-progress-top { margin-bottom: 0; }
+.drawer:has(.order-preview-screen) .al-progress-top:has(+ .al-progress-steps :is([aria-current], .done)) { margin-bottom: .25rem; }
 .order-preview-lines { width: 100%; min-width: 48rem; table-layout: fixed; white-space: normal; }
 .order-preview-lines .order-preview-number { width: 5rem; }
 .order-preview-lines .order-preview-status { width: 9rem; }
 .order-preview-lines .order-preview-total { width: 9rem; }
 .order-preview-lines .order-preview-invoice { width: 10rem; }
 .order-preview-lines th, .order-preview-lines td { vertical-align: top; }
+.order-preview-lines :is(th, td), .order-current-plan :is(th, td) { padding-block: .45rem; }
 .order-preview-lines tbody > tr > :is(th, td) { background: #fff; }
 .order-preview-lines tbody > tr:nth-child(odd) > :is(th, td) { background: #fff8dc; }
+.order-preview-lines tbody > tr:target > :is(th, td) { background: #fff0ae; }
+.order-preview-lines tr { scroll-margin-block-start: 1rem; }
 .order-preview-lines tbody th { text-align: center; white-space: nowrap; }
 .order-preview-lines td { overflow-wrap: anywhere; }
 .order-preview-description { display: block; white-space: normal; overflow-wrap: anywhere; }

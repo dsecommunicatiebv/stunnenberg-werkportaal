@@ -181,37 +181,63 @@ const OrderSearch=(()=>{
   }
   return preview(key);
  }
+ function previewSequence(line,index){
+  const row=line.order||{},sequence=Number(row.lineNumber||row.volgnr||row.volgnummer);
+  return Number.isSafeInteger(sequence)&&sequence>0?sequence:index+1;
+ }
  function previewLines(lines,groupKey){
   return `<div class="table-scroll"><table class="order-preview-lines">
    <colgroup><col class="order-preview-number"><col><col class="order-preview-status"><col class="order-preview-total"><col class="order-preview-invoice"></colgroup>
    <thead><tr><th scope="col">Volgnr.</th><th scope="col">Omschrijving</th><th scope="col">Status</th><th scope="col" class="money">Regeltotaal</th><th scope="col">Factuurnummer</th></tr></thead>
    <tbody>${lines.map((line,index)=>{
     const row=line.order||{};
-    const sequence=Number(row.lineNumber||row.volgnr||row.volgnummer);
-    const number=Number.isSafeInteger(sequence)&&sequence>0?sequence:index+1;
+    const number=previewSequence(line,index);
     const description=lineTexts(row)[0]||line.activities?.[0]?.subject||'Nog invullen';
     const status=norm(row.status)==='factuur'?'Gefactureerd':statusText(row.status)||'—';
     const amount=[row.price,row.orderregelBedrag,row.regeltotaal].find(value=>value!==null&&value!==undefined&&
      String(value).trim()!==''&&Number.isFinite(Number(value)));
     const invoice=[row.invoiceNumber,row.factuurnummer,row.invoice].map(value=>String(value??'').trim())
      .find(value=>/^(?:[a-z]{0,12}[-/ ]*)?\d[\w/-]*$/i.test(value)&&!/^0+(?:-factuur)?$/i.test(value));
-    const calculation=calculationSource(line)?'Bestaande onderdelen beschikbaar; opnieuw controleren':
-     row.accessDetails?.length?'Onderliggende brongegevens beschikbaar; nog geen overneembare calculatie':'Onderliggende calculatie niet beschikbaar';
     const articles=(row.accessDetails||[]).map(entry=>entry.data).filter(data=>data?.artikel_omschrijving);
     const articleList=articles.length?`<ul aria-label="Artikelen">${articles.map(article=>
      `<li>${esc(clean(article.artikel_omschrijving))}${article.werksoort?' · '+esc(clean(article.werksoort)):''}</li>`).join('')}</ul>`:'';
     const label=typeof OrderLabels==='undefined'?'':OrderLabels.button(line.order,groupKey);
     const clipboard=typeof CalculationClipboard==='undefined'?'':CalculationClipboard.lookupButton(groupKey,line.id);
-    return `<tr><th scope="row">${number}</th><td><strong class="order-preview-description">${esc(description)}</strong>
-     <details class="order-preview-details"><summary>Regeldetails</summary>
-      <p>${esc(row.qty??'Nog invullen')} / ${esc(row.format||'Nog invullen')}</p>
-      ${vehicleText(row)}<p>${calculation}</p>${articleList}${label}${clipboard}
-     </details></td><td>${esc(status)}</td>
+    const dimensions=[Number(row.qty)>0?'Aantal '+esc(row.qty):'',row.format?esc(row.format):''].filter(Boolean).join(' · ');
+    const details=(dimensions?`<p>${dimensions}</p>`:'')+vehicleText(row)+articleList+label+clipboard;
+    return `<tr id="order-preview-line-${index}"><th scope="row">${number}</th><td><strong class="order-preview-description">${esc(description)}</strong>
+     ${details?`<details class="order-preview-details"><summary>Regeldetails</summary>${details}</details>`:''}</td><td>${esc(status)}</td>
      <td class="money">${amount===undefined?'—':money(Number(amount))}</td><td>${esc(invoice||'')}</td></tr>`;
    }).join('')}</tbody></table></div>`;
  }
- function preview(key){if(clientMode)return;const g=find(key);if(!g)return;if(typeof ActionLists!=='undefined')ActionLists.trackOrder(g.number,{client:g.client,title:g.description,reference:g.documentNumber});showModal('Order '+(g.documentNumber||g.number),`<section class="box"><h3>${esc(g.description)}</h3>${g.partial?'<p class="note">Voor dit dossier is geen volledige orderkop beschikbaar. De gekoppelde regels en facturen staan hieronder.</p>':''}<p>${esc(g.client)} · ${g.route} · ${g.lines.length} regel(s)</p>${typeof OrderLabels==='undefined'?'':'<div class="actions">'+OrderLabels.orderButton(g.number,g.key)+'</div>'}${typeof AccessOrders==='undefined'?'':AccessOrders.editOrder?.(g)||''}${g.referenceTotal!==null?`<p>Orderbedrag <strong>${money(g.referenceTotal)}</strong></p>`:''}</section>${g.key.startsWith('access:102:')&&typeof OrderProjects!=='undefined'?OrderProjects.panel({orderNumber:g.number,archiveKey:g.key},'',false):''}${previewLines(g.lines,g.key)}${typeof Planning==='undefined'?'':Planning.orderPanel()}${g.partial?`<section class="box"><h3>Facturen bij deze order</h3>${g.sources.filter(s=>s.sourceTable==='t_facturen').map(s=>`<p>Factuur ${esc(s.invoice)} · ${DateFields.show(s.invoiceDate)} · ${money(s.invoiceAmount)} excl. btw<br>${esc(s.generalDescription)}</p>`).join('')||'<p>Geen factuur in deze deelbestanden.</p>'}</section>`:''}<p class="note">Alle beschikbare regels worden gekopieerd. Ontbrekende aantallen, materiaalgegevens of calculaties moet je aanvullen. Planning, factuurnummer, oud PO-nummer en oude leverdatum worden niet als nieuwe opdracht overgenomen.</p><div class="actions">${g.lines.length?`<button class="btn primary" data-order-copy="${esc(g.key)}">Kopiëren naar nieuwe offerte</button>`:'<span class="note">Kopiëren kan zodra de bijbehorende orderregels zijn ingelezen.</span>'}<button class="btn" data-action="close">Sluiten</button></div>`,`${esc(g.client)} · ${g.route}`);
-  if(typeof Planning!=='undefined')void Planning.hydrateOrderPanel(g.number,g.key.startsWith('access:102:')?g.key:'');
+ function preview(key){
+  if(clientMode)return;
+  const g=find(key);
+  if(!g)return;
+  const heading='Order '+(g.documentNumber||g.number),archiveKey=key.startsWith('access:102:')?key:'';
+  if(typeof ActionLists!=='undefined')ActionLists.trackOrder(g.number,{client:g.client,title:g.description,reference:g.documentNumber});
+  const invoices=g.partial?g.sources.filter(row=>row.sourceTable==='t_facturen'):[];
+  const label=typeof OrderLabels==='undefined'?'':OrderLabels.orderButton(g.number,g.key);
+  const copy=g.lines.length?`<button class="btn small" data-order-copy="${esc(g.key)}">Kopiëren naar nieuwe offerte</button>`:'';
+  showModal(heading,`<div class="order-preview-screen">
+   ${g.partial?'<p class="note">De orderkop ontbreekt. De beschikbare regels en facturen staan hieronder.</p>':''}
+   ${archiveKey&&typeof OrderProjects!=='undefined'?OrderProjects.panel({orderNumber:g.number,archiveKey},'',false):''}
+   <div class="order-preview-toolbar">
+    <h3>Orderregels <span class="subtext">(${g.lines.length})</span></h3>
+    ${g.referenceTotal!=null?`<span>Orderbedrag <strong>${money(g.referenceTotal)}</strong></span>`:''}
+    ${label||copy?`<div class="actions">${label}${copy}</div>`:''}
+   </div>
+   ${previewLines(g.lines,g.key)}
+   ${typeof Planning==='undefined'?'':Planning.orderPanel()}
+   ${invoices.length?`<section class="box"><h3>Facturen bij deze order</h3>${invoices.map(row=>
+    `<p>Factuur ${esc(row.invoice)} · ${DateFields.show(row.invoiceDate)} · ${money(row.invoiceAmount)} excl. btw</p>`).join('')}</section>`:''}
+   ${typeof AccessOrders==='undefined'?'':AccessOrders.editOrder?.(g)||''}
+  </div>`,'','',`<h2>${esc(heading)}</h2>
+   <p class="order-preview-title" data-order-preview-title>${esc(g.description)}</p><p>${esc(g.client)} · ${esc(g.route)}</p>`);
+  if(typeof Planning!=='undefined'){
+   const lines=new Map(g.lines.map((line,index)=>[String(line.order?.sourceOrderregelId??line.id),{index,number:previewSequence(line,index)}]));
+   void Planning.hydrateOrderPanel(g.number,archiveKey,lines);
+  }
  }
  function calculationSource(l){if(l.order?.zonweringDetails||['calculation','vehicleCalculation','displayCalculation','clothCalculation','printCalculation'].some(k=>l.order?.[k]))return l.order;const id=l.order?.requestId||l.order?.sourceRequestId;return id?db.requests.find(r=>r.id===id):null;}
  function clipboardSource(key,id){

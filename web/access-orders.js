@@ -45,8 +45,8 @@ const AccessOrders=(()=>{
   const originalPo=String(header.po||'').trim();
   const po=group.accessEdit?.po??(originalPo&&!/^(?:0|—|-)$/u.test(originalPo)?originalPo:refs.length===1?refs[0]:'');
   const reference=group.accessEdit?.customerReference??header.reference??'';
-  return `<form id="access-order-edit" class="box" data-key="${esc(group.key)}" data-revision="${group.accessEdit?.revision||0}">
-   <h3>Ordergegevens wijzigen</h3>
+  return `<details class="box order-preview-edit"><summary>Ordergegevens wijzigen</summary>
+   <form id="access-order-edit" data-key="${esc(group.key)}" data-revision="${group.accessEdit?.revision||0}">
    <div class="form-grid">
     <label class="wide"><span class="label">Orderomschrijving</span><input class="field" name="description" maxlength="500" value="${esc(group.description)}"></label>
     <label><span class="label">PO-nummer</span><input class="field" name="po" maxlength="150" value="${esc(po)}"></label>
@@ -54,7 +54,7 @@ const AccessOrders=(()=>{
    </div>
    <p role="status" data-access-order-status hidden></p>
    <button type="submit" class="btn primary" data-save-action>Ordergegevens opslaan</button>
-  </form>`;
+   </form></details>`;
  }
  document.addEventListener('submit',async event=>{
   const form=event.target;
@@ -68,6 +68,8 @@ const AccessOrders=(()=>{
    const edit=await orderEdits({key:form.dataset.key,revision:Number(form.dataset.revision),
     po:fields.get('po'),description:fields.get('description'),customerReference:fields.get('customerReference')});
    data.groups=data.groups.map(group=>group.key===edit.key?applyEdit(group,edit):group);
+   const title=form.closest('.drawer')?.querySelector('[data-order-preview-title]');
+   if(title)title.textContent=edit.description;
    form.dataset.revision=String(edit.revision);
    status.textContent='Ordergegevens opgeslagen.';
    status.hidden=false;

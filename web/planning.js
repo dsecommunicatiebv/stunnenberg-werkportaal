@@ -162,7 +162,7 @@ function state(p){const extra=(Number(p.overtimeHours)>0?'<span class="badge op-
 function orderPanel(){
  return '<section class="box" data-current-order-planning><h3>Actuele planning</h3><div aria-live="polite">Planregels ophalen…</div></section>';
 }
-async function hydrateOrderPanel(orderNumber,archiveKey=''){
+async function hydrateOrderPanel(orderNumber,archiveKey='',lines=new Map()){
  const section=document.querySelector('[data-current-order-planning]');
  const content=section?.querySelector('[aria-live]');
  if(!content)return;
@@ -179,11 +179,16 @@ async function hydrateOrderPanel(orderNumber,archiveKey=''){
   content.innerHTML=`<div class="table-scroll"><table class="order-current-plan"><thead><tr>
    <th scope="col">Werkdag</th><th scope="col">Afdeling</th><th scope="col">Activiteit</th>
    <th scope="col">Medewerker(s)</th><th scope="col">Gepland</th><th scope="col">Status</th>
-   </tr></thead><tbody>${items.map(task=>`<tr>
+   </tr></thead><tbody>${items.map(task=>{
+    const line=lines.get(String(task.orderregelid));
+    const activity=task.action&&(line||!task.subject)?task.action:task.subject||'—';
+    const detail=!line&&task.action&&task.subject&&task.action!==task.subject?task.action:'';
+    return `<tr>
     <td>${esc(DateFields.show(task.date)||'—')}${task.start?` · ${esc(task.start)}`:''}</td><td>${esc(task.dept||'—')}</td>
-    <td>${esc(task.subject||task.action||'—')}${task.action&&task.subject&&task.action!==task.subject?`<small>${esc(task.action)}</small>`:''}</td>
+    <td>${esc(activity)}${line?` <a href="#order-preview-line-${line.index}">Regel ${line.number}</a>`:detail?`<small>${esc(detail)}</small>`:''}</td>
     <td>${esc(task.people?.join(', ')||'—')}</td><td>${hour(task.hours)}</td><td>${state(task)}</td>
-   </tr>`).join('')}</tbody></table></div>`;
+   </tr>`;
+   }).join('')}</tbody></table></div>`;
  }catch{
   if(section.isConnected)content.textContent='De actuele planning kon niet worden opgehaald uit Supabase.';
  }

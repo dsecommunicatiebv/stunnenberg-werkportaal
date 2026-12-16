@@ -54,10 +54,12 @@ test('open displays separate editable purchase order and customer reference and 
  assert.match(modal,/name="po"[^>]+value="PO-123"/);
  assert.match(modal,/name="customerReference"[^>]+>Referentie 44/);
  assert.equal(search.search({query:'Referentie 44'})[0]?.number,'726171');
- const status={hidden:true},button={disabled:false};
- const form={id:'access-order-edit',dataset:{key,revision:'1'},querySelector:selector=>selector==='[type=submit]'?button:status};
+ const status={hidden:true},button={disabled:false},title={textContent:edit.description};
+ const form={id:'access-order-edit',dataset:{key,revision:'1'},querySelector:selector=>selector==='[type=submit]'?button:status,
+  closest:()=>({querySelector:()=>title})};
  for(const fn of submits)await fn({target:form,preventDefault(){}});
  assert.equal(form.dataset.revision,'2');
+ assert.equal(title.textContent,'Aangepast');
  assert.equal(search.search({query:'Nieuwe klantreferentie'})[0]?.number,'726171');
  assert.equal(search.find(key).accessEdit.po,'PO-987');
  assert.equal(search.find(key).description,'Aangepast');

@@ -94,7 +94,13 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
   let result,cookies=[];
   try{
    const url=new URL(request.url);
-   if(url.pathname==='/healthz')result=new Response('ok',{headers:{'X-Werkportaal-Orderbron':'supabase-import-v1'}});
+   if(url.pathname==='/healthz'){
+    const release=process.env.RENDER_GIT_COMMIT;
+    result=new Response('ok',{headers:{
+     'X-Werkportaal-Orderbron':'supabase-import-v1',
+     ...(/^[a-f0-9]{40}$/.test(release||'')?{'X-Werkportaal-Release':release}:{})
+    }});
+   }
    else if(url.origin!==config.origin)result=json('Ongeldige host.',400);
    else if(url.pathname.startsWith('/api/internal/project-connector/'))result=projects?
     await projects.handle(request):json('De Windows-koppeling is nog niet ingesteld.',503);
