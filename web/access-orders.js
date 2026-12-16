@@ -3,6 +3,23 @@ const AccessOrders=(()=>{
  let promise=null,data=null,error='',editsError='';
  const direct=new Map(),pending=new Map();
  let orders=[];
+ async function orderRequest(url,{message,options={},retry=false}){
+  for(let attempt=0;;attempt++){
+   let response,result;
+   try{
+    response=await fetch(url,{credentials:'same-origin',cache:'no-store',...options});
+    result=await response.json().catch(()=>null);
+   }catch{
+    if(retry&&attempt===0)continue;
+    throw Error(message+' Controleer je verbinding en probeer het opnieuw.');
+   }
+   if(response.status===401)throw Error('Je sessie is verlopen. Meld je opnieuw aan.');
+   if(response.status===403)throw Error(result?.error||'Je hebt geen toegang tot deze ordergegevens.');
+   if(retry&&attempt===0&&(response.status>=500||response.ok&&result===null))continue;
+   if(!response.ok||result===null)throw Error(result?.error||(message+' Probeer het opnieuw.'));
+   return result;
+  }
+ }
  function refreshGroups(){
   const groups=new Map((data?.groups||[]).map(group=>[group.key,group]));
   for(const rows of direct.values())for(const row of rows)groups.set(row.key,row);
@@ -12,10 +29,10 @@ const AccessOrders=(()=>{
   if(clientMode||!(/^[1-9][0-9]{0,14}$/).test(number))return Promise.resolve([]);
   if(direct.has(number))return Promise.resolve(direct.get(number));
   if(pending.has(number))return pending.get(number);
-  const request=fetch('/api/orders/lookup?'+new URLSearchParams({number}),{credentials:'same-origin',cache:'no-store'})
-   .then(async response=>{
-    const result=await response.json();
-    if(!response.ok||!Array.isArray(result.groups))throw Error(result.error||'Order ophalen mislukt.');
+  const request=orderRequest('/api/orders/lookup?'+new URLSearchParams({number}),{
+   message:'De order kon niet worden opgehaald.',retry:true
+  }).then(result=>{
+    if(!Array.isArray(result.groups))throw Error('Het portaal ontving ongeldige ordergegevens. Probeer het opnieuw.');
     direct.set(number,result.groups);
     refreshGroups();
     return result.groups;
@@ -23,18 +40,11 @@ const AccessOrders=(()=>{
   pending.set(number,request);
   return request;
  }
- async function read(){
-  const response=await fetch('/api/orders/archive',{credentials:'same-origin',cache:'no-store'});
-  const archive=await response.json();
-  if(!response.ok)throw Error(archive.error||'Orders ophalen mislukt.');
-  return archive;
- }
- async function orderEdits(values){
-  const response=await fetch('/api/orders/archive/edits',{credentials:'same-origin',cache:'no-store',
-   ...(values?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}:{})});
-  const result=await response.json();
-  if(!response.ok)throw Error(result.error||'Ordergegevens opslaan mislukt.');
-  return result;
+ function orderEdits(values){
+  return orderRequest('/api/orders/archive/edits',{
+   message:values?'De ordergegevens konden niet worden opgeslagen.':'De opgeslagen ordergegevens konden niet worden opgehaald.',
+   options:values?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}:{}
+  });
  }
  function applyEdit(group,edit){
   return edit?{...group,description:edit.description,accessEdit:edit}:group;
@@ -43,7 +53,8 @@ const AccessOrders=(()=>{
   if(clientMode)return Promise.resolve();
   if(promise)return promise;
   editsError='';
-  promise=Promise.all([read(),orderEdits().catch(reason=>{editsError=reason.message;return {edits:[]};})]).then(([archive,changes])=>{
+  const archive=orderRequest('/api/orders/archive',{message:'De orderlijst kon niet worden opgehaald.'});
+  promise=Promise.all([archive,orderEdits().catch(reason=>{editsError=reason.message;return {edits:[]};})]).then(([archive,changes])=>{
    if(!Array.isArray(archive.groups)||!archive.report)throw Error('Orderexport heeft een ongeldig formaat.');
    for(const group of archive.groups){
     if(archive.sourceRun)group.description=group.missingHead?'':group.sources[0]?.generalDescription||'';

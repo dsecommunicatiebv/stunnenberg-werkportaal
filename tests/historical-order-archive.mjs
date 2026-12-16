@@ -129,11 +129,15 @@ test('a complete order number opens the Supabase order when the bulk archive is 
  const endpoint='https://test.invalid/api/orders/lookup?number='+number;
  assert.equal((await lookup.handle(new Request(endpoint),{user:{email:'someone@example.com'}})).status,403);
  const handlers=new Map(),table={};
+ let lookupRequests=0;
  const ctx=vm.createContext({
   db:{plan:[],orders:[],orderHeaders:[]},view:'Orders zoeken',clientMode:false,window:{},URLSearchParams,esc:String,money:String,render(){},
   document:{querySelector:()=>table,addEventListener:(type,fn)=>handlers.set(type,fn)},
-  fetch:url=>url.startsWith('/api/orders/lookup?')?lookup.handle(new Request('https://test.invalid'+url),owner):
-   Promise.reject(Error('Bulkarchief niet beschikbaar'))
+  fetch:url=>{
+   if(!url.startsWith('/api/orders/lookup?'))return Promise.reject(Error('Bulkarchief niet beschikbaar'));
+   if(++lookupRequests===1)return new Response('',{headers:{'Content-Type':'application/json'}});
+   return lookup.handle(new Request('https://test.invalid'+url),owner);
+  }
  });
  for(const script of ['date-fields.js','access-orders.js','order-search.js'])vm.runInContext(readFileSync('web/'+script,'utf8'),ctx);
  const form={querySelector:s=>({value:({'[name=query]':number,'[name=route]':'all'})[s]??''})};
@@ -143,6 +147,7 @@ test('a complete order number opens the Supabase order when the bulk archive is 
  assert.equal(loaded.description,title);
  assert.equal(loaded.lines[0].order.accessDetails[0].data.artikelnummer,123);
  assert.match(table.innerHTML,/beletteringen pand Elst \(ex-Stronati\)/);
+ assert.equal(lookupRequests,2);
  const fromPlanning=await lookup.find(key,owner.accessToken);
  assert.equal(fromPlanning.projectFolders.supplied,loaded.projectFolders.supplied);
  assert.deepEqual(calls,[{p_number:number},{p_key:key}]);

@@ -24,8 +24,8 @@ const OrderProjects=(()=>{
   if(!root)throw Error('Deze order heeft geen automatisch opgebouwde projectmap.');
   const res=await fetch('/api/orders/projects/setup',{method:'POST',credentials:'same-origin',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({path:root})});
-  const data=await res.json();
-  if(!res.ok||data.ready!==true)throw Error(data.error||'De projectmappen zijn nog niet aangemaakt.');
+  const data=await res.json().catch(()=>null);
+  if(!res.ok||data?.ready!==true)throw Error(data?.error||'De projectmappen zijn nog niet aangemaakt.');
  }
  function recordLocations(header,entry,history){
   return header.central?CloudStorage.saveOrderProjects(header.id,entry,history):OrderAddresses.recordChange(header,entry,history);
@@ -93,8 +93,8 @@ const OrderProjects=(()=>{
   const url=archiveKey?'/api/orders/projects/imported?'+new URLSearchParams({archiveKey,folder}):
    '/api/orders/projects?path='+encodeURIComponent(path);
   const response=await fetch(url+(countOnly?'&count=1':''),{credentials:'same-origin',cache:'no-store'});
-  const reply=await response.json();
-  if(!response.ok||!countOnly&&!Array.isArray(reply.entries))throw Error(reply.error||'De map kon niet worden gelezen.');
+  const reply=await response.json().catch(()=>null);
+  if(!response.ok||!reply||!countOnly&&!Array.isArray(reply.entries))throw Error(reply?.error||'De map kon niet worden gelezen. Probeer het opnieuw.');
   return reply;
  }
  function showCount(button,result){

@@ -85,28 +85,30 @@ const server = createServer(
 
       const headers = Object.fromEntries(response.headers);
       const cookies = response.headers.getSetCookie();
+      const body = method === 'HEAD' || response.body === null
+        ? undefined
+        : Buffer.from(await response.arrayBuffer());
 
       if (cookies.length) {
         headers['set-cookie'] = cookies;
       }
 
+      if (body !== undefined) headers['content-length'] = String(body.length);
       res.writeHead(response.status, headers);
-
-      res.end(
-        method === 'HEAD'
-          ? undefined
-          : Buffer.from(await response.arrayBuffer())
-      );
+      res.end(body);
     } catch (err) {
       console.error('REQUEST ERROR:', err);
 
       if (!res.headersSent) {
+        const api = req.url?.startsWith('/api/');
         res.writeHead(500, {
-          'Cache-Control': 'no-store'
+          'Cache-Control': 'no-store',
+          'Content-Type': api ? 'application/json' : 'text/plain; charset=utf-8'
         });
+        return res.end(api ? JSON.stringify({error:'Het portaal kon de aanvraag niet verwerken.'}) : 'Server error');
       }
 
-      res.end('Server error');
+      res.destroy();
     }
   }
 );
