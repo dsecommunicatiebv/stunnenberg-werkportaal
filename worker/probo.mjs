@@ -38,21 +38,6 @@ function getProductData(path,token,fetcher){
  });
 }
 const priceValue=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
-function priceResponseShape(value,depth=0){
- if(value===null)return null;
- if(depth>=4||!value||typeof value!=='object')return typeof value;
- if(Array.isArray(value))return value.length?[priceResponseShape(value[0],depth+1)]:[];
- return Object.fromEntries(Object.keys(value).filter(key=>/^[a-z][a-z_]{1,39}$/.test(key))
-  .slice(0,20).map(key=>[key,priceResponseShape(value[key],depth+1)]));
-}
-function priceResponseIssue(result,issue){
- const status=['ok','success','error','failed','warning'].includes(result?.status)?result.status:'other';
- const hints=String(JSON.stringify(result?.errors??result?.messages??result?.message??'')).toLowerCase();
- const fields=['delivery_date','shipping_method','preset','postal_code','address','country','products','options',
-  'quantity','amount','required','invalid','unavailable'].filter(field=>hints.includes(field));
- console.warn('Probo prijsantwoord',issue,status,JSON.stringify(priceResponseShape(result)),fields.join(','));
- return proboOut({error:'Het Werkportaal kon de inkoopprijs uit het Probo-antwoord niet lezen.'},502);
-}
 const searchText=value=>value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\bdecostof\b/g,'dekostof');
 async function proboCatalogue(input,token,fetcher,test){
  const query=typeof input?.query==='string'&&input.query.length<=100?searchText(input.query):'';
@@ -119,14 +104,18 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
   if(!response.ok)return upstreamError(response.status,endpoint);
   const result=await response.json(),product=result.products?.[0];
   if(quote){
-   if(result.status!=='ok')return priceResponseIssue(result,'status');
-   const price=[result.price,result.prices,product?.price,product?.prices]
-    .map(entry=>entry?.products_purchase_price).find(priceValue);
-   if(price===undefined)return priceResponseIssue(result,'bedrag');
-   const delivery=result.deliveries?.[0];
-   const shippingPrice=[delivery?.prices,delivery?.price,delivery,result.prices,result.price].find(entry=>
+   if(result.status!=='ok')return proboOut({error:'Probo gaf geen prijs voor deze uitvoering.'},502);
+   const quotePrice=[result.prices,result.price,product?.prices,product?.price].flat().find(entry=>
+    priceValue(entry?.products_purchase_price));
+   if(!quotePrice)return proboOut({error:'Het Werkportaal kon de inkoopprijs uit het Probo-antwoord niet lezen.'},502);
+   const delivery=(quotePrice.deliveries??result.deliveries)?.[0];
+   const shippingPrice=[delivery?.prices,delivery?.price,delivery,quotePrice].flat().find(entry=>
     priceValue(entry?.purchase_shipping_price)&&priceValue(entry?.purchase_packaging_price));
-   return proboOut({purchase:price,...(shippingPrice?{
+   if(!shippingPrice){
+    const keys=entry=>Object.keys(entry??{}).filter(key=>/^[a-z][a-z_]{1,59}$/.test(key)).slice(0,30);
+    console.warn('Probo leverbedragen',JSON.stringify({delivery:keys(delivery),prices:keys(delivery?.prices??delivery?.price),nested:keys((delivery?.prices??delivery?.price)?.[0])}));
+   }
+   return proboOut({purchase:quotePrice.products_purchase_price,...(shippingPrice?{
     shipping:shippingPrice.purchase_shipping_price,packaging:shippingPrice.purchase_packaging_price
    }:{})});
   }

@@ -21,6 +21,9 @@ const request=(path,body)=>new Request(origin+'/api/probo/'+path,{method:'POST',
 
 test('the signed-in Werkportaal uses only the stored Probo token for catalogue and price requests',async t=>{
  let apiToken='\uFEFFBa\u200Bsic\u00A0'+token.slice(0,8)+'\r\n\u200F'+token.slice(8)+'\t',proboStatus=200;
+ let priceResponse={status:'ok',prices:[{products_purchase_price:12.34,
+  deliveries:[{prices:{purchase_shipping_price:4.5,purchase_packaging_price:1}}]},
+  {products_purchase_price:25,deliveries:[{prices:{purchase_shipping_price:7,purchase_packaging_price:2}}]}]};
  const requests=[];
  const cloth={code:'deco-fabric',options:[
   {code:'amount',value:'1'},{code:'width',value:'150'},{code:'height',value:'200'},{code:'without-frame'}
@@ -52,8 +55,7 @@ test('the signed-in Werkportaal uses only the stored Probo token for catalogue a
    ]
   }]});
   assert.equal(target.pathname,'/price');
-  return Response.json({status:'ok',prices:{products_purchase_price:12.34},
-   deliveries:[{prices:{purchase_shipping_price:4.5,purchase_packaging_price:1}}]});
+  return Response.json(priceResponse);
  });
  let sessionUser=owner;
  const app=createApp({origin,supabase:'https://database.example',publicKey:'publishable-key',supplierAccessKey:key,
@@ -84,6 +86,11 @@ test('the signed-in Werkportaal uses only the stored Probo token for catalogue a
   'https://api.proboprints.com/products?language=nl',
   'https://api.proboprints.com/products?language=nl','https://api.proboprints.com/products/configure','https://api.proboprints.com/price'
  ]);
+ priceResponse={status:'ok',prices:{products_purchase_price:12.34},
+  deliveries:[{prices:{purchase_shipping_price:4.5,purchase_packaging_price:1}}]};
+ assert.deepEqual(await (await app(request('price',cloth))).json(),{purchase:12.34,shipping:4.5,packaging:1});
+ priceResponse={status:'ok',prices:[]};
+ assert.equal((await app(request('price',cloth))).status,502);
  apiToken='curl --header "Authorization: Basic '+token+'" https://api.proboprints.com/products';
  assert.deepEqual(await (await check()).json(),{connected:true});
  apiToken='https://eu.pwpush.com/copy-example';
