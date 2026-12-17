@@ -111,10 +111,6 @@ export async function proboConfigure(request,env,fetcher=(...args)=>globalThis.f
    const delivery=(quotePrice.deliveries??result.deliveries)?.[0];
    const shippingPrice=[delivery?.prices,delivery?.price,delivery,quotePrice].flat().find(entry=>
     priceValue(entry?.purchase_shipping_price)&&priceValue(entry?.purchase_packaging_price));
-   if(!shippingPrice){
-    const keys=entry=>Object.keys(entry??{}).filter(key=>/^[a-z][a-z_]{1,59}$/.test(key)).slice(0,30);
-    console.warn('Probo leverbedragen',JSON.stringify({delivery:keys(delivery),prices:keys(delivery?.prices??delivery?.price),nested:keys((delivery?.prices??delivery?.price)?.[0])}));
-   }
    return proboOut({purchase:quotePrice.products_purchase_price,...(shippingPrice?{
     shipping:shippingPrice.purchase_shipping_price,packaging:shippingPrice.purchase_packaging_price
    }:{})});
