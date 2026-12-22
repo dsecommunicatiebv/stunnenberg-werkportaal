@@ -73,7 +73,12 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .directory-role-inline .label{margin:0;line-height:1.35;overflow-wrap:anywhere}
 .directory-role-inline > .directory-role-number > .label,
 .directory-role-inline > .directory-lease-role > .label,
-.directory-role-caption{align-self:start}
+.directory-role-inline .directory-role-caption{
+  background:var(--pale);
+  box-shadow:-7px 0 var(--pale),7px 0 var(--pale);
+  padding-block:5px;
+  align-content:start;
+}
 .directory-role-caption,.directory-role-controls{
   display:grid;
   grid-template-columns:minmax(0,1fr) minmax(0,1fr);
@@ -168,7 +173,16 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .customer-company-fields,.customer-discount-tiers{display:grid;gap:10px}
 .customer-company-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
 .customer-company-row label{min-width:0}
-.customer-company-contact{grid-template-columns:minmax(0,.8fr) repeat(2,minmax(0,1fr));align-items:end}
+.customer-company-contact{grid-template-columns:minmax(0,.8fr) repeat(2,minmax(0,1fr))}
+.customer-company-contact > *{display:grid;grid-row:span 2;grid-template-rows:subgrid;min-width:0}
+.customer-company-contact > label > .label,.customer-company-contact .customer-company-cc-caption{
+  background:var(--pale);
+  box-shadow:-6px 0 var(--pale),6px 0 var(--pale);
+  padding-block:5px;
+  margin:0;
+}
+.customer-company-contact .customer-company-cc-caption > .label{margin:0}
+@media(max-width:600px){.customer-company-contact{grid-template-columns:minmax(0,1fr)}}
 .customer-company-cc{min-width:0}
 .customer-company-cc-caption{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:8px}
 .customer-company-cc-caption .calc-check{align-items:center;gap:4px;margin:0;font-size:11px;line-height:1}
