@@ -32,7 +32,7 @@ const CustomerRecords=(()=>{
     if(registration)return `<div data-relation-role><label class="calc-check">${toggle} ${label}</label>
       <label data-relation-role-number ${enabled?'':'hidden'}><span class="label">${numberLabel}</span>${input}</label></div>`;
     return `<div data-relation-role><div class="directory-role-caption"><label class="label" for="${fieldId}">${numberLabel}</label>
-      <span class="subtext">${label}: <strong data-relation-role-status>${enabled?'Ja':'Nee'}</strong></span></div>
+      <span class="label">${label}: <strong data-relation-role-status>${enabled?'Ja':'Nee'}</strong></span></div>
      <div class="directory-role-controls">${toggle}${input}
       <button type="button" class="btn small" data-role-action="${kind}" data-role-action-label="${actionLabel}">${roleActionText(actionLabel,enabled)}</button>
      </div>

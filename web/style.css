@@ -60,19 +60,44 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .directory-role-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:8px 12px}
 .directory-role-fields [data-relation-role-number]:not([hidden]){display:block;margin-top:8px}
 .directory-role-fields [data-relation-role-number][hidden]{display:none}
-.directory-role-inline{grid-template-columns:repeat(4,minmax(0,max-content));gap:4px 14px;align-items:start}
-.directory-role-inline .label{margin-bottom:4px;overflow-wrap:anywhere}
-[data-line-address-inputs][hidden]{display:none}
-.directory-role-caption{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-.directory-role-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px}
-.directory-role-inline .directory-role-value{display:block;width:calc(10ch + 12px);max-width:100%;padding:5px;font-variant-numeric:tabular-nums}
+.directory-role-inline{
+  grid-template-columns:minmax(0,8rem) repeat(2,minmax(0,1fr)) minmax(0,10rem);
+  gap:4px 14px;
+}
+.directory-role-inline > *{
+  display:grid;
+  grid-row:span 3;
+  grid-template-rows:subgrid;
+  min-width:0;
+}
+.directory-role-inline .label{margin:0;line-height:1.35;overflow-wrap:anywhere}
+.directory-role-inline > .directory-role-number > .label,
+.directory-role-inline > .directory-lease-role > .label,
+.directory-role-caption{align-self:start}
+.directory-role-caption,.directory-role-controls{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:7px;
+  min-width:0;
+}
+.directory-role-controls{align-items:center}
+.directory-role-inline .directory-role-value{
+  display:block;
+  width:100%;
+  min-width:0;
+  height:38px;
+  padding:5px;
+  font-variant-numeric:tabular-nums;
+}
 .directory-role-inline .directory-role-value[readonly]{background:#f5f5ef}
-.directory-role-controls button{white-space:normal;text-align:left}
+.directory-role-controls button{justify-self:start;white-space:normal;text-align:left}
 .directory-role-note[hidden]{display:none}
-.directory-lease-role .calc-check{align-items:center;min-height:36px;margin:0}
+.directory-lease-role .calc-check{align-items:center;min-height:38px;margin:0}
 .directory-lease-role .calc-check input{margin:0}
 .directory-lease-role [data-lease-status]{display:block;max-width:22ch}
-@media(max-width:680px){.directory-role-inline{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:6px}}
+[data-line-address-inputs][hidden]{display:none}
+@media(max-width:820px){.directory-role-inline{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}}
+@media(max-width:420px){.directory-role-inline{grid-template-columns:minmax(0,1fr)}}
 .directory-supplier-access{margin:0}
 .directory-supplier-access .actions{margin-top:8px}
 .directory-supplier-source{margin:8px 0}
