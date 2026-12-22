@@ -207,10 +207,20 @@ const BillingSetup=(()=>{
   form.querySelector('[data-billing-choice]').textContent='';
   if(query.length<2){results.textContent='';return;}
   try{
-   const hits=await Directory.lookup(query);
+   const exact=hits=>hits.filter(row=>String(row.number)===query||nameKey(row.name)===nameKey(query));
+   let hits=await Directory.lookup(query).catch(error=>{
+    if(!suggest||nameKey(query)===query.toLowerCase())throw error;
+    return [];
+   });
    if(!form.isConnected||state.token!==token)return;
-   const exact=hits.filter(row=>String(row.number)===query||nameKey(row.name)===nameKey(query));
-   if(suggest&&exact.length===1)return choose(form,Number(exact[0].number));
+   if(suggest&&!exact(hits).length&&nameKey(query)!==query.toLowerCase()){
+    const normalized=await Directory.lookup(nameKey(query)).catch(()=>[]);
+    if(!form.isConnected||state.token!==token)return;
+    const matches=exact(normalized);
+    if(matches.length)hits=matches;
+   }
+   const matches=exact(hits);
+   if(suggest&&matches.length===1)return choose(form,Number(matches[0].number));
    results.innerHTML=hits.map(row=>`<button type="button" class="btn small" data-billing-pick="${escText(row.number)}">${escText(row.name)} · ${escText(row.number)}</button>`).join('')||'Geen relatie gevonden.';
   }catch(error){if(form.isConnected&&state.token===token)results.textContent=error.message;}
  }
