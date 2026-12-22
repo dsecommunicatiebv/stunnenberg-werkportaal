@@ -207,7 +207,7 @@ test('Relatiegegevens can create and link a single make-and-model folder',async 
  const session={user:{id:'owner',email:'arnoud@stunnenberg.nl'},accessToken:'owner-token',setCookies:[]};
  const app=createApp(config,{auth:{async handle(){return null;},async authenticate(){return session;}}});
  const url=origin+'/api/directory/vehicles?relation=123';
- const send=body=>app(new Request(url,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}));
+ const send=(body,target=url)=>app(new Request(target,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}));
  const selection={manager:'Bliq Mobility',customer:'Orona',make:'Peuget',model:'Expert'};
  const expected=['• Wagenparken','Bliq Mobility','Orona','Peuget Expert'];
  const path='P:\\Projects\\'+expected.join('\\');
@@ -224,7 +224,10 @@ test('Relatiegegevens can create and link a single make-and-model folder',async 
  });
  try{
   assert.deepEqual(await (await app(new Request(url))).json(),[]);
-  const initial=await send({...selection,action:'create-folder'});
+  const withoutRelation=url.split('?')[0];
+  assert.equal((await app(new Request(withoutRelation))).status,400);
+  assert.equal((await send({...selection,action:'save',plate:'AB-12-CD'},withoutRelation)).status,400);
+  const initial=await send({...selection,action:'create-folder'},withoutRelation);
   assert.deepEqual(await initial.json(),{path});
   assert.deepEqual(await readdir(join(root,...expected)),[]);
   const document=join(root,...expected,'bestaand.txt');

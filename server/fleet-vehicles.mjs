@@ -45,12 +45,13 @@ export function createFleetVehicles(config,{readFolder,createFolder,fetcher=(...
  return async (request,session)=>{
   if(session.user?.email?.toLowerCase()!=='arnoud@stunnenberg.nl'||!session.accessToken)return reply({error:'Alleen de interne beheerder kan voertuigen beheren.'},403);
   const url=new URL(request.url),relation=Number(url.searchParams.get('relation'));
-  if(!Number.isSafeInteger(relation)||relation<1)return reply({error:'Kies eerst een relatie.'},400);
+  const validRelation=Number.isSafeInteger(relation)&&relation>0;
   if(!['GET','POST'].includes(request.method))return reply({error:'Ongeldige aanvraag.'},405);
   if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||!request.headers.get('content-type')?.startsWith('application/json'))){
    return reply({error:'Ongeldige aanvraag.'},403);
   }
   try{
+   if(request.method==='GET'&&!validRelation)return reply({error:'Kies eerst een relatie.'},400);
    let name='portal_read_fleet_vehicles',args={p_relation:relation};
    if(request.method==='POST'){
     const raw=await request.text();
@@ -64,6 +65,7 @@ export function createFleetVehicles(config,{readFolder,createFolder,fetcher=(...
      await createFolder(parts);
      return reply({path:[root,...parts].join('\\')});
     }
+    if(!validRelation)return reply({error:'Kies eerst een relatie.'},400);
     if(input?.action!=='save'||input.id!=null&&(!uuid.test(input.id)||!Number.isSafeInteger(input.revision)||input.revision<1)){
      return reply({error:'Ongeldige voertuiggegevens.'},400);
     }
