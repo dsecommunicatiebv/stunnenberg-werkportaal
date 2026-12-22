@@ -1,9 +1,19 @@
 const FleetVehicles=(()=>{
- const relations=new WeakMap(),editors=new WeakMap();
+ const relations=new WeakMap(),editors=new WeakMap(),treeScopes=new WeakMap();
  const root=['P:\\Projects',ProjectFleets.root].join('\\');
  const apiUrl=number=>'/api/directory/vehicles'+(number?'?relation='+encodeURIComponent(number):'');
  const folderUrl=path=>'/api/orders/projects?'+new URLSearchParams({path});
  const foldersOnly=result=>result.entries.filter(item=>item.directory&&item.name&&!/[\\/]/.test(item.name)&&!/^\.\.?$/.test(item.name));
+ const companyName=value=>String(value??'').toLocaleLowerCase('nl-NL').normalize('NFD').replace(/\p{M}/gu,'')
+  .replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+(?:b ?v|n ?v|v ?o ?f|b ?v ?b ?a|b ?a)$/,'');
+ function matchesCustomer(folder,name,manager){
+  const key=companyName(name),fullName=companyName(folder);
+  if(!key)return false;
+  if(fullName===key)return true;
+  const configured=Object.entries(ProjectFleets.customers).find(([label])=>companyName(label)===companyName(manager))?.[1];
+  const alias=configured?.find(label=>companyName(label)===fullName);
+  return alias?.split(' - ').some(part=>companyName(part)===key)===true;
+ }
  async function request(url,body){
   const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
   const data=await response.json().catch(()=>null);
@@ -17,8 +27,38 @@ const FleetVehicles=(()=>{
     <td><button class="btn small" type="button" data-fleet-edit="${esc(vehicle.id)}">Bewerken</button></td></tr>`).join('')}</tbody></table></div>`:
    '';
  }
- function branch(path,label,open=false){
-  return `<details data-fleet-branch="${esc(path)}" ${open?'open':''}><summary>${esc(label)}</summary><div data-fleet-children></div></details>`;
+ function branch(path,label,open=false,children){
+  return `<details data-fleet-branch="${esc(path)}" ${open?'open':''} ${children===undefined?'':'data-loaded="true"'}><summary>${esc(label)}</summary><div data-fleet-children>${children??''}</div></details>`;
+ }
+ async function showTree(tree,customer){
+  treeScopes.set(tree,customer);
+  tree.innerHTML=branch(root,'Wagenparken',true,customer?'<p class="subtext" role="status">Klantmappen ophalen…</p>':undefined);
+  const node=tree.firstElementChild;
+  if(!customer)return expand(node);
+  const children=node.querySelector(':scope > [data-fleet-children]');
+  try{
+   const listing=await request(folderUrl(root));
+   if(!node.isConnected)return;
+   const results=await Promise.allSettled(foldersOnly(listing).map(async manager=>{
+    const path=root+'\\'+manager.name,result=await request(folderUrl(path));
+    const matches=foldersOnly(result).filter(folder=>matchesCustomer(folder.name,customer.name,manager.name));
+    return {path,name:manager.name,matches,truncated:result.truncated};
+   }));
+   if(!node.isConnected)return;
+   const managers=results.filter(result=>result.status==='fulfilled').map(result=>result.value);
+   const incomplete=managers.length<results.length;
+   children.innerHTML=managers.filter(manager=>manager.matches.length).map(({path,name,matches})=>
+    branch(path,name,true,matches.map(folder=>branch(path+'\\'+folder.name,folder.name,true)).join(''))).join('')||
+    (incomplete?'':'<p class="subtext">Bij deze klant zijn geen wagenparkmappen gevonden.</p>');
+   if(incomplete)children.insertAdjacentHTML('beforeend','<p role="alert">Een deel van de wagenparkmappen kon niet worden opgehaald.</p> <button class="btn small" type="button" data-fleet-scope-retry>Opnieuw proberen</button>');
+   if(listing.truncated||managers.some(manager=>manager.truncated)){
+    children.insertAdjacentHTML('beforeend','<p class="subtext">De lijst kan onvolledig zijn doordat een map meer dan 500 items bevat.</p>');
+   }
+   for(const folder of children.querySelectorAll('[data-fleet-branch]:not([data-loaded])'))void expand(folder);
+  }catch(error){
+   if(node.isConnected)children.innerHTML=`<p role="alert">${esc(error.message)}</p>
+    <button class="btn small" type="button" data-fleet-scope-retry>Opnieuw proberen</button>`;
+  }
  }
  async function expand(node,{refresh=false,reveal=''}={}){
   if(!node||node.dataset.loading==='true'||node.dataset.loaded==='true'&&!refresh)return;
@@ -66,16 +106,19 @@ const FleetVehicles=(()=>{
   if(!panel)return;
   if(!panel.querySelector('[data-fleet-tree]')){
    panel.innerHTML=`<div class="actions"><button class="btn primary" type="button" data-fleet-add-folder>Merk-type map aanmaken</button></div>
-    <div class="fleet-folder-tree" data-fleet-tree>${branch(root,'Wagenparken',true)}</div><div data-fleet-registered></div>`;
-   void expand(panel.querySelector('[data-fleet-branch]'));
+    <div class="fleet-folder-tree" data-fleet-tree></div><div data-fleet-registered></div>`;
   }
+  const tree=panel.querySelector('[data-fleet-tree]'),customer=relations.get(form);
+  if(!treeScopes.has(tree)||treeScopes.get(tree)!==customer)void showTree(tree,customer);
   void loadVehicles(form);
  }
  function select(form,customer){
   const panel=form.querySelector('[data-directory-vehicles]');
   if(!panel)return;
   if(!customer)relations.delete(form);
-  else if(relations.get(form)?.number!==customer.number)relations.set(form,{number:customer.number,name:customer.name});
+  else if(relations.get(form)?.number!==customer.number||relations.get(form)?.name!==customer.name){
+   relations.set(form,{number:customer.number,name:customer.name});
+  }
   if(!panel.closest('[data-directory-panel]').hidden)activate(form);
  }
  function edit(directory,state,vehicle={},folderOnly=false){
@@ -83,9 +126,10 @@ const FleetVehicles=(()=>{
    <input class="field" name="${name}" value="${esc(vehicle[name]||'')}" ${attributes}></label>`;
   const selected=directory.querySelector('[data-fleet-selected]')?.dataset.fleetBranch;
   const [, , , manager,customer]=(selected||'').split('\\');
-  const inferred=Object.entries(ProjectFleets.customers).find(([,names])=>names.includes(state?.name));
+  const inferred=Object.entries(ProjectFleets.customers).flatMap(([owner,names])=>
+   names.filter(name=>matchesCustomer(name,state?.name,owner)).map(name=>[owner,name]))[0];
   const defaultManager=ProjectFleets.includes(manager,customer)?manager:inferred?.[0];
-  const defaultCustomer=ProjectFleets.includes(manager,customer)?customer:inferred?state.name:undefined;
+  const defaultCustomer=ProjectFleets.includes(manager,customer)?customer:inferred?.[1];
   showModal(folderOnly?'Merk-type map aanmaken':'Voertuig bewerken',`<form id="fleet-vehicle-form" class="box">
    <fieldset data-fleet-fields><div class="form-grid">
     ${OrderProjects.fleetSelectFields(vehicle.manager??defaultManager,vehicle.customer??defaultCustomer)}
@@ -105,6 +149,12 @@ const FleetVehicles=(()=>{
  function refreshTree(directory,createdPath){
   const tree=directory.querySelector('[data-fleet-tree]');
   if(!tree)return;
+  const customer=treeScopes.get(tree);
+  if(customer){
+   const [, , , manager,folder]=createdPath.split('\\');
+   if(matchesCustomer(folder,customer.name,manager))void showTree(tree,customer);
+   return;
+  }
   const path=createdPath.toLowerCase();
   const parent=[...tree.querySelectorAll('[data-fleet-branch]')].findLast(node=>
    path.startsWith(node.dataset.fleetBranch.toLowerCase()+'\\'));
@@ -178,6 +228,11 @@ const FleetVehicles=(()=>{
   }
   const retry=event.target.closest?.('[data-fleet-tree-retry]');
   if(retry)return expand(retry.closest('[data-fleet-branch]'));
+  const scopeRetry=event.target.closest?.('[data-fleet-scope-retry]');
+  if(scopeRetry){
+   const tree=scopeRetry.closest('[data-fleet-tree]');
+   return showTree(tree,treeScopes.get(tree));
+  }
   const button=event.target.closest?.('[data-fleet-add-folder],[data-fleet-edit],[data-fleet-reload]');
   if(button){
    const directory=button.closest('#customer-browser-form'),state=relations.get(directory);
