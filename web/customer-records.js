@@ -31,7 +31,8 @@ const CustomerRecords=(()=>{
     const input=`<input class="field directory-role-value" id="${fieldId}" ${attribute}="${roleKey(kind,'Number')}" value="${esc(number)}" inputmode="numeric" maxlength="30" ${!registration&&!enabled?'readonly':''}>`;
     if(registration)return `<div data-relation-role><label class="calc-check">${toggle} ${label}</label>
       <label data-relation-role-number ${enabled?'':'hidden'}><span class="label">${numberLabel}</span>${input}</label></div>`;
-    return `<div data-relation-role><label class="label" for="${fieldId}">${numberLabel}</label>
+    return `<div data-relation-role><div class="directory-role-caption"><label class="label" for="${fieldId}">${numberLabel}</label>
+      <span class="subtext">${label}: <strong data-relation-role-status>${enabled?'Ja':'Nee'}</strong></span></div>
      <div class="directory-role-controls">${toggle}${input}
       <button type="button" class="btn small" data-role-action="${kind}" data-role-action-label="${actionLabel}">${roleActionText(actionLabel,enabled)}</button>
      </div>
@@ -60,6 +61,8 @@ const CustomerRecords=(()=>{
   const button=role.querySelector('[data-role-action]');
   if(button?.dataset?.roleActionLabel){
    button.textContent=roleActionText(button.dataset.roleActionLabel,toggle.checked);
+   const status=role.querySelector('[data-relation-role-status]');
+   if(status)status.textContent=toggle.checked?'Ja':'Nee';
    role.querySelector('.directory-role-value').readOnly=!toggle.checked;
    const extra=role.querySelector('[data-role-extra]');
    if(extra)extra.hidden=!toggle.checked||!extra.querySelector('span').textContent;

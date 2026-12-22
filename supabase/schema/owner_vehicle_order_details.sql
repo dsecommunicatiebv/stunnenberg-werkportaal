@@ -1,3 +1,22 @@
+create or replace function public.portal_valid_order_destination(p_value jsonb,p_use text)
+returns boolean language sql immutable set search_path = ''
+as $$
+ select coalesce(
+  jsonb_typeof(p_value)='object' and p_value->>'use'=p_use and p_use in ('shipping','montage')
+  and case
+   when p_value->>'source' in ('email','pickup') then p_use='shipping' and not (p_value?'address')
+   when p_value->>'source' in ('manual','customer','relation','workshop') then
+    (p_value->>'source'<>'workshop' or p_use='montage') and jsonb_typeof(p_value->'address')='object'
+    and length(btrim(coalesce(p_value#>>'{address,street}',''))) between 1 and 200
+    and length(btrim(coalesce(p_value#>>'{address,postalCode}',''))) between 1 and 200
+    and length(btrim(coalesce(p_value#>>'{address,city}',''))) between 1 and 200
+    and length((p_value->'address')::text)<=2000
+   else false
+  end,false);
+$$;
+
+revoke all on function public.portal_valid_order_destination(jsonb,text) from public,anon,authenticated,service_role;
+
 create or replace function public.portal_save_owner_order_details(p_kind text,p_id text,p_revision integer,p_values jsonb)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
@@ -13,11 +32,14 @@ begin
     raise exception using errcode='22023',message='Controleer de ordergegevens.';
   end if;
   if p_kind='orderHeaders' then
-    if jsonb_typeof(p_values->'billingSetup') is distinct from 'object'
-      or p_values - 'billingSetup' <> '{}'::jsonb then
-      raise exception using errcode='22023',message='Controleer de factuur- en relatiegegevens.';
+    if jsonb_typeof(p_values->'billingSetup')='object' and p_values - 'billingSetup' = '{}'::jsonb then
+      entry:=jsonb_build_object('action','orderBillingSetupChanged','setup',p_values->'billingSetup','at',now(),'actor',auth.uid());
+    elsif p_values - 'destination' = '{}'::jsonb
+      and public.portal_valid_order_destination(p_values->'destination',p_values#>>'{destination,use}') then
+      entry:=jsonb_build_object('action','orderDestinationChanged','destination',p_values->'destination','at',now(),'actor',auth.uid());
+    else
+      raise exception using errcode='22023',message='Controleer de factuur-, relatie- of adresgegevens.';
     end if;
-    entry:=jsonb_build_object('action','orderBillingSetupChanged','setup',p_values->'billingSetup','at',now(),'actor',auth.uid());
     update public.portal_app_order_headers h set
       data=h.data||jsonb_build_object('workflowHistory',
         coalesce(nullif(h.data->'workflowHistory','null'::jsonb),'[]'::jsonb)||jsonb_build_array(entry)),
@@ -26,12 +48,26 @@ begin
       and lower(coalesce(h.data->>'status','')) not in ('vervallen','verwijderen','verloren','cancelled','archived')
     returning jsonb_build_object('kind',p_kind,'id',h.id,'data',h.data,'revision',h.revision) into result;
   elsif p_kind='orders' then
-    if p_values - array['subject','description','productSpecification','invoiceAdjustments','vehicleData','kenteken'] <> '{}'::jsonb
-      or jsonb_typeof(p_values->'vehicleData') is distinct from 'object'
+    if p_values - array['subject','description','productSpecification','invoiceAdjustments','vehicleData','kenteken','lineDestinations'] <> '{}'::jsonb
+      or not (p_values ?| array['vehicleData','lineDestinations'])
+      or p_values?'vehicleData' and jsonb_typeof(p_values->'vehicleData') is distinct from 'object'
       or length(p_values->>'subject') not between 1 and 4000
-      or length(p_values->>'description')>4000
-      or exists(select from jsonb_each(p_values->'vehicleData') f where length(f.value#>>'{}')>4000) then
-      raise exception using errcode='22023',message='Controleer de omschrijving en voertuiggegevens.';
+      or length(p_values->>'description')>4000 then
+      raise exception using errcode='22023',message='Controleer de omschrijving en orderregelgegevens.';
+    end if;
+    if exists(select from jsonb_each(p_values->'vehicleData') f where length(f.value#>>'{}')>4000) then
+      raise exception using errcode='22023',message='Controleer de voertuiggegevens.';
+    end if;
+    if p_values?'lineDestinations' then
+      if jsonb_typeof(p_values->'lineDestinations') is distinct from 'object' then
+        raise exception using errcode='22023',message='Controleer de verzend- en montageadressen.';
+      end if;
+      if exists(select from jsonb_each(p_values->'lineDestinations') d
+        where d.key not in ('shipping','montage') or
+          (d.value<>'null'::jsonb and (d.value->>'source' is distinct from 'manual'
+          or not public.portal_valid_order_destination(d.value,d.key)))) then
+        raise exception using errcode='22023',message='Controleer de verzend- en montageadressen.';
+      end if;
     end if;
     if p_values?'invoiceAdjustments' then
       if jsonb_typeof(p_values->'invoiceAdjustments') is distinct from 'array' or jsonb_array_length(p_values->'invoiceAdjustments')>2 then
@@ -70,7 +106,7 @@ begin
       and coalesce(l.data->>'invoiceNumber','') in ('','0','—','-')
       and coalesce(l.data->>'factuurnummer','') in ('','0','—','-')
       and coalesce(l.data->>'invoice','') in ('','0','—','-')
-      and (public.portal_is_order_vehicle_line(l.data) or l.data?'vehicleFolderPath'
+      and (not (p_values ?| array['vehicleData','kenteken']) or public.portal_is_order_vehicle_line(l.data) or l.data?'vehicleFolderPath'
         or nullif(coalesce(l.data#>>'{vehicleData,kenteken}',l.data->>'kenteken'),'') is not null)
     returning jsonb_build_object('kind',p_kind,'id',l.id,'data',l.data,'revision',l.revision) into result;
   else

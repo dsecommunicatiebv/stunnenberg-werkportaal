@@ -69,6 +69,93 @@ const OrderAddresses=(()=>{
  let sequence=0;
  const sessions=new WeakMap();
 
+ const purposes={shipping:'Verzendadres',montage:'Montageadres'};
+ function orderDestination(header,use){
+  if(!header)return null;
+  const configured=saved(header);
+  if(configured?.use===use)return configured;
+  return use==='shipping'&&header.verzendadres?{use,address:header.verzendadres}:null;
+ }
+ function legacyLineDestination(line,use){
+  if(use==='shipping'){
+   const address=line?.verzendadres||(line?.executionMode==='verzenden'&&line.executionAddress);
+   return address?{use,address}:null;
+  }
+  if(line?.executionMode==='werkplaats')return {use,source:'workshop',address:workshop};
+  return ['locatie','location'].includes(line?.executionMode)&&line.executionAddress?
+   {use,address:line.executionAddress}:null;
+ }
+ function effectiveLineDestination(header,line,use){
+  const settings=line?.lineDestinations;
+  if(settings&&Object.hasOwn(settings,use))return settings[use]||orderDestination(header,use);
+  return legacyLineDestination(line,use)||orderDestination(header,use);
+ }
+ function destinationText(value){
+  return value?.address?addressText(value.address):shippingMethods[value?.source]||'';
+ }
+ function lineAddressFields(header,line){
+  return `<div class="wide form-grid">${Object.entries(purposes).map(([use,label])=>{
+   const saved=line.lineDestinations?.[use];
+   const legacy=!Object.hasOwn(line.lineDestinations||{},use)&&legacyLineDestination(line,use);
+   const mode=saved?'manual':legacy?'legacy':'order';
+   const field=(name)=>'line-address-'+use+'-'+name;
+   const standard=destinationText(orderDestination(header,use));
+   const previous=saved?.address||(typeof legacy?.address==='object'?legacy.address:{});
+   return `<fieldset data-line-address-fields>
+    <legend>${label}</legend>
+    <label><span class="label">Adreskeuze</span><select class="field" data-line-address-mode name="${field('mode')}">
+     ${choice('order','Orderadres gebruiken',mode)}
+     ${legacy?choice('legacy','Bestaand regeladres behouden',mode):''}
+     ${choice('manual','Afwijkend adres',mode)}
+    </select></label>
+    <p class="subtext" data-line-address-summary>${standard?'Orderadres · '+esc(standard):'Geen '+label.toLowerCase()+' ingesteld op de order.'}</p>
+    ${legacy?`<p class="subtext" data-line-address-legacy ${mode==='legacy'?'':'hidden'}>${esc(destinationText(legacy))}</p>`:''}
+    <div class="form-grid" data-line-address-inputs ${mode==='manual'?'':'hidden'}>
+     ${Object.entries(fields).map(([key,title])=>`<label><span class="label">${title}</span>
+      <input class="field" name="${field(key)}" maxlength="200" value="${esc(previous?.[key]||(key==='country'?'Nederland':''))}" ${mode==='manual'?'':'disabled'}></label>`).join('')}
+    </div>
+   </fieldset>`;
+  }).join('')}</div>`;
+ }
+ function readLineAddresses(values,line){
+  const result={...line.lineDestinations};
+  for(const use of Object.keys(purposes)){
+   const prefix='line-address-'+use+'-';
+   const mode=values.get(prefix+'mode');
+   if(mode==='order'){
+    if(line.lineDestinations?.[use]||legacyLineDestination(line,use))result[use]=null;
+   }else if(mode==='manual'){
+    const address=Object.fromEntries(Object.keys(fields).map(key=>[key,values.get(prefix+key)]));
+    try{result[use]=destination('manual',use,address);}
+    catch(error){throw Error(purposes[use]+' · '+error.message);}
+   }
+  }
+  return result;
+ }
+ function activityDestination(task,{header,line}={}){
+  const code=task.workCode,action=text(task.action);
+  const use=code==='delivery'||!code&&/verzend|aflever/i.test(action)?'shipping':
+   ['location','travel'].includes(code)||!code&&/montage op locatie|monteren op locatie|^reizen/i.test(action)?'montage':null;
+  if(!use)return undefined;
+  if(typeof db!=='undefined'&&!header){
+   const number=String(task.orderNumber||task.order||'').split('-')[0];
+   header=(db.orderHeaders||[]).find(order=>String(order.orderNumber)===number);
+   if(!line)line=(db.orders||[]).find(row=>[task.sourceLineId,task.order,task.orderregelid].some(id=>id!=null&&String(id)===String(row.id)));
+  }
+  // Existing plan details remain the fallback when the order never supplied an address for this activity.
+  if(!orderDestination(header,use)&&!line?.lineDestinations?.[use]&&!Object.hasOwn(line?.lineDestinations||{},use))return undefined;
+  return effectiveLineDestination(header,line,use)||{use};
+ }
+ document.addEventListener('change',event=>{
+  const field=event.target;
+  if(!field.matches?.('[data-line-address-mode]'))return;
+  const box=field.closest('[data-line-address-fields]'),inputs=box.querySelector('[data-line-address-inputs]');
+  inputs.hidden=field.value!=='manual';
+  for(const input of inputs.querySelectorAll('input'))input.disabled=inputs.hidden;
+  const legacy=box.querySelector('[data-line-address-legacy]');
+  if(legacy)legacy.hidden=field.value!=='legacy';
+ });
+
  function initial(header,lines){
   const destination=saved(header);
   if(destination)return destination;
@@ -517,5 +604,5 @@ const OrderAddresses=(()=>{
   finally{button.disabled=false;}
  });
 
- return {routeAddress,travelDestination,workshopRouteAddress,info,hydrate,initial,saved,destination,draftPanel,mountDraft,draftCustomer,readDraft,lineDestination,contact,invoice,billingDetails,poDetails,missingPO,recordChange};
+ return {routeAddress,orderDestination,effectiveLineDestination,activityDestination,destinationText,lineAddressFields,readLineAddresses,travelDestination,workshopRouteAddress,info,hydrate,initial,saved,destination,draftPanel,mountDraft,draftCustomer,readDraft,lineDestination,contact,invoice,billingDetails,poDetails,missingPO,recordChange};
 })();

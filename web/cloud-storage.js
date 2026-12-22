@@ -364,7 +364,7 @@ const CloudStorage=(()=>{
  }
  async function updateExistingOrder(kind,id,changes,expected){
   if(clientMode)throw Error('Alleen medewerkers kunnen een order wijzigen.');
-  const allowed=kind==='orders'?['subject','description','productSpecification','status','invoiceAdjustments','vehicleData','kenteken']:kind==='orderHeaders'?['expectedDeliveryDate','workflowHistory']:[];
+  const allowed=kind==='orders'?['subject','description','productSpecification','status','invoiceAdjustments','vehicleData','kenteken','lineDestinations']:kind==='orderHeaders'?['expectedDeliveryDate','workflowHistory']:[];
   if(!allowed.length||Object.keys(changes).some(key=>!allowed.includes(key)))throw Error('Deze ordervelden kunnen hier niet worden gewijzigd.');
   if(Object.hasOwn(changes,'status')&&!['ordered','vervallen','zeroInvoice'].includes(changes.status))throw Error('Kies een geldige orderregelstatus.');
   await idle();
@@ -379,7 +379,8 @@ const CloudStorage=(()=>{
    if(Object.keys(changes).every(field=>JSON.stringify(old.data[field])===JSON.stringify(changes[field])))return;
    const data={...old.data,...changes};
    const event=kind==='orderHeaders'&&changes.workflowHistory?.at(-1);
-   const fields=kind==='orders'&&Object.hasOwn(changes,'vehicleData')?changes:
+   const fields=kind==='orders'&&(Object.hasOwn(changes,'vehicleData')||Object.hasOwn(changes,'lineDestinations'))?changes:
+    event?.action==='orderDestinationChanged'?{destination:event.destination}:
     event?.action==='orderBillingSetupChanged'?{billingSetup:event.setup}:null;
    const response=fields?await api('order-details',{kind,id,revision:old.revision,values:fields}):
     await api('write',{kind,id,data,deleted:false,revision:old.revision});

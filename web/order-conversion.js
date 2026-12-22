@@ -265,6 +265,7 @@ const OrderConversion=(()=>{
   const hasSpecification=!!lineId&&typeof QuoteLetter!=='undefined'&&
    (record.route==='Drukwerk'||typeof record.productSpecification==='string'||record.calculation?.articles?.some(article=>article.workType==='druk:print'));
   if(hasSpecification)expected.productSpecification=record.productSpecification;
+  if(lineId&&typeof OrderAddresses!=='undefined'&&OrderAddresses.lineAddressFields)expected.lineDestinations=structuredClone(record.lineDestinations);
   if(plateEditable){expected.vehicleData=structuredClone(record.vehicleData);expected.kenteken=record.kenteken;}
   if(adjustmentsEditable)expected.invoiceAdjustments=structuredClone(record.invoiceAdjustments);
   orderEdit={number,kind,id,expected,plateEditable,adjustmentsEditable};
@@ -279,6 +280,7 @@ const OrderConversion=(()=>{
    ?`<label><span class="label">Regelomschrijving</span><textarea class="field" name="subject" rows="3" required>${esc(record.subject||'')}</textarea></label>
     ${hasSpecification?QuoteLetter.specificationEditor(record):''}
     <label><span class="label">Uitvoeringsdetails</span><textarea class="field" name="description" maxlength="4000" rows="5">${esc(record.description||'')}</textarea></label>
+    ${typeof OrderAddresses==='undefined'?'':OrderAddresses.lineAddressFields?.(header,record)||''}
     ${plateEditable?`<fieldset class="wide"><legend>Voertuiggegevens voor de factuur</legend><div class="form-grid">
     ${Object.entries(vehicleFields).map(([key,label])=>key==='leasemaatschappij'&&typeof LeaseCompanies!=='undefined'?
      LeaseCompanies.vehicleField(record):`<label><span class="label">${label}</span>
@@ -348,6 +350,10 @@ const OrderConversion=(()=>{
      if(expected.kenteken!==undefined&&vehicleData.kenteken!==undefined)changes.kenteken=vehicleData.kenteken;
     }
     if(adjustmentsEditable)changes.invoiceAdjustments=readAdjustments(values);
+    if(Object.hasOwn(expected,'lineDestinations')){
+     const addresses=OrderAddresses.readLineAddresses(values,record);
+     if(JSON.stringify(addresses)!==JSON.stringify(record.lineDestinations||{}))changes.lineDestinations=addresses;
+    }
    }else{
     const raw=String(values.get('expectedDeliveryDate')||'').trim();
     const date=raw?DateFields.iso(raw):'';

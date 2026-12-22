@@ -62,11 +62,15 @@ body{font-size:14px}h1,h2,h3{font-weight:800}h1{font-size:27px;line-height:1.4;l
 .directory-role-fields [data-relation-role-number][hidden]{display:none}
 .directory-role-inline{grid-template-columns:repeat(4,minmax(0,max-content));gap:4px 14px;align-items:start}
 .directory-role-inline .label{margin-bottom:4px;overflow-wrap:anywhere}
+[data-line-address-inputs][hidden]{display:none}
+.directory-role-caption{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .directory-role-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px}
 .directory-role-inline .directory-role-value{display:block;width:calc(10ch + 12px);max-width:100%;padding:5px;font-variant-numeric:tabular-nums}
 .directory-role-inline .directory-role-value[readonly]{background:#f5f5ef}
 .directory-role-controls button{white-space:normal;text-align:left}
 .directory-role-note[hidden]{display:none}
+.directory-lease-role .calc-check{align-items:center;min-height:36px;margin:0}
+.directory-lease-role .calc-check input{margin:0}
 .directory-lease-role [data-lease-status]{display:block;max-width:22ch}
 @media(max-width:680px){.directory-role-inline{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:6px}}
 .directory-supplier-access{margin:0}

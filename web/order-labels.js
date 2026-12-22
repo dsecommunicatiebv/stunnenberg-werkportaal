@@ -15,9 +15,11 @@ const OrderLabels=(()=>{
   const numberedLine=/^(\d+)-\d+$/.exec(text(line.id));
   const number=first(line.orderNumber,line.ordernummer,header.orderNumber,group.number,numberedLine?.[1]);
   const client=first(line.client,header.client,group.client);
-  const address=[line.verzendadres,line.executionMode==='verzenden'&&line.executionAddress,
+  const destination=typeof OrderAddresses==='undefined'?undefined:OrderAddresses.effectiveLineDestination?.(header,line,'shipping');
+  const address=destination?addressText(destination.address,client):[line.verzendadres,line.executionMode==='verzenden'&&line.executionAddress,
    header.verzendadres,accessHeader?.verzendadres].map(value=>addressText(value,client)).find(Boolean)||'';
-  return {number,address,
+  const reset=Object.hasOwn(line.lineDestinations||{},'shipping')&&!destination;
+  return {number,address:reset?'':address,
    title:first(line.algemene_omschrijving,line.generalDescription,header.title,line.orderTitle,group.description),
    description:first(line.orderregelOmschrijving,line.OrderregelOmschrijving,line.subject,line.description),
    reference:first(reference(line),reference(header),reference(accessHeader),accessHeader?.reference)};
@@ -26,11 +28,13 @@ const OrderLabels=(()=>{
  function orderDetails(header={},group={},lines=[]){
   const accessHeader=group.sources?.find(source=>source.sourceTable==='t_belettering_orders');
   const client=first(header.client,group.client);
-  const addresses=lines.map(line=>details(line,{},{}).address);
+  const addresses=lines.map(line=>details(line,header,group).address);
+  const standard=typeof OrderAddresses==='undefined'?null:OrderAddresses.orderDestination?.(header,'shipping');
   const sharedAddress=addresses.length&&addresses.every(address=>address===addresses[0])?addresses[0]:'';
   return {
    number:first(header.orderNumber,group.number),
-   address:first(addressText(header.verzendadres,client),addressText(accessHeader?.verzendadres,client),sharedAddress),
+   address:new Set(addresses).size>1?'':first(sharedAddress,standard?addressText(standard.address,client):
+    first(addressText(header.verzendadres,client),addressText(accessHeader?.verzendadres,client))),
    title:first(header.title,header.algemene_omschrijving,header.generalDescription,accessHeader?.generalDescription,
     group.partial?group.description:'',...lines.map(line=>first(line.orderTitle,line.generalDescription,line.algemene_omschrijving))),
    reference:first(reference(header),reference(accessHeader),accessHeader?.reference)
