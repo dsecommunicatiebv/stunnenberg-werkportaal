@@ -33,7 +33,7 @@ const OrderLineVehicleFolders=(()=>{
   const visiblePath=ProjectFleets.allowsOrder(client,manager,customer,number)?path:'';
   const buttons=`${visiblePath?'<button class="btn small" type="button" data-view-line-vehicle-folder>Map bekijken</button>':''}
    ${editable?`<button class="btn small" type="button" data-choose-line-vehicle-folder>${path?'Map wijzigen':'Voertuigmap kiezen'}</button>`:''}`;
-  return `<div class="wide" data-vehicle-folder-line="${esc(line.id)}" data-vehicle-path="${esc(path)}" data-vehicle-client="${esc(client)}" data-vehicle-relation="${esc(number??'')}">
+  return `<div class="wide" data-vehicle-folder-line="${esc(line.id)}" data-vehicle-path="${esc(path)}" data-vehicle-customer-path="${esc(line.vehicleFolderCustomerPath||'')}" data-vehicle-client="${esc(client)}" data-vehicle-relation="${esc(number??'')}">
    <span class="label">Voertuigmap</span><p>${esc(description(visiblePath))}</p><div class="actions">${buttons}</div></div>`;
  }
  function dialog(title,body){
@@ -48,7 +48,7 @@ const OrderLineVehicleFolders=(()=>{
   element.showModal();
   return element;
  }
- function choose(current,client,number,onChoose){
+ function choose(current,client,number,customerPath,onChoose){
   const element=dialog('Voertuigmap kiezen',`<div class="form-grid">
    <label><span class="label">Wagenparkbeheerder</span><select class="field" data-vehicle-level></select></label>
    <label><span class="label">Klant in het wagenpark</span><select class="field" data-vehicle-level disabled></select></label>
@@ -109,7 +109,14 @@ const OrderLineVehicleFolders=(()=>{
   }
   apply.onclick=()=>void commit([root,...fields.map(field=>field.value)].join('\\'));
   if(clear)clear.onclick=()=>void commit('');
-  void load(0,saved);
+  if(customerPath){
+   const [manager,customer]=customerPath.split('\\').slice(3);
+   fields[0].replaceChildren(new Option(manager,manager));
+   fields[1].replaceChildren(new Option(customer,customer));
+   fields[0].disabled=fields[1].disabled=true;
+   if(ProjectFleets.allowsOrder(client,manager,customer,number))void load(2,saved);
+   else status.textContent='De gekoppelde wagenparkklant is niet beschikbaar voor deze order.';
+  }else void load(0,saved);
  }
  function view(path){
   const element=dialog('Voertuigmap bekijken','<p data-vehicle-location></p><button class="btn small" type="button" data-vehicle-up hidden>Omhoog</button><div aria-live="polite" data-vehicle-entries></div>');
@@ -138,7 +145,7 @@ const OrderLineVehicleFolders=(()=>{
   const row=button.closest('[data-vehicle-folder-draft],[data-vehicle-folder-line]'),path=row.dataset.vehiclePath||'';
   if(button.hasAttribute('data-view-line-vehicle-folder'))return view(path);
   const client=row.dataset.vehicleClient,number=row.dataset.vehicleRelation;
-  choose(path,client,number,async next=>{
+  choose(path,client,number,row.dataset.vehicleCustomerPath,async next=>{
    if(!row.isConnected)throw Error('Open de orderregel opnieuw.');
    if(row.hasAttribute('data-vehicle-folder-draft')){
     if(next)row.dataset.vehiclePath=next;

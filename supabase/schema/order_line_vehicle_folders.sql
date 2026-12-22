@@ -124,6 +124,8 @@ begin
     data=case when p_path='' then line.data-'vehicleFolderPath' else line.data||jsonb_build_object('vehicleFolderPath',p_path) end,
     revision=line.revision+1,updated_at=now(),updated_by=auth.uid()::text
   where line.id=p_id and line.revision=p_revision and not line.deleted and public.portal_is_order_vehicle_line(line.data)
+    and (p_path='' or line.data->>'vehicleFolderCustomerPath' is null
+      or starts_with(lower(p_path),lower((line.data->>'vehicleFolderCustomerPath')||chr(92))))
     and exists(select 1 from public.portal_app_order_headers as header where header.id=line.header_id and not header.deleted
       and (p_path='' or public.portal_order_fleet_pair_allowed(header.customer_number,header.data->>'client',split_part(p_path,chr(92),4),split_part(p_path,chr(92),5))))
   returning line.* into saved;
