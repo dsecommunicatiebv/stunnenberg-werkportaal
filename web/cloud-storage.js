@@ -508,6 +508,25 @@ const CloudStorage=(()=>{
    await acceptCentralRecords([record]);
   }finally{busy=false;repaint();}
  }
+ async function saveLineVehicleFolder(id,path,expected){
+  if(clientMode)throw Error('Alleen medewerkers kunnen voertuigprojectmappen koppelen.');
+  await idle();
+  const key=recordKey('orders',id),stored=baseline.get(key),local=snapshot().get(key);
+  if(!stored||stored.deleted||!local)throw Error('Haal de centrale orderregel opnieuw op.');
+  busy=true;
+  try{
+   if(stored.hash!==await signature(local)||(stored.data.vehicleFolderPath||'')!==expected){
+    throw Error('De regel is intussen gewijzigd. Open de actuele orderregel opnieuw.');
+   }
+   if(path===expected)return stored.data;
+   const record=await api('order-line-vehicle-folder',{id,revision:stored.revision,path});
+   if(record?.kind!=='orders'||record.id!==id||record.data?.vehicleFolderPath!==path||!Number.isInteger(record.revision)){
+    throw Error('Opslaan van de voertuigmap kon niet worden bevestigd.');
+   }
+   await acceptCentralRecords([record]);
+   return record.data;
+  }finally{busy=false;repaint();}
+ }
  async function saveOrderConfirmation(id,confirmation){
   if(clientMode)throw Error('Alleen medewerkers kunnen een opdrachtbevestiging opslaan.');
   await idle();
@@ -646,5 +665,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,saveOrderProjects,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,syncOrderProduction,productionPending,refreshForActions,currentPlanning,refreshOrderProduction,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveOrderProjects,saveLineVehicleFolder,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,syncOrderProduction,productionPending,refreshForActions,currentPlanning,refreshOrderProduction,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();

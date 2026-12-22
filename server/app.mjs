@@ -82,7 +82,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
   if(!response.ok)return null;
   return (await withCentralInvoiceBilling(config,response,session.accessToken)).json();
  }});
- const workspaceAccess=createWorkspaceAccess(config);
+ const workspaceAccess=createWorkspaceAccess(config,undefined,{readFolder:readProjectFolder});
  const projectPreview=createProjectPreview({readFile:projectPreviewReader(config.projectsDir)??projects?.preview,
   workspaceAccess,findOrder:findImportedOrder});
  const importedProjectList=createImportedProjectList({readFolder:readProjectFolder,findOrder:findImportedOrder});

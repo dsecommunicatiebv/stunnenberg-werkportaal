@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {createProjectConnector} from '../server/project-connector.mjs';
 import {createApp,projectCreator,projectReader} from '../server/app.mjs';
 import {createImportedProjectList,createProjectPreview,previewBytesLimit} from '../server/project-preview.mjs';
+import {createWorkspaceAccess} from '../server/workspace-read.mjs';
 
 const origin='https://app.stunnenberg.nl';
 const prefix='/api/internal/project-connector/';
@@ -244,6 +245,43 @@ test('Relatiegegevens can create and link a single make-and-model folder',async 
   session.user.email='ander@example.test';
   assert.equal((await app(new Request(url))).status,403);
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('order-line folders are verified on P: before atomic conversion and before changing a line',async()=>{
+ const session={user:{email:'arnoud@stunnenberg.nl'},accessToken:'owner-token'};
+ const first='P:\\Projects\\• Wagenparken\\Bliq Mobility\\Orona\\Peugeot Expert';
+ const second=first.replace('Peugeot Expert','Ford Transit');
+ const selection=[{sourceId:'R1',unit:1,path:first},{sourceId:'R1',unit:2,path:second}];
+ const pending={sourceKey:'request:R1',expected:{lines:{R1:1}},values:{vehicleFolders:selection,splitVehicles:true}};
+ const read=[],calls=[];
+ const handler=createWorkspaceAccess({supabase:'https://example.supabase.co',publicKey:'test'},async(url,request)=>{
+  const body=JSON.parse(request.body);
+  calls.push({path:url.pathname,body});
+  if(url.pathname.endsWith('/portal_save_order_line_vehicle_folder'))return Response.json({kind:'orders',id:body.p_id,revision:3,data:{vehicleFolderPath:body.p_path}});
+  return Response.json({ok:true,header:{orderNumber:'600007'},records:[]});
+ },{async readFolder(parts,options){
+  assert.equal(options.countOnly,true);
+  read.push(parts.at(-1));
+  if(parts.at(-1)==='Onbekend')throw Object.assign(Error(),{code:'ENOENT'});
+  return {fileCount:0};
+ }});
+ const send=(route,body,actor=session)=>handler(new Request(origin+'/api/cloud/'+route,{
+  method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)
+ }),actor);
+ assert.equal((await send('create-order',pending)).status,200);
+ assert.equal(calls.at(-1).path,'/rest/v1/rpc/portal_create_order_with_vehicle_folders');
+ assert.deepEqual(calls.at(-1).body.p_folders,selection);
+ assert.deepEqual(calls.at(-1).body.p_values,{splitVehicles:true});
+ assert.deepEqual(read,['Peugeot Expert','Ford Transit']);
+ assert.equal((await send('create-order',{...pending,values:{vehicleFolders:[selection[0],selection[0]]}})).status,422);
+ assert.equal((await send('order-line-vehicle-folder',{id:'600007-1',revision:2,path:second.replace('Ford Transit','Onbekend')})).status,422);
+ assert.equal((await send('order-line-vehicle-folder',{id:'600007-1',revision:2,path:second+'\\Extra'})).status,422);
+ assert.equal(calls.length,1);
+ assert.equal((await send('order-line-vehicle-folder',{id:'600007-1',revision:2,path:second})).status,200);
+ assert.deepEqual(calls.at(-1).body,{p_id:'600007-1',p_revision:2,p_path:second});
+ assert.equal((await send('create-order',{...pending,values:{splitVehicles:true}})).status,200);
+ assert.equal(calls.at(-1).path,'/rest/v1/rpc/portal_create_owner_order');
+ assert.equal((await send('order-line-vehicle-folder',{id:'600007-1',revision:2,path:second},{...session,user:{email:'other@example.com'}})).status,403);
 });
 
 test('preview reads only the order’s linked supplied folder, with the owner session and supported types',async t=>{
