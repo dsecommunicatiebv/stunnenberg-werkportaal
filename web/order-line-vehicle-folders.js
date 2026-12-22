@@ -13,11 +13,13 @@ const OrderLineVehicleFolders=(()=>{
  function conversionFields(lines,units,client,number){
   if(!Object.keys(orderScope(client,number)).length)return '';
   const fields=lines.filter(isVehicle).map(line=>{
-   const count=units(line);
+   const count=units(line),copied=line.repeatVehicleFolderPath||'';
+   const [, , ,manager,customer]=copied.split('\\');
+   const previous=ProjectFleets.allowsOrder(client,manager,customer,number)?copied:'';
    return `<fieldset><legend>${esc(line.subject||'Voertuig')}</legend>${Array.from({length:count},(_,index)=>
-    `<div class="actions" data-vehicle-folder-draft data-source="${esc(line.id)}" data-unit="${index+1}" data-vehicle-client="${esc(client)}" data-vehicle-relation="${esc(number??'')}">
-     ${count>1?`<strong>Auto ${index+1} van ${count}</strong>`:''}<span data-vehicle-folder-label>${description('')}</span>
-     <button class="btn small" type="button" data-choose-line-vehicle-folder>Voertuigmap kiezen</button></div>`).join('')}</fieldset>`;
+    `<div class="actions" data-vehicle-folder-draft data-source="${esc(line.id)}" data-unit="${index+1}" data-vehicle-client="${esc(client)}" data-vehicle-relation="${esc(number??'')}" ${previous?'data-vehicle-path="'+esc(previous)+'"':''}>
+     ${count>1?`<strong>Auto ${index+1} van ${count}</strong>`:''}<span data-vehicle-folder-label>${previous?esc(folderName(previous)):description('')}</span>
+     <button class="btn small" type="button" data-choose-line-vehicle-folder>${previous?'Map wijzigen':'Voertuigmap kiezen'}</button></div>`).join('')}</fieldset>`;
   });
   return fields.length?`<section class="box"><h3>Voertuigmappen</h3>${fields.join('')}</section>`:'';
  }

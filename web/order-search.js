@@ -24,8 +24,21 @@ const OrderSearch=(()=>{
  const lineTexts=s=>[s.subject,s.orderregelOmschrijving,s.orderregelomschrijving,s.OrderregelOmschrijving,s.description].filter(Boolean);
  const identifierKeys=['po','POnummer','PONummer','ponummer','reference','referentieklant','REFERENTIEKLANT','klantreferentie','kenteken','contractnummer','chassisnummer','meldcode'];
  const numberKeys=['offertenummer','quoteNumber','invoice','invoiceNumber','factuurnummer','documentNumber'];
- const vehicleKeys=['kenteken','contractnummer','chassisnummer','meldcode'];
- const identifiers=s=>[...identifierKeys.map(k=>s[k]),...vehicleKeys.map(k=>s.vehicleData?.[k])].filter(v=>v!==undefined&&v!==null&&v!==''&&String(v)!=='0');
+ const vehicleKeys={
+  kenteken:['kenteken','plate','vehiclePlate'],
+  contractnummer:['contractnummer','contractNumber'],
+  chassisnummer:['chassisnummer','chassinummer','vin'],
+  meldcode:['meldcode']
+ };
+ function vehicleValues(row,key){
+  const aliases=vehicleKeys[key],nested=row.vehicleData;
+  if(!aliases)return [];
+  const sources=nested&&Object.hasOwn(nested,key)?[nested]:[nested,row,row.vehicleSpecs,row.customerInput?.vehicleSpecs];
+  return [...new Set(sources.filter(Boolean).flatMap(source=>aliases.map(alias=>source[alias]))
+   .filter(value=>value!==undefined&&value!==null&&String(value).trim()&&!['0','—','-'].includes(String(value).trim())))];
+ }
+ const identifiers=s=>[...identifierKeys.filter(key=>!Object.hasOwn(vehicleKeys,key)).map(k=>s[k]),
+  ...Object.keys(vehicleKeys).flatMap(key=>vehicleValues(s,key))].filter(v=>v!==undefined&&v!==null&&v!==''&&String(v)!=='0');
  const compact=s=>norm(s).replace(/[^a-z0-9]/g,'');
  function queryRank(group,terms,identifier){
   if(!terms.length)return 1;
@@ -44,7 +57,14 @@ const OrderSearch=(()=>{
    return text.includes(word)||token&&(number.includes(token)||values.some(value=>value.includes(token)));
   })?1:0;
  }
- function vehicleText(row){if(!row)return '';const labels={kenteken:'Kenteken',contractnummer:'Contract',chassisnummer:'Chassis',meldcode:'Meldcode'};return vehicleKeys.map(k=>{const values=[...new Set([row.vehicleData?.[k],row[k]].filter(v=>v!==undefined&&v!==null&&v!==''&&String(v)!=='0'))];return values.length?`<span class="subtext">${labels[k]}: ${esc(values.join(' / '))}</span>`:'';}).join('');}
+ function vehicleText(row){
+  if(!row)return '';
+  const labels={kenteken:'Kenteken',contractnummer:'Contract',chassisnummer:'Chassis',meldcode:'Meldcode'};
+  return Object.entries(labels).map(([key,label])=>{
+   const values=vehicleValues(row,key);
+   return values.length?`<span class="subtext">${label}: ${esc(values.join(' / '))}</span>`:'';
+  }).join('');
+ }
  const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
  function clean(value){
   return String(value??'')
@@ -95,8 +115,10 @@ const OrderSearch=(()=>{
     group.sources.unshift({...header,generalDescription:title});
     group.description=title||group.description;
    }
-   group.client=group.client||'Klant nog niet gekoppeld';
-   group.text=[group.number,group.documentNumber,group.client,group.description,...group.sources.flatMap(row=>[
+   group.client=header?.client||group.client||'Klant nog niet gekoppeld';
+   group.relatedNames=typeof BillingSetup==='undefined'||!header?[]:[...new Set(group.lines.flatMap(({order})=>order?
+    [BillingSetup.endCustomer(header,order)?.name,BillingSetup.payer(header,order)?.name]:[]).filter(Boolean))];
+   group.text=[group.number,group.documentNumber,group.client,group.description,...group.relatedNames,...group.sources.flatMap(row=>[
     ...generalTexts(row),...lineTexts(row),...identifiers(row),row.offertenummer,row.quoteNumber,row.invoice,row.factuurnummer,
     row.po,row.POnummer,row.reference,row.referentieklant,row.vehicle,row.kenteken
    ])].filter(Boolean).join(' ');
@@ -137,7 +159,7 @@ const OrderSearch=(()=>{
    if(hiddenOrder(group))continue;
    if(work!=='all'&&group.route!==work)continue;
    if(year&&!orderYears(group).has(year))continue;
-   if(customerWords.length&&![group.client,...group.sources.map(row=>row.client)].some(name=>includesWords(name,customerWords)))continue;
+   if(customerWords.length&&![group.client,...(group.relatedNames||[]),...group.sources.map(row=>row.client)].some(name=>includesWords(name,customerWords)))continue;
    if(descriptionWords.length&&!group.sources.some(row=>[...generalTexts(row),...lineTexts(row)].some(text=>includesWords(clean(text),descriptionWords))))continue;
    const rank=queryRank(group,queryWords,identifier);
    if(rank)ranked[rank-1].push(group);
@@ -179,7 +201,10 @@ const OrderSearch=(()=>{
    const invoice=sourceValue(group,['invoice','factuurnummer']);
    const reference=group.accessEdit?[group.accessEdit.po,group.accessEdit.customerReference].filter(Boolean).join(' · '):
     sourceValue(group,['po','POnummer','PONummer','ponummer','reference','referentieklant','REFERENTIEKLANT','klantreferentie']);
-   const plates=[...new Set(group.sources.flatMap(row=>[row.vehicleData?.kenteken,row.kenteken]).filter(Boolean))];
+   const vehicleQuery=compact(query);
+   const matching=vehicleQuery?group.lines.filter(({order})=>order&&['kenteken','chassisnummer'].some(key=>
+    vehicleValues(order,key).some(value=>compact(value).includes(vehicleQuery)))):[];
+   const plates=[...new Set(group.sources.flatMap(row=>vehicleValues(row,'kenteken')))];
    const statuses=[...new Set(group.sources.filter(row=>!hiddenRecord(row)).map(row=>statusText(row.status)).filter(Boolean))].join(', ');
    const orderDate=sourceDate(group),count=group.lines.filter(entry=>entry.order&&!hiddenRecord(entry.order)).length;
    const records=count+(count===1?' regel':' regels');
@@ -189,7 +214,8 @@ const OrderSearch=(()=>{
      ${quote?`<small>Offerte ${esc(quote)}</small>`:''}${invoice?`<small>Factuur ${esc(invoice)}</small>`:''}</td>
     <td><strong>${esc(group.description||'Orderomschrijving ontbreekt')}</strong>
      <small>${esc(records+' · '+group.route)}</small>
-     ${plates.length?`<small>Kenteken ${esc(plates.join(' / '))}</small>`:''}
+     ${matching.length?matching.map(({id,order})=>`<small>Regel ${esc(order.lineNumber||id)} · ${esc([...vehicleValues(order,'kenteken'),...vehicleValues(order,'chassisnummer')].join(' · '))}</small>`).join(''):
+      plates.length?`<small>Kenteken ${esc(plates.join(' / '))}</small>`:''}
      ${reference?`<small>PO / referentie ${esc(reference)}</small>`:''}</td>
     <td>${esc(statuses||'—')}${orderDate?`<small>${esc(DateFields.show(orderDate))}</small>`:''}
      ${group.partial?'<small>Access-deelexport</small>':group.lines.some(line=>line.order)?'':'<small>Alleen planning</small>'}</td>
@@ -229,7 +255,7 @@ const OrderSearch=(()=>{
     <form id="order-search-form" class="order-search-controls">
      <label><span class="label">Deel klantnaam</span><input class="field" name="customer" data-order-search value="${esc(customerTerm)}" placeholder="Bijvoorbeeld DSE"></label>
      <label><span class="label">Deel order- of orderregelomschrijving</span><input class="field" name="description" data-order-search value="${esc(descriptionTerm)}" placeholder="Bijvoorbeeld Caddy"></label>
-     <label><span class="label">Nummer, PO, klantreferentie of voertuigkenmerk</span><input class="field" name="query" data-order-search value="${esc(query)}" placeholder="Bijvoorbeeld Dord-27-0001 of V-89-PXG"></label>
+     <label><span class="label">Nummer, PO, klantreferentie of voertuigkenmerk</span><input class="field" name="query" data-order-search value="${esc(query)}" placeholder="Bijvoorbeeld Dord-27-0001 of V-89-PXG"><span class="subtext">Zoek ook op kenteken of chassisnummer.</span></label>
      <div class="actions search-actions"><button class="btn primary" type="submit">Zoeken</button><button class="btn" type="button" data-order-search-reset>Wissen</button></div>
      <details class="wide"><summary>Filter op werksoort en jaar</summary><div class="form-grid"><label><span class="label">Werksoort</span><select class="field" name="route" data-order-search>
       <option value="all">Alle werksoorten</option>${['Belettering','Drukwerk','Combi'].map(r=>`<option ${routeFilter===r?'selected':''}>${r}</option>`).join('')}
@@ -381,11 +407,34 @@ const OrderSearch=(()=>{
   if(!calculation)return null;
   return {...calculation,...line.order,subject:line.order?.subject||calculation.subject,route:line.order?.route||calculation.route||group.route};
  }
- function headerForm(g,existing=null){const d=existing||{},title=existing?'Hoofdgegevens aanpassen':'Nieuwe offerte op basis van order '+g.number;const client=d.client||g.client,number=d.customerNumber||g.customerNumber;showModal(title,`<form id="order-copy-form" data-source="${esc(g?.key||'')}" data-dossier="${esc(d.id||'')}"><div class="form-grid">${typeof Directory!=='undefined'?Directory.customerFields():`<label><span class="label">Klantnaam *</span><input class="field" name="client" required></label><label><span class="label">Klantnummer</span><input class="field" name="customerNumber" type="number"></label>`}<label class="wide"><span class="label">Algemene offerteomschrijving *</span><input class="field" name="title" required value="${esc(d.title||g.description)}"></label><label><span class="label">Nieuw PO- / inkoopnummer (optioneel)</span><input class="field" name="po" value="${esc(d.po||'')}"></label>${typeof Directory!=='undefined'?Directory.contactFields():['Name','Phone','Mobile','Email'].map((k,i)=>`<label><span class="label">${['Contactpersoon','Telefoon','Mobiel','E-mail'][i]}</span><input class="field" name="contact${k}"></label>`).join('')}</div><p class="subtext">Een nieuw concept in de app; er wordt nog geen officieel Access-offertenummer uitgegeven.</p><div class="actions"><button class="btn primary" type="submit" ${existing?'data-save-action':'data-add-action'}>${existing?'Wijzigingen opslaan':'Nieuw offerteconcept maken'}</button><button class="btn" data-action="close" type="button">Annuleren</button></div></form>`);const f=document.querySelector('#order-copy-form');for(const [k,v] of Object.entries({client,customerNumber:number||'',contactName:d.contactName||'',contactPhone:d.contactPhone||'',contactMobile:d.contactMobile||'',contactEmail:d.contactEmail||''})){const el=f?.querySelector?.('[name='+k+']');if(el)el.value=v;}if(!existing&&number&&typeof Directory!=='undefined')Directory.prefill(f,number);}
+ function headerForm(g,existing=null,repeat=null){const d=existing||{},title=repeat?'Voertuigregel herhalen':existing?'Hoofdgegevens aanpassen':'Nieuwe offerte op basis van order '+g.number;const client=d.client||g.client,number=d.customerNumber||g.customerNumber;showModal(title,`<form id="order-copy-form" data-source="${esc(g?.key||'')}" data-dossier="${esc(d.id||'')}" data-repeat-line="${esc(repeat?.id||'')}">
+ ${repeat?`<p><strong>${esc(repeat.subject)}</strong> · regel ${esc(repeat.id)}</p>${vehicleText(repeat)}
+ ${typeof BillingSetup==='undefined'?'':BillingSetup.endCustomerSummary(g.header,repeat)}
+ ${repeat.vehicleFolderPath?`<p class="subtext">${esc(repeat.vehicleFolderPath)}</p>`:''}`:''}<div class="form-grid">${typeof Directory!=='undefined'?Directory.customerFields():`<label><span class="label">Klantnaam *</span><input class="field" name="client" required></label><label><span class="label">Klantnummer</span><input class="field" name="customerNumber" type="number"></label>`}<label class="wide"><span class="label">Algemene offerteomschrijving *</span><input class="field" name="title" required value="${esc(d.title||repeat?.subject||g.description)}"></label><label><span class="label">Nieuw PO- / inkoopnummer (optioneel)</span><input class="field" name="po" value="${esc(d.po||'')}"></label>${typeof Directory!=='undefined'?Directory.contactFields():['Name','Phone','Mobile','Email'].map((k,i)=>`<label><span class="label">${['Contactpersoon','Telefoon','Mobiel','E-mail'][i]}</span><input class="field" name="contact${k}"></label>`).join('')}</div><p class="subtext">Een nieuw concept in de app; er wordt nog geen officieel Access-offertenummer uitgegeven.</p><div class="actions"><button class="btn primary" type="submit" ${existing?'data-save-action':'data-add-action'}>${existing?'Wijzigingen opslaan':'Nieuw offerteconcept maken'}</button><button class="btn" data-action="close" type="button">Annuleren</button></div></form>`);const f=document.querySelector('#order-copy-form');for(const [k,v] of Object.entries({client,customerNumber:number||'',contactName:d.contactName||'',contactPhone:d.contactPhone||'',contactMobile:d.contactMobile||'',contactEmail:d.contactEmail||''})){const el=f?.querySelector?.('[name='+k+']');if(el)el.value=v;}if(!existing&&number&&typeof Directory!=='undefined')Directory.prefill(f,number);}
  function resetCalculations(r){for(const k of ['calculation','vehicleCalculation','displayCalculation','clothCalculation','printCalculation'])if(r[k]){r[k].reviewed=false;r[k].final='';if('description' in r[k])r[k].description=r.description;if('dynamic' in r[k])r[k].dynamic=false;if(r[k].planned)for(const name of Object.keys(r[k].planned))r[k].planned[name]=0;if(r[k].travel?.route)r[k].travel.route=null;}for(const k of ['calculationResult','vehicleResult','displayResult','clothResult','printResult'])delete r[k];r.status='calc';r.version=1;r.missing='Gekopieerd concept: controleer materialen, prijzen, aantallen en werkzaamheden opnieuw.';}
- function copy(key,values){if(clientMode)throw Error('Alleen intern beschikbaar.');const g=find(key);if(!g)throw Error('Bronorder niet gevonden.');if(!g.lines.length)throw Error('Deze historische orderkop heeft geen orderregels in de bron.');const no=Number(values.customerNumber||0)||CustomerBrands.number({client:values.client});if(g.lines.some(l=>l.order?.type==='zonwering')&&!Zonwering.allowed(no))throw Error('Deze klant heeft geen toestemming voor zonwering.');const d=Dossiers.create({...values,client:values.client||g.client,title:values.title||g.description,customerNumber:no});d.copySource={orderNumber:g.number,route:g.route,partial:!!g.partial,copiedAt:new Date().toISOString()};
- for(const [i,l] of g.lines.entries()){const o=l.order||{},source=calculationSource(l),first=l.activities[0],lineRoute=route(o.route||source?.route||first?.route||g.route),sourceType=MaterialWishes.article(o.type||source?.type||'');const type=source?.calculation?.workThirdParty||source?.calculation?.interiorWrap||MaterialWishes.types(lineRoute).includes(sourceType)||sourceType==='zonwering'&&Zonwering.allowed(d.customerNumber)?sourceType:'';const r={id:'A-'+(Math.max(1048,...db.requests.map(r=>Number(String(r.id).split('-')[1])).filter(Number.isFinite))+1),client:d.client,customerNumber:d.customerNumber,brand:d.customerNumber===3932?(o.brand||'Algemeen'):'',subject:clean(o.subject||source?.subject||first?.subject||'Nieuwe regel'),route:lineRoute,type,qty:o.qty??source?.qty??'',format:o.format||source?.format||'',material:o.material||source?.material||'Nog te bepalen',description:clean(o.description||source?.description||first?.subject||o.subject||''),date:new Date().toISOString().slice(0,10),due:'In overleg',dueISO:'',po:d.po,files:[],materialCost:0,production:0,hours:0,rate:75,margin:30,version:1,status:'calc',history:['Nieuw offerteconcept gekopieerd uit order '+g.number+' · '+DateFields.timestamp(new Date())],copySource:{orderNumber:g.number,route:lineRoute,lineId:l.id,partial:!!g.partial,sourceOrderId:g.orderId||null},copiedReferencePrice:hasPrice(o.price)?Number(o.price):null};for(const k of ['materialRef','laminateRef','panelRef','panelWithPrint','panelWithCutText','materialWish','executionMode','executionAddressId','executionAddress'])if((source||o)[k]!==undefined)r[k]=structuredClone((source||o)[k]);if(d.customerNumber!==g.customerNumber){r.executionMode='';delete r.executionAddress;delete r.executionAddressId;}for(const k of ['calculation','vehicleCalculation','displayCalculation','clothCalculation','printCalculation'])if(source?.[k])r[k]=structuredClone(source[k]);if(source?.zonweringDetails)r.zonweringDetails=source.zonweringDetails.map(x=>({...structuredClone(x),localId:crypto.randomUUID(),zonweringDetailId:null}));if(o.accessDetails?.length)r.accessSourceDetails=structuredClone(o.accessDetails);resetCalculations(r);if(g.partial)r.missing='Access-deelexport: controleer ontbrekende orderregels en bouw de calculatie opnieuw op. Oude bedragen dienen alleen als referentie.';Dossiers.attach(r,d.id);db.requests.unshift(r);}
+ function copy(key,values,{repeatLineId}={}){if(clientMode)throw Error('Alleen intern beschikbaar.');const g=find(key);if(!g)throw Error('Bronorder niet gevonden.');const lines=repeatLineId?g.lines.filter(entry=>entry.id===repeatLineId&&entry.order&&!hiddenRecord(entry.order)&&typeof BillingSetup!=='undefined'&&BillingSetup.vehicle(entry.order)):g.lines;
+ if(!lines.length)throw Error('Deze orderkop heeft geen orderregels in de bron.');const no=Number(values.customerNumber||0)||CustomerBrands.number({client:values.client});if(lines.some(l=>l.order?.type==='zonwering')&&!Zonwering.allowed(no))throw Error('Deze klant heeft geen toestemming voor zonwering.');const d=Dossiers.create({...values,client:values.client||g.client,title:values.title||g.description,customerNumber:no});d.copySource={orderNumber:g.number,route:g.route,partial:!!g.partial,copiedAt:new Date().toISOString()};
+ for(const l of lines){const o=l.order||{},source=calculationSource(l),first=l.activities[0],lineRoute=route(o.route||source?.route||first?.route||g.route),sourceType=MaterialWishes.article(o.type||source?.type||'');const type=source?.calculation?.workThirdParty||source?.calculation?.interiorWrap||MaterialWishes.types(lineRoute).includes(sourceType)||sourceType==='zonwering'&&Zonwering.allowed(d.customerNumber)?sourceType:'';const r={id:'A-'+(Math.max(1048,...db.requests.map(r=>Number(String(r.id).split('-')[1])).filter(Number.isFinite))+1),client:d.client,customerNumber:d.customerNumber,brand:d.customerNumber===3932?(o.brand||'Algemeen'):'',subject:clean(o.subject||source?.subject||first?.subject||'Nieuwe regel'),route:lineRoute,type,qty:o.qty??source?.qty??'',format:o.format||source?.format||'',material:o.material||source?.material||'Nog te bepalen',description:clean(o.description||source?.description||first?.subject||o.subject||''),date:new Date().toISOString().slice(0,10),due:'In overleg',dueISO:'',po:d.po,files:[],materialCost:0,production:0,hours:0,rate:75,margin:30,version:1,status:'calc',history:['Nieuw offerteconcept gekopieerd uit order '+g.number+' · '+DateFields.timestamp(new Date())],copySource:{orderNumber:g.number,route:lineRoute,lineId:l.id,partial:!!g.partial,sourceOrderId:g.orderId||null},copiedReferencePrice:hasPrice(o.price)?Number(o.price):null};for(const k of ['materialRef','laminateRef','panelRef','panelWithPrint','panelWithCutText','materialWish','executionMode','executionAddressId','executionAddress'])if((source||o)[k]!==undefined)r[k]=structuredClone((source||o)[k]);if(d.customerNumber!==g.customerNumber){r.executionMode='';delete r.executionAddress;delete r.executionAddressId;}for(const k of ['calculation','vehicleCalculation','displayCalculation','clothCalculation','printCalculation'])if(source?.[k])r[k]=structuredClone(source[k]);if(source?.zonweringDetails)r.zonweringDetails=source.zonweringDetails.map(x=>({...structuredClone(x),localId:crypto.randomUUID(),zonweringDetailId:null}));if(o.accessDetails?.length)r.accessSourceDetails=structuredClone(o.accessDetails);
+ if(repeatLineId){
+  const end=BillingSetup.endCustomer(g.header,o);
+  if(end)d.billingSetup={endCustomer:structuredClone(end)};
+  r.vehicleData={...structuredClone(o.vehicleData||{})};
+  for(const field of Object.keys(vehicleKeys)){
+   const value=vehicleValues(o,field)[0];
+   if(value!==undefined)r.vehicleData[field]=value;
+  }
+  const lease=BillingSetup.leaseName(o);
+  if(lease)r.vehicleData.leasemaatschappij=lease;
+  if(o.vehicleFolderPath&&d.customerNumber===g.customerNumber)r.repeatVehicleFolderPath=o.vehicleFolderPath;
+ }
+ resetCalculations(r);if(g.partial)r.missing='Access-deelexport: controleer ontbrekende orderregels en bouw de calculatie opnieuw op. Oude bedragen dienen alleen als referentie.';Dossiers.attach(r,d.id);db.requests.unshift(r);}
  return d;}
+ function repeat(number,id){
+  const group=index().find(group=>group.number===String(number)&&group.lines.some(entry=>entry.id===id));
+  const line=group?.lines.find(entry=>entry.id===id)?.order;
+  if(!line||hiddenRecord(line)||typeof BillingSetup==='undefined'||!BillingSetup.vehicle(line))throw Error('Open een actieve voertuigregel.');
+  headerForm(group,null,line);
+ }
  function needsInfo(r){return !!r?.copySource&&!r.calculation?.workThirdParty&&!r.calculation?.interiorWrap&&(!r.type||!Number.isFinite(Number(r.qty))||Number(r.qty)<=0||!String(r.format||'').trim());}
  function editLine(id,calculate=false){if(clientMode)return;const r=db.requests.find(r=>r.id===id);if(!r?.copySource)return;const types=[...MaterialWishes.types(r.route),...(Zonwering.allowed(r.customerNumber)?['zonwering']:[])];showModal('Offertegegevens van de regel',`<form id="copied-line-form" data-id="${id}" data-calculate="${calculate?'yes':'no'}"><p class="note">Vul de productgegevens aan. Controleer daarna ook de aantallen, formaten en kosten in de calculatie.</p><div class="form-grid"><label class="wide"><span class="label">Regelomschrijving *</span><input class="field" name="subject" required value="${esc(r.subject)}"></label><label><span class="label">Artikelsoort *</span><select class="field" name="type" required><option value="">Selecteer een artikelsoort</option>${types.map(t=>`<option value="${t}" ${r.type===t?'selected':''}>${esc(MaterialWishes.label(t))}</option>`).join('')}</select></label><label><span class="label">Aantal *</span><input class="field" name="qty" type="number" min="1" step="1" required value="${esc(r.qty)}"></label><label><span class="label">Formaat (breedte × hoogte) *</span><input class="field" name="format" required value="${esc(r.format)}"></label><label><span class="label">Materiaal / uitvoering</span><input class="field" name="material" value="${esc(r.material)}"></label><label><span class="label">Gewenste leverdatum (optioneel)</span><input class="field" name="due" data-date placeholder="dd-mm-jjjj" value="${esc(DateFields.show(r.dueISO))}"></label><label class="wide"><span class="label">Toelichting</span><textarea class="field" name="description">${esc(r.description)}</textarea></label></div><div class="actions"><button class="btn primary" type="submit" data-save-action>${calculate?'Opslaan en calculeren':'Wijzigingen opslaan'}</button><button class="btn" type="button" data-dossier-open="${r.dossierId}">Terug naar regels</button></div></form>`);}
  function updateLine(r,v){if(!String(v.subject||'').trim()||!String(v.format||'').trim()||!Number.isInteger(Number(v.qty))||Number(v.qty)<=0)throw Error('Vul omschrijving, aantal en formaat in.');if(!MaterialWishes.types(r.route).includes(v.type)&&!(v.type==='zonwering'&&Zonwering.allowed(r.customerNumber)))throw Error('Kies een geldige artikelsoort.');if(r.type!==v.type)for(const k of ['calculation','vehicleCalculation','displayCalculation','clothCalculation','printCalculation'])delete r[k];Object.assign(r,{subject:v.subject.trim(),type:v.type,qty:Number(v.qty),format:v.format.trim(),material:String(v.material||'').trim()||'Nog te bepalen',description:String(v.description||'').trim(),dueISO:DateFields.iso(v.due),due:DateFields.show(v.due)||'In overleg'});const dims=r.format.match(/^\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|m)\s*$/i);for(const k of ['displayCalculation','clothCalculation','printCalculation'])if(r[k]){r[k].qty=r.qty;if(dims){r[k].unit='cm';r[k].width=Calculation.decimal(dims[1])*Calculation.unitScale(dims[3].toLowerCase());r[k].height=Calculation.decimal(dims[2])*Calculation.unitScale(dims[3].toLowerCase());}else {r[k].width='';r[k].height='';}}if(r.type==='stickers'&&r.vehicleCalculation?.prints?.length===1){const p=r.vehicleCalculation.prints[0];p.qty=r.qty;p.unit='cm';p.itemWidth=dims?Calculation.decimal(dims[1])*Calculation.unitScale(dims[3].toLowerCase()):'';p.length=dims?Calculation.decimal(dims[2])*Calculation.unitScale(dims[3].toLowerCase()):'';}resetCalculations(r);r.missing='Productgegevens aangepast. Controleer aantallen en formaat ook in de overgenomen calculatieonderdelen.';}
@@ -395,7 +444,11 @@ const OrderSearch=(()=>{
  document.addEventListener('input',e=>{if(clientMode||!e.target.matches?.('[data-order-search]'))return;visibleLimit=100;const f=e.target.closest('form');query=f.querySelector('[name=query]').value;customerTerm=f.querySelector('[name=customer]').value;descriptionTerm=f.querySelector('[name=description]').value;routeFilter=f.querySelector('[name=route]').value;yearFilter=f.querySelector('[name=year]')?.value||'';fetchSearchOrders();document.querySelector('#order-search-results').innerHTML=results();});
  document.addEventListener('change',e=>{if(clientMode||!e.target.matches?.('select[data-order-search]'))return;visibleLimit=100;routeFilter=e.target.value;document.querySelector('#order-search-results').innerHTML=results();});
  document.addEventListener('click',e=>{if(clientMode)return;if(e.target.closest?.('[data-order-search-more]')){visibleLimit+=100;document.querySelector('#order-search-results').innerHTML=results();return;}const b=e.target.closest?.('[data-order-preview],[data-order-copy],[data-order-edit-line],[data-order-edit-header],[data-order-remove-line],[data-order-remove-confirm],[data-order-search-reset]');if(!b)return;if(b.dataset.orderPreview){try{open(b.dataset.orderPreview);}catch(error){toast(error.message||'Order openen mislukt.');}}if(b.dataset.orderCopy){const g=find(b.dataset.orderCopy);if(g)headerForm(g);}if(b.dataset.orderEditLine)editLine(b.dataset.orderEditLine);if(b.dataset.orderEditHeader)headerEdit(b.dataset.orderEditHeader);if(b.dataset.orderRemoveLine)removeLine(b.dataset.orderRemoveLine);if(b.dataset.orderRemoveConfirm)removeLine(b.dataset.orderRemoveConfirm,true);if(b.hasAttribute('data-order-search-reset')){query=customerTerm=descriptionTerm=yearFilter='';exactLookup=null;routeFilter='all';render();}});
- document.addEventListener('submit',e=>{if(!['order-search-form','order-copy-form','copied-line-form'].includes(e.target.id))return;e.preventDefault();if(clientMode)return;const f=e.target;try{if(f.id==='order-search-form'){yearFilter=String(new FormData(f).get('year')||'');fetchSearchOrders({submit:true});document.querySelector('#order-search-results').innerHTML=results();return;}if(f.id==='order-copy-form'){if(f.dataset.created){Dossiers.open(f.dataset.created);return;}let v=Object.fromEntries(new FormData(f));if(typeof Directory!=='undefined')v=Directory.enrich(v,f);let d;if(f.dataset.dossier){d=Dossiers.get(f.dataset.dossier);if(!d?.copySource)throw Error('Concept niet gevonden.');updateHeader(d,v);}else{d=copy(f.dataset.source,v);f.dataset.created=d.id;}save();openCopiedDossier(d);toast('Offerteconcept opgeslagen. Controleer de regels en calculaties.');return;}const r=db.requests.find(r=>r.id===f.dataset.id);if(!r?.copySource)throw Error('Regel niet gevonden.');const raw=new FormData(f);if(raw.get('due')&&!DateFields.iso(raw.get('due')))throw Error('Gebruik dd-mm-jjjj voor de leverdatum.');updateLine(r,Object.fromEntries(raw));save();render();if(f.dataset.calculate==='yes')openDetail(r.id,'calculatie',true);else Dossiers.open(r.dossierId);}catch(err){toast(err.message);}});
+ document.addEventListener('submit',e=>{if(!['order-search-form','order-copy-form','copied-line-form'].includes(e.target.id))return;e.preventDefault();if(clientMode)return;const f=e.target;try{if(f.id==='order-search-form'){yearFilter=String(new FormData(f).get('year')||'');fetchSearchOrders({submit:true});document.querySelector('#order-search-results').innerHTML=results();return;}if(f.id==='order-copy-form'){if(f.dataset.created){Dossiers.open(f.dataset.created);return;}let v=Object.fromEntries(new FormData(f));if(typeof Directory!=='undefined')v=Directory.enrich(v,f);let d;if(f.dataset.dossier){d=Dossiers.get(f.dataset.dossier);if(!d?.copySource)throw Error('Concept niet gevonden.');updateHeader(d,v);}else{d=copy(f.dataset.source,v,{repeatLineId:f.dataset.repeatLine});f.dataset.created=d.id;}
+ if(save()===false){
+  if(f.dataset.repeatLine){db.dossiers=db.dossiers.filter(row=>row.id!==d.id);db.requests=db.requests.filter(row=>row.dossierId!==d.id);delete f.dataset.created;}
+  throw Error('Het concept kon niet worden opgeslagen.');
+ }openCopiedDossier(d);toast('Offerteconcept opgeslagen. Controleer de regels en calculaties.');return;}const r=db.requests.find(r=>r.id===f.dataset.id);if(!r?.copySource)throw Error('Regel niet gevonden.');const raw=new FormData(f);if(raw.get('due')&&!DateFields.iso(raw.get('due')))throw Error('Gebruik dd-mm-jjjj voor de leverdatum.');updateLine(r,Object.fromEntries(raw));save();render();if(f.dataset.calculate==='yes')openDetail(r.id,'calculatie',true);else Dossiers.open(r.dossierId);}catch(err){toast(err.message);}});
  document.addEventListener('click',event=>{
   if(clientMode)return;
   const button=event.target.closest?.('[data-order-line-toggle]');
@@ -405,7 +458,7 @@ const OrderSearch=(()=>{
   const toggle=link.closest('.order-preview-screen')?.querySelector('[data-order-line-toggle]');
   if(toggle)setLineVisibility(toggle,true);
  });
- return {index,search,find,page,preview,rememberTable,restoreTable,restoreOpenedOrder,statusText,hiddenRecord,lineToolbar,orderIdentity,copy,clipboardSource,needsInfo,editLine,updateLine,headerEdit,updateHeader};
+ return {index,search,find,repeat,vehicleText,vehicleValues,page,preview,rememberTable,restoreTable,restoreOpenedOrder,statusText,hiddenRecord,lineToolbar,orderIdentity,copy,clipboardSource,needsInfo,editLine,updateLine,headerEdit,updateHeader};
 })();
 function openCopiedDossier(d){view='Aanvragen';filter='all';route='all';search='';render();Dossiers.open(d.id);}
 function openOrderSearchFromLink(){if(clientMode||window.location?.hash!=='#orders-zoeken')return;view='Orders zoeken';render();}

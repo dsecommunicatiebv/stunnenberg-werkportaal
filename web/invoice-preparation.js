@@ -223,7 +223,7 @@ const InvoicePreparation=(()=>{
   if(!data)errors.add(number?'Actuele klant- en factuurgegevens konden niet worden opgehaald.':'Koppel de order aan een klantnummer.');
   for(const [id,head] of heads){
    const orderRows=rows.filter(row=>row.id===id);
-   if(poMissing({...orderRows[0],lines:orderRows.flatMap(row=>row.lines)},head,data?.customer))errors.add('Order '+id+': GeenPO nummer bekend!!!');
+   if(orderRows.some(row=>poMissing(row,billingHeader(row),data?.customer)))errors.add('Order '+id+': GeenPO nummer bekend!!!');
    const address=billing(head,data);
    let tax=address?resolveTax({...head,invoiceId:str(address.id),invoiceAddress:address}):null;
    const source=head.accessInvoiceSource;
@@ -258,6 +258,10 @@ const InvoicePreparation=(()=>{
    if(!delivered&&!r.accessBilling)errors.add('Regel '+line.id+': controleer de leverdatum.');
    if(!(quantity>0))errors.add('Regel '+line.id+': controleer aantal of omvang.');
    const bullets=invoiceDetails(line),adjustments=invoiceAdjustments(line);
+   const endCustomer=typeof BillingSetup==='undefined'||r.commission?null:BillingSetup.endCustomer?.(r.head,line);
+   if(endCustomer?.name)bullets.unshift('Eindklant '+endCustomer.name);
+   const recipient=payer(r,line);
+   if(recipient&&!recipient.default&&filled(recipient.po))bullets.push('PO '+recipient.po);
    let delta=0;
    for(const entry of adjustments){
     const sign=entry.kind==='credit'?-1:1;
@@ -408,10 +412,10 @@ const InvoicePreparation=(()=>{
   const accessPreview=proposal.rows?.some(row=>row.accessBilling);
   const live=typeof BillingSetup!=='undefined'&&!!proposal.rows&&!accessPreview;
   const isCredit=proposal.rows?.[0].commission;
-  const orders=[...group(proposal.rows||[])].map(([number,[{head}]])=>({
-   number,title:head.title,po:head.po,contact:head.accessInvoiceSource?.orderContact||head.contactName,
+  const orders=[...group(proposal.rows||[])].map(([number,[row]])=>{const head=row.head,target=billingHeader(row);return {
+   number,title:head.title,po:target!==head?'':head.po,contact:head.accessInvoiceSource?.orderContact||head.contactName,
    reference:head.accessInvoiceSource?.customerReference??head.customerReference??head.referentieklant??head.reference
-  }));
+  };});
   const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const lines=proposal.lines.map(({order,line,quantity,amount,details,delivered,deliveryLabel})=>({
    order,subject:line.subject,layoutWork:line.invoicePricingMode==='hourly'||line.invoiceBillingUnit==='DTP-opdracht',volume:line.invoicePricingMode==='hourly'?line.qty:quantity,amount,details,
@@ -420,7 +424,9 @@ const InvoicePreparation=(()=>{
   const commissions=live&&!isCredit?[...group(proposal.rows)].flatMap(([order,rows])=>{
    const target=BillingSetup.latest(rows[0].head).commission;
    const base=proposal.lines.filter(line=>line.order===order).reduce((sum,line)=>sum+(line.amount??0),0);
-   return target&&base>0?[{order,target,base,history:BillingSetup.commissionHistory(rows[0].head)}]:[];
+   const preset=Number(target?.endCustomerNumber)||0;
+   return target&&base>0&&(!preset||Number(proposal.payer?.customerNumber)===preset)?
+    [{order,target,base,preset,history:BillingSetup.commissionHistory(rows[0].head)}]:[];
   }):[];
   if(issuedNumber){
    showModal('Factuur '+issuedNumber,`<div class="invoice-preview">
@@ -447,8 +453,8 @@ const InvoicePreparation=(()=>{
     <div data-external-invoice-fields ${isCredit?'':'hidden'}>
     <label><span class="label">Bestaand factuurnummer</span><input class="field" name="number" ${isCredit?'required':'disabled'} maxlength="40"></label>
     </div>
-    ${commissions.map(({order,target,base,history})=>`<fieldset><legend>Provisie · order ${esc(order)}</legend>
-     <label class="calc-check"><input type="checkbox" name="commissionOrder" value="${esc(order)}"> Maak provisie voor ${esc(target.name)} aan · ${esc(target.rate)}% over ${formatMoney(base)} excl. btw = ${formatMoney(Math.round(base*target.rate/100))}</label>
+    ${commissions.map(({order,target,base,preset,history})=>`<fieldset><legend>Provisie · order ${esc(order)}</legend>
+     <label class="calc-check"><input type="checkbox" name="commissionOrder" value="${esc(order)}" ${preset?'checked':''}> Maak provisie voor ${esc(target.name)} aan · ${esc(target.rate)}% over ${formatMoney(base)} excl. btw = ${formatMoney(Math.round(base*target.rate/100))}</label>
      ${history?`<p>Eerdere provisie voor deze order</p><ul>${history}</ul>`:''}</fieldset>`).join('')}
     <div data-external-invoice-fields ${isCredit?'':'hidden'}>
     <label class="calc-check"><input type="checkbox" name="sent" ${isCredit?'':'disabled'}> Factuur al verzonden</label>

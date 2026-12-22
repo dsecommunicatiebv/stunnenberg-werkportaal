@@ -112,7 +112,7 @@ const OrderConversion=(()=>{
     const type=line.workType||line.werksoort||(typeof MaterialWishes!=='undefined'&&typeof MaterialWishes.label==='function'&&line.type?MaterialWishes.label(line.type):line.type);
     const amount=line.price;
     return `<tbody${OrderSearch.hiddenRecord(line)?' data-inactive-order-line hidden':''}><tr><th scope="row" class="order-line-number">${esc(number)}</th><td class="order-line-qty">${esc(line.qty??'—')}</td>
-     <td><strong class="order-line-subject" title="${esc(subject)}">${esc(subject)}</strong>${line.repair?'<span class="order-repair-mark">Herstel</span>':''}${typeof BillingSetup==='undefined'?'':BillingSetup.lineSummary?.(header,line)||''}</td>
+     <td><strong class="order-line-subject" title="${esc(subject)}">${esc(subject)}</strong>${line.repair?'<span class="order-repair-mark">Herstel</span>':''}${typeof BillingSetup==='undefined'?'':(BillingSetup.endCustomerSummary?.(header,line)||'')+(BillingSetup.lineSummary?.(header,line)||'')}${typeof OrderSearch.vehicleText==='function'?OrderSearch.vehicleText(line):''}</td>
      <td>${esc(type||line.route||'—')}</td><td>
       ${editable&&statusEditable(header,line)?`<select class="field order-line-status" data-order-line-status="${esc(line.id)}" data-open-order-number="${esc(header.orderNumber)}" aria-label="Status voor regel ${esc(number)}">
        ${Object.hasOwn(lineStatuses,selected)?'':`<option disabled selected value="">${esc(state)}</option>`}
@@ -124,6 +124,8 @@ const OrderConversion=(()=>{
      <tr class="order-line-memo"><td colspan="7">${esc([...new Set(notes)].join(' · ')||'—')}${typeof OrderRepair==='undefined'?'':OrderRepair.badges(line,db.plan||[])}</td></tr>
      <tr class="order-line-actions"><td colspan="7"><div class="actions">
       ${editable&&!Dossiers.inactive(line)?`<button type="button" class="btn small" data-open-order-line="${esc(line.id)}" data-open-order-number="${esc(header.orderNumber)}">Regel bewerken</button>`:''}
+      ${editable&&typeof BillingSetup!=='undefined'&&BillingSetup.vehicle?.(line)&&!Dossiers.inactive(line)?
+       `<button type="button" class="btn small" data-repeat-vehicle-line="${esc(line.id)}" data-order-number="${esc(header.orderNumber)}">Herhalen</button>`:''}
       ${lineCompletionButtons(completion.get(String(line.id)))}
       ${articlesButton(line,header.orderNumber)}
       ${typeof CalculationClipboard!=='undefined'?CalculationClipboard.buttons(line.id,{disabledHint:true}):''}
@@ -257,7 +259,8 @@ const OrderConversion=(()=>{
   if(!record||Dossiers.inactive(record))return;
   const kind=lineId?'orders':'orderHeaders',id=record.id;
   const expected=lineId?{subject:record.subject,description:record.description}:{expectedDeliveryDate:record.expectedDeliveryDate};
-  const plateEditable=!!(lineId&&(record.type==='voertuigbelettering'||record.vehicleData?.kenteken||record.kenteken));
+  const plateEditable=!!(lineId&&(typeof BillingSetup!=='undefined'&&BillingSetup.vehicle?.(record)||
+   record.type==='voertuigbelettering'||record.vehicleData?.kenteken||record.kenteken));
   const adjustmentsEditable=!!(lineId&&statusEditable(header,record));
   const hasSpecification=!!lineId&&typeof QuoteLetter!=='undefined'&&
    (record.route==='Drukwerk'||typeof record.productSpecification==='string'||record.calculation?.articles?.some(article=>article.workType==='druk:print'));
@@ -278,8 +281,16 @@ const OrderConversion=(()=>{
     <label><span class="label">Uitvoeringsdetails</span><textarea class="field" name="description" maxlength="4000" rows="5">${esc(record.description||'')}</textarea></label>
     ${plateEditable?`<fieldset class="wide"><legend>Voertuiggegevens voor de factuur</legend><div class="form-grid">
     ${Object.entries(vehicleFields).map(([key,label])=>`<label><span class="label">${label}</span>
-     <input class="field" name="vehicle-${key}" maxlength="${key==='kenteken'?20:150}" value="${esc(record.vehicleData?.[key]??record[key]??(key==='chassisnummer'?record.vehicleData?.chassinummer??record.chassinummer:'')??'')}"></label>`).join('')}
-    </div></fieldset>`:''}
+     <input class="field" name="vehicle-${key}" maxlength="${key==='kenteken'?20:150}" value="${esc(record.vehicleData?.[key]??record[key]??OrderSearch.vehicleValues?.(record,key)[0]??
+      (key==='leasemaatschappij'&&typeof BillingSetup!=='undefined'?BillingSetup.leaseName?.(record):'')??'')}"></label>`).join('')}
+    </div>
+    ${typeof BillingSetup!=='undefined'?`
+     ${BillingSetup.endCustomerSummary?.(header,record)||''}${BillingSetup.lineSummary?.(header,record)||''}
+     <div class="actions">
+      <button type="button" class="btn small" data-billing-edit="lineEndCustomer" data-billing-kind="order" data-billing-id="${esc(header.id)}" data-billing-line="${esc(record.id)}">Eindklant kiezen</button>
+      <button type="button" class="btn small" data-billing-edit="line" data-billing-kind="order" data-billing-id="${esc(header.id)}" data-billing-line="${esc(record.id)}">Factuurontvanger kiezen</button>
+      ${BillingSetup.leaseName?.(record)?`<button type="button" class="btn small" data-billing-edit="lease" data-billing-kind="order" data-billing-id="${esc(header.id)}" data-billing-line="${esc(record.id)}">Leasemaatschappij gebruiken</button>`:''}
+     </div>`:''}</fieldset>`:''}
     ${typeof OrderLineVehicleFolders==='undefined'?'':OrderLineVehicleFolders.lineFields(record,{editable:header.central&&record.central,client:header.client,number:header.customerNumber})}${adjustments}`
    :`<label><span class="label">Verwachte leverdatum</span><input class="field" type="text" data-date inputmode="numeric" placeholder="dd-mm-jjjj" name="expectedDeliveryDate" value="${esc(DateFields.show(record.expectedDeliveryDate))}"></label>`;
   showModal(lineId?'Orderregel '+id+' bewerken':'Verwachte leverdatum bewerken',
@@ -293,6 +304,11 @@ const OrderConversion=(()=>{
  }
  document.addEventListener('click',e=>{
   if(clientMode)return;
+  const repeat=e.target.closest?.('[data-repeat-vehicle-line]');
+  if(repeat){
+   try{OrderSearch.repeat(repeat.dataset.orderNumber,repeat.dataset.repeatVehicleLine);}catch(error){toast(error.message);}
+   return;
+  }
   const button=e.target.closest?.('[data-open-order-head],[data-open-order-line],[data-return-existing-order]');
   if(!button)return;
   const {openOrderHead,openOrderLine,openOrderNumber,returnExistingOrder}=button.dataset;

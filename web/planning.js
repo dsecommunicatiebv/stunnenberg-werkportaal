@@ -176,16 +176,22 @@ async function hydrateOrderPanel(orderNumber,archiveKey='',lines=new Map()){
    .sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||
     String(a.start||'').localeCompare(String(b.start||''))||(Number(a.sort)||0)-(Number(b.sort)||0));
   if(!items.length){content.textContent='Geen actuele planregels voor deze order.';return;}
+  const header=(db.orderHeaders||[]).find(order=>String(order.orderNumber)===number);
+  const vehicles=new Map((db.orders||[]).filter(line=>String(line.orderNumber)===number).map(line=>[String(line.id),line]));
   content.innerHTML=`<div class="table-scroll"><table class="order-current-plan"><thead><tr>
    <th scope="col">Werkdag</th><th scope="col">Afdeling</th><th scope="col">Activiteit</th>
    <th scope="col">Medewerker(s)</th><th scope="col">Gepland</th><th scope="col">Status</th>
    </tr></thead><tbody>${items.map(task=>{
     const line=lines.get(String(task.orderregelid));
+    const orderLine=vehicles.get(String(task.sourceLineId||task.orderregelid||task.order));
+    const vehicle=orderLine&&typeof BillingSetup!=='undefined'&&BillingSetup.vehicle?.(orderLine);
+    const vehicleInfo=vehicle?[BillingSetup.endCustomer?.(header,orderLine)?.name,orderLine.vehicleData?.kenteken||
+     orderLine.kenteken||orderLine.vehicleData?.chassisnummer||orderLine.chassisnummer].filter(Boolean).join(' · '):'';
     const activity=task.action&&(line||!task.subject)?task.action:task.subject||'—';
     const detail=!line&&task.action&&task.subject&&task.action!==task.subject?task.action:'';
     return `<tr>
     <td>${esc(DateFields.show(task.date)||'—')}${task.start?` · ${esc(task.start)}`:''}</td><td>${esc(task.dept||'—')}</td>
-    <td>${esc(activity)}${line?` <a href="#order-preview-line-${line.index}">Regel ${line.number}</a>`:detail?`<small>${esc(detail)}</small>`:''}</td>
+    <td>${esc(activity)}${line?` <a href="#order-preview-line-${line.index}">Regel ${line.number}</a>`:detail?`<small> ${esc(detail)}</small>`:''}${vehicleInfo?`<small class="subtext">${esc(vehicleInfo)}</small>`:''}</td>
     <td>${esc(task.people?.join(', ')||'—')}</td><td>${hour(task.hours)}</td><td>${state(task)}</td>
    </tr>`;
    }).join('')}</tbody></table></div>`;
