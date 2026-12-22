@@ -86,7 +86,7 @@ export function createWorkspaceAccess(config, fetcher = fetch,{readFolder}={}) {
         if(typeof payload.id!=='string'||!payload.id||payload.id.length>150||!Number.isInteger(payload.revision)||payload.revision<1){
           return Response.json({error:'Open de actuele orderregel opnieuw.'},{status:400});
         }
-        await verifyVehicleFolders([payload.path],readFolder);
+        if(payload.path!=='')await verifyVehicleFolders([payload.path],readFolder);
       }
       const endpoint = ownerWrite || productionCompletion || productionState ? config.workerEnv?.WORKSPACE_FUNCTION_URL : new URL('/rest/v1/rpc/' + name, config.supabase);
       if (!endpoint) return unavailable();

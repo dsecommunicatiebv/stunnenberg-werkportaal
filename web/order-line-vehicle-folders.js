@@ -9,11 +9,12 @@ const OrderLineVehicleFolders=(()=>{
   if(!response.ok||!Array.isArray(result?.entries))throw Error(result?.error||'De map kon niet worden opgehaald.');
   return result;
  }
- function conversionFields(lines,units){
+ function conversionFields(lines,units,client){
+  if(!Object.keys(ProjectFleets.orderScope(client)).length)return '';
   const fields=lines.filter(isVehicle).map(line=>{
    const count=units(line);
    return `<fieldset><legend>${esc(line.subject||'Voertuig')}</legend>${Array.from({length:count},(_,index)=>
-    `<div class="actions" data-vehicle-folder-draft data-source="${esc(line.id)}" data-unit="${index+1}">
+    `<div class="actions" data-vehicle-folder-draft data-source="${esc(line.id)}" data-unit="${index+1}" data-vehicle-client="${esc(client)}">
      ${count>1?`<strong>Auto ${index+1} van ${count}</strong>`:''}<span data-vehicle-folder-label>${description('')}</span>
      <button class="btn small" type="button" data-choose-line-vehicle-folder>Voertuigmap kiezen</button></div>`).join('')}</fieldset>`;
   });
@@ -23,13 +24,16 @@ const OrderLineVehicleFolders=(()=>{
   return [...form.querySelectorAll('[data-vehicle-folder-draft][data-vehicle-path]')].map(({dataset})=>
    ({sourceId:dataset.source,unit:Number(dataset.unit),path:dataset.vehiclePath}));
  }
- function lineFields(line,{editable=false}={}){
+ function lineFields(line,{editable=false,client}={}){
+  if(!isVehicle(line)||!Object.keys(ProjectFleets.orderScope(client)).length)return '';
   const path=line.vehicleFolderPath||'';
-  if(!path&&(!editable||!isVehicle(line)))return '';
-  const buttons=`${path?'<button class="btn small" type="button" data-view-line-vehicle-folder>Map bekijken</button>':''}
+  if(!path&&!editable)return '';
+  const [, , ,manager,customer]=path.split('\\');
+  const visiblePath=ProjectFleets.allowsOrder(client,manager,customer)?path:'';
+  const buttons=`${visiblePath?'<button class="btn small" type="button" data-view-line-vehicle-folder>Map bekijken</button>':''}
    ${editable?`<button class="btn small" type="button" data-choose-line-vehicle-folder>${path?'Map wijzigen':'Voertuigmap kiezen'}</button>`:''}`;
-  return `<div class="wide" data-vehicle-folder-line="${esc(line.id)}" data-vehicle-path="${esc(path)}">
-   <span class="label">Voertuigmap</span><p>${esc(description(path))}</p><div class="actions">${buttons}</div></div>`;
+  return `<div class="wide" data-vehicle-folder-line="${esc(line.id)}" data-vehicle-path="${esc(path)}" data-vehicle-client="${esc(client)}">
+   <span class="label">Voertuigmap</span><p>${esc(description(visiblePath))}</p><div class="actions">${buttons}</div></div>`;
  }
  function dialog(title,body){
   const element=document.createElement('dialog');
@@ -43,16 +47,19 @@ const OrderLineVehicleFolders=(()=>{
   element.showModal();
   return element;
  }
- function choose(current,onChoose){
+ function choose(current,client,onChoose){
   const element=dialog('Voertuigmap kiezen',`<div class="form-grid">
    <label><span class="label">Wagenparkbeheerder</span><select class="field" data-vehicle-level></select></label>
    <label><span class="label">Klant in het wagenpark</span><select class="field" data-vehicle-level disabled></select></label>
    <label><span class="label">Merk en type</span><select class="field" data-vehicle-level disabled></select></label></div>
    <p role="status" data-vehicle-dialog-status></p>
-   <div class="actions"><button class="btn primary" type="button" data-vehicle-dialog-choose disabled>Gebruik deze map</button></div>`);
+   <div class="actions"><button class="btn primary" type="button" data-vehicle-dialog-choose disabled>Gebruik deze map</button>
+   ${current?'<button class="btn" type="button" data-clear-vehicle-link>Koppeling verwijderen</button>':''}</div>`);
   const fields=[...element.querySelectorAll('[data-vehicle-level]')],status=element.querySelector('[data-vehicle-dialog-status]');
   const apply=element.querySelector('[data-vehicle-dialog-choose]'),saved=current?current.split('\\').slice(3):[];
   const placeholders=['Kies een beheerder','Kies een klant','Kies een merk-typemap'];
+  const scope=Object.entries(ProjectFleets.orderScope(client));
+  const clear=element.querySelector('[data-clear-vehicle-link]');
   let version=0;
   function reset(index){
    for(const [offset,field] of fields.slice(index).entries()){
@@ -68,7 +75,9 @@ const OrderLineVehicleFolders=(()=>{
    try{
     const result=await list([root,...fields.slice(0,index).map(field=>field.value)].join('\\'));
     if(!element.isConnected||token!==version)return;
-    const folders=result.entries.filter(item=>item.directory);
+    const folders=result.entries.filter(({directory,name})=>directory&&(index===0?
+     scope.some(([manager])=>ProjectFleets.managerKey(manager)===ProjectFleets.managerKey(name)):
+     index===1?ProjectFleets.allowsOrder(client,fields[0].value,name):!/^\d{6}_/.test(name)));
     fields[index].append(...folders.map(item=>new Option(item.name,item.name)));
     fields[index].disabled=!folders.length;
     status.textContent=!folders.length?'Geen submappen gevonden.':result.truncated?'Alleen de eerste 500 items worden getoond.':'';
@@ -85,18 +94,20 @@ const OrderLineVehicleFolders=(()=>{
    if(field.value)void load(index+1);
    else{version++;reset(index+1);status.textContent='';}
   }));
-  apply.onclick=async()=>{
-   const names=fields.map(field=>field.value);
-   if(apply.disabled||names.some(name=>!name))return;
+  async function commit(path){
    apply.disabled=true;
+   if(clear)clear.disabled=true;
    const enabled=fields.filter(field=>!field.disabled);
    for(const field of enabled)field.disabled=true;
    status.textContent='Map opslaan…';
-   try{await onChoose([root,...names].join('\\'));if(element.isConnected)element.close();}
+   try{await onChoose(path);if(element.isConnected)element.close();}
    catch(error){
-    if(element.isConnected){status.textContent=error.message;for(const field of enabled)field.disabled=false;apply.disabled=false;}
+    if(element.isConnected){status.textContent=error.message;for(const field of enabled)field.disabled=false;
+     apply.disabled=fields.some(field=>!field.value);if(clear)clear.disabled=false;}
    }
-  };
+  }
+  apply.onclick=()=>void commit([root,...fields.map(field=>field.value)].join('\\'));
+  if(clear)clear.onclick=()=>void commit('');
   void load(0,saved);
  }
  function view(path){
@@ -125,17 +136,19 @@ const OrderLineVehicleFolders=(()=>{
   if(!button||clientMode)return;
   const row=button.closest('[data-vehicle-folder-draft],[data-vehicle-folder-line]'),path=row.dataset.vehiclePath||'';
   if(button.hasAttribute('data-view-line-vehicle-folder'))return view(path);
-  choose(path,async next=>{
+  const client=row.dataset.vehicleClient;
+  choose(path,client,async next=>{
    if(!row.isConnected)throw Error('Open de orderregel opnieuw.');
    if(row.hasAttribute('data-vehicle-folder-draft')){
-    row.dataset.vehiclePath=next;
-    row.querySelector('[data-vehicle-folder-label]').textContent=folderName(next);
-    button.textContent='Map wijzigen';
+    if(next)row.dataset.vehiclePath=next;
+    else delete row.dataset.vehiclePath;
+    row.querySelector('[data-vehicle-folder-label]').textContent=next?folderName(next):description('');
+    button.textContent=next?'Map wijzigen':'Voertuigmap kiezen';
     return;
    }
    const updated=await CloudStorage.saveLineVehicleFolder(row.dataset.vehicleFolderLine,next,path);
-   if(row.isConnected)row.outerHTML=lineFields(updated,{editable:true});
-   toast('Voertuigmap opgeslagen.');
+   if(row.isConnected)row.outerHTML=lineFields(updated,{editable:true,client});
+   toast(next?'Voertuigmap opgeslagen.':'Koppeling verwijderd.');
   });
  });
  return {conversionFields,selections,lineFields};

@@ -7,7 +7,7 @@ export async function verifyVehicleFolders(paths,readFolder){
  const folders=new Map();
  for(const path of paths){
   const parts=typeof path==='string'?projectFolderParts(path):null;
-  if(!parts||parts.length!==4||parts[0]!==ProjectFleets.root||!path.startsWith('P:\\Projects\\')){
+  if(!parts||parts.length!==4||parts[0]!==ProjectFleets.root||!path.startsWith('P:\\Projects\\')||/^\d{6}_/.test(parts[3])){
    throw invalid('Kies een bestaande merk-typemap binnen Wagenparken.');
   }
   folders.set(path.toLowerCase(),parts);

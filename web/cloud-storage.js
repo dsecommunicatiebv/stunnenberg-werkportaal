@@ -520,7 +520,7 @@ const CloudStorage=(()=>{
    }
    if(path===expected)return stored.data;
    const record=await api('order-line-vehicle-folder',{id,revision:stored.revision,path});
-   if(record?.kind!=='orders'||record.id!==id||record.data?.vehicleFolderPath!==path||!Number.isInteger(record.revision)){
+   if(record?.kind!=='orders'||record.id!==id||(record.data?.vehicleFolderPath||'')!==path||!Number.isInteger(record.revision)){
     throw Error('Opslaan van de voertuigmap kon niet worden bevestigd.');
    }
    await acceptCentralRecords([record]);

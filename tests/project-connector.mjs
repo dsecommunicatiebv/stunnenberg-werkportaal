@@ -181,7 +181,12 @@ test('the project form offers only the selected fleet customers and generates bo
   const header={orderNumber:600007,client:'Factuurklant',createdAt:'2026-12-17'};
   db.orders=[{orderNumber:'600007',type:'voertuigbelettering'}];`,context);
  const evaluate=expression=>runInContext(expression,context);
- assert.equal(evaluate('OrderProjects.vehicleOrder(header)'),true);
+ assert.equal(evaluate('OrderProjects.vehicleOrder(header)'),false);
+ assert.equal(evaluate("OrderProjects.vehicleOrder({...header,client:'Bliq Mobility'})"),true);
+ assert.equal(evaluate("ProjectFleets.allowsOrder('Orona B.V.','Bliq Mobility','Orona')"),true);
+ assert.equal(evaluate("ProjectFleets.allowsOrder('Orona B.V.','Bliq Mobility','Belfor')"),false);
+ assert.equal(evaluate("ProjectFleets.allowsOrder('Bliq Mobility','van Leer Mobility','Hommerson')"),false);
+ assert.equal(evaluate("ProjectFleets.allowsOrder('ICT Concept','Bliq Mobility','ICT Conceet')"),true);
  assert.equal(evaluate("OrderProjects.vehicleOrder(header,[{type:'anders'}])"),false);
  assert.match(evaluate('OrderProjects.fleetFields(header)'),/Wagenparkbeheerder/);
  const customer={disabled:true};
@@ -198,7 +203,7 @@ test('the project form offers only the selected fleet customers and generates bo
  const saved=evaluate("OrderProjects.generated(header,'Proef order',{manager:'van Leer Mobility',customer:'Impact Personeel'})");
  assert.equal(saved.locations.design,'P:\\Projects\\• Wagenparken\\van Leer Mobility\\Impact Personeel\\600007_Proef_order\\ontwerp');
  context.saved=saved;
- assert.match(evaluate('OrderProjects.fleetFields({...header,workflowHistory:[saved]})'),/value="Impact Personeel" selected/);
+ assert.match(evaluate("OrderProjects.fleetFields({...header,client:'van Leer Mobility',workflowHistory:[saved]})"),/value="Impact Personeel" selected/);
  assert.equal(evaluate("OrderProjects.generated(header,'Proef order').root"),'P:\\Projects\\• 2026\\Factuurklant\\• 600\\600007_Proef_order');
 });
 
