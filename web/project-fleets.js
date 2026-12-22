@@ -28,8 +28,21 @@ const ProjectFleets=(()=>{
    return matches.length?[[manager,matches]]:[];
   }));
  }
- const allowsOrder=(client,manager,customer)=>Object.entries(orderScope(client)).some(([name,customers])=>
+ let settings=[];
+ const sameCustomer=(key,label)=>customerKey(label)===key||label.split(' - ').some(part=>customerKey(part)===key);
+ function effectiveScope(client,number){
+  const owners=Object.keys(customers).filter(name=>managerKey(name)===managerKey(client));
+  if(owners.length)return Object.fromEntries(owners.map(manager=>{
+   const base=customers[manager].filter(label=>!settings.some(row=>sameCustomer(customerKey(row.relationName),label)||
+    managerKey(row.manager)===managerKey(manager)&&customerKey(row.folder)===customerKey(label)));
+   const added=settings.filter(row=>row.enabled&&managerKey(row.manager)===managerKey(manager)).map(row=>row.folder);
+   return [manager,[...new Set([...base,...added])]];
+  }).filter(([,names])=>names.length));
+  const relation=settings.find(row=>Number(row.number)===Number(number));
+  return relation?(relation.enabled?{[relation.manager]:[relation.folder]}:{}):orderScope(client);
+ }
+ const allowsOrder=(client,manager,customer,number)=>Object.entries(effectiveScope(client,number)).some(([name,customers])=>
   managerKey(name)===managerKey(manager)&&customers.some(label=>customerKey(label)===customerKey(customer)));
- return {root,customers,includes,managerKey,customerKey,orderScope,allowsOrder};
+ return {root,customers,includes,managerKey,customerKey,orderScope,effectiveScope,allowsOrder,setSettings:rows=>{settings=rows;}};
 })();
 if(typeof module!=='undefined')module.exports=ProjectFleets;

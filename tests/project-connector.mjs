@@ -8,6 +8,7 @@ import {createProjectConnector} from '../server/project-connector.mjs';
 import {createApp,projectCreator,projectReader} from '../server/app.mjs';
 import {createImportedProjectList,createProjectPreview,previewBytesLimit} from '../server/project-preview.mjs';
 import {createWorkspaceAccess} from '../server/workspace-read.mjs';
+import {createFleetCustomerSettings} from '../server/fleet-customer-settings.mjs';
 
 const origin='https://app.stunnenberg.nl';
 const prefix='/api/internal/project-connector/';
@@ -287,6 +288,50 @@ test('order-line folders are verified on P: before atomic conversion and before 
  assert.equal((await send('create-order',{...pending,values:{splitVehicles:true}})).status,200);
  assert.equal(calls.at(-1).path,'/rest/v1/rpc/portal_create_owner_order');
  assert.equal((await send('order-line-vehicle-folder',{id:'600007-1',revision:2,path:second},{...session,user:{email:'other@example.com'}})).status,403);
+});
+
+test('fleet settings use the verified relationship and an existing P: customer folder',async()=>{
+ const session={user:{email:'arnoud@stunnenberg.nl'},accessToken:'owner-token'};
+ const calls=[],checks=[];
+ const handler=createFleetCustomerSettings({origin,supabase:'https://example.supabase.co',publicKey:'test'},{
+  async loadRelation(number){return number===123?{name:'Orona B.V.'}:null;},
+  async readFolder(parts,options){
+   assert.equal(options.countOnly,true);checks.push(parts);
+   if(parts.at(-1)!=='Orona')throw Object.assign(Error(),{code:'ENOENT'});
+  },
+  async fetcher(url,options){calls.push([url.pathname,JSON.parse(options.body)]);return Response.json({number:123,revision:calls.length});}
+ });
+ const send=(data,user=session)=>handler(new Request(origin+'/api/directory/fleet-settings',{
+  method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(data)
+ }),user);
+ const setting={number:123,enabled:true,manager:'Bliq Mobility',folder:'Orona',revision:0,relationName:'Forged name'};
+ assert.equal((await send(setting)).status,200);
+ assert.deepEqual(checks,[['• Wagenparken','Bliq Mobility','Orona']]);
+ assert.deepEqual(calls[0],['/rest/v1/rpc/portal_save_fleet_customer_settings',{
+  p_number:123,p_name:'Orona B.V.',p_enabled:true,p_manager:'Bliq Mobility',p_folder:'Orona',p_revision:0
+ }]);
+ assert.equal((await send({...setting,folder:'Onbekend'})).status,422);
+ assert.equal((await send({...setting,folder:'..\\Orona'})).status,422);
+ assert.equal((await send({...setting,number:456})).status,422);
+ assert.equal((await send(setting,{...session,user:{email:'other@example.com'}})).status,403);
+ assert.equal(calls.length,1);
+ assert.equal((await send({...setting,enabled:false,revision:1})).status,200);
+ assert.equal(calls.at(-1)[1].p_enabled,false);
+ assert.equal(checks.length,2);
+});
+
+test('a saved fleet relationship controls both the selected customer and the manager portfolio',async()=>{
+ const {default:fleets}=await import('../web/project-fleets.js');
+ try{
+  fleets.setSettings([{number:777,relationName:'Nieuwe relatie',enabled:true,manager:'Bliq Mobility',folder:'Nieuwe klantmap'}]);
+  assert.equal(fleets.allowsOrder('Nieuwe relatie','Bliq Mobility','Nieuwe klantmap',777),true);
+  assert.equal(fleets.allowsOrder('Nieuwe relatie','Bliq Mobility','Nieuwe klantmap',778),false);
+  assert.equal(fleets.allowsOrder('Bliq Mobility','Bliq Mobility','Nieuwe klantmap',6965),true);
+  assert.equal(fleets.allowsOrder('van Leer Mobility','Bliq Mobility','Nieuwe klantmap',6966),false);
+  fleets.setSettings([{number:888,relationName:'Orona B.V.',enabled:false,manager:'Bliq Mobility',folder:'Orona'}]);
+  assert.equal(fleets.allowsOrder('Orona B.V.','Bliq Mobility','Orona',888),false);
+  assert.equal(fleets.allowsOrder('Bliq Mobility','Bliq Mobility','Orona',6965),false);
+ }finally{fleets.setSettings([]);}
 });
 
 test('preview reads only the order’s linked supplied folder, with the owner session and supported types',async t=>{

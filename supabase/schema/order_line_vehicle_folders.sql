@@ -93,7 +93,7 @@ begin
     from jsonb_to_recordset(p_folders) as choice("sourceId" text,unit integer,path text)
     where line.header_id=result#>>'{header,id}' and not line.deleted and line.source_request_id=choice."sourceId"
       and coalesce((line.data->>'vehicleSplitIndex')::integer,1)=choice.unit and public.portal_is_order_vehicle_line(line.data)
-      and public.portal_order_fleet_pair_allowed(result#>>'{header,client}',
+      and public.portal_order_fleet_pair_allowed(line.customer_number,result#>>'{header,client}',
         split_part(choice.path,chr(92),4),split_part(choice.path,chr(92),5))
     returning line.*
   )
@@ -125,7 +125,7 @@ begin
     revision=line.revision+1,updated_at=now(),updated_by=auth.uid()::text
   where line.id=p_id and line.revision=p_revision and not line.deleted and public.portal_is_order_vehicle_line(line.data)
     and exists(select 1 from public.portal_app_order_headers as header where header.id=line.header_id and not header.deleted
-      and (p_path='' or public.portal_order_fleet_pair_allowed(header.data->>'client',split_part(p_path,chr(92),4),split_part(p_path,chr(92),5))))
+      and (p_path='' or public.portal_order_fleet_pair_allowed(header.customer_number,header.data->>'client',split_part(p_path,chr(92),4),split_part(p_path,chr(92),5))))
   returning line.* into saved;
   if not found then raise exception using errcode='40001',message='De voertuigregel is intussen gewijzigd. Open de actuele orderregel opnieuw.'; end if;
   return jsonb_build_object('kind','orders','id',saved.id,'data',saved.data,'revision',saved.revision,'deleted',saved.deleted);

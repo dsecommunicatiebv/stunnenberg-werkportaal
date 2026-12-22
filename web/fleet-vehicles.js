@@ -43,6 +43,13 @@ const FleetVehicles=(()=>{
   if(!customer)return expand(node);
   const children=node.querySelector(':scope > [data-fleet-children]');
   try{
+   const configured=typeof FleetCustomerSettings!=='undefined'?FleetCustomerSettings.record(customer.number):null;
+   if(configured){
+    if(!configured.enabled){children.textContent='Deze relatie is geen wagenparkklant.';return;}
+    const path=root+'\\'+configured.manager,folder=path+'\\'+configured.folder;
+    children.innerHTML=branch(path,configured.manager,true,branch(folder,configured.folder,true));
+    return expand(children.querySelector('[data-fleet-branch]:not([data-loaded])'));
+   }
    const listing=await request(folderUrl(root));
    if(!node.isConnected)return;
    const folders=foldersOnly(listing),relationName=companyName(customer.name);
@@ -118,10 +125,20 @@ const FleetVehicles=(()=>{
   const panel=form.querySelector('[data-directory-vehicles]');
   if(!panel)return;
   if(!panel.querySelector('[data-fleet-tree]')){
-   panel.innerHTML=`<div class="actions"><button class="btn primary" type="button" data-fleet-add-folder>Merk-type map aanmaken</button></div>
+   panel.innerHTML=`<div data-fleet-settings></div><div class="actions"><button class="btn primary" type="button" data-fleet-add-folder>Merk-type map aanmaken</button></div>
     <div class="fleet-folder-tree" data-fleet-tree></div><div data-fleet-registered></div>`;
   }
   const tree=panel.querySelector('[data-fleet-tree]'),customer=relations.get(form);
+  if(typeof FleetCustomerSettings!=='undefined'){
+   const settings=panel.querySelector('[data-fleet-settings]');
+   FleetCustomerSettings.status(settings,customer);
+   if(customer&&!FleetCustomerSettings.ready()){
+    void FleetCustomerSettings.load().then(()=>{if(form.isConnected)activate(form);}).catch(error=>{
+     if(relations.get(form)===customer)settings.innerHTML=`<p role="alert">${esc(error.message)}</p><button class="btn small" type="button" data-fleet-settings-retry>Opnieuw proberen</button>`;
+    });
+    return;
+   }
+  }
   if(!treeScopes.has(tree)||treeScopes.get(tree)!==customer)void showTree(tree,customer);
   void loadVehicles(form);
  }
@@ -233,6 +250,19 @@ const FleetVehicles=(()=>{
   if(event.target.open&&event.target.matches?.('[data-fleet-branch]'))void expand(event.target);
  },true);
  document.addEventListener('click',event=>{
+  const settingsButton=event.target.closest?.('[data-fleet-settings-edit],[data-fleet-settings-retry]');
+  if(settingsButton&&typeof FleetCustomerSettings!=='undefined'){
+   const form=settingsButton.closest('#customer-browser-form'),customer=relations.get(form);
+   if(!customer)return;
+   if(settingsButton.hasAttribute('data-fleet-settings-retry')){
+    void FleetCustomerSettings.load().then(()=>activate(form)).catch(error=>toast(error.message));
+   }else FleetCustomerSettings.edit(customer,()=>{
+    if(relations.get(form)!==customer)return;
+    treeScopes.delete(form.querySelector('[data-fleet-tree]'));
+    activate(form);
+   });
+   return;
+  }
   const summary=event.target.closest?.('[data-fleet-branch] > summary');
   if(summary){
    const node=summary.parentElement,tree=node.closest('[data-fleet-tree]');

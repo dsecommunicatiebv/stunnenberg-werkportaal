@@ -14,6 +14,7 @@ import {withCentralInvoiceBilling} from './customer-directory.mjs';
 import {createWorkInvoiceApi} from './work-invoices.mjs';
 import {createProjectConnector} from './project-connector.mjs';
 import {createFleetVehicles} from './fleet-vehicles.mjs';
+import {createFleetCustomerSettings} from './fleet-customer-settings.mjs';
 import {createImportedProjectList,createProjectPreview,projectPreviewReader} from './project-preview.mjs';
 import {createProductionCompletionMail} from './production-completion-mail.mjs';
 import {createQuoteTestMail} from './quote-test-mail.mjs';
@@ -66,6 +67,11 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
  });
  const fleetVehicles=createFleetVehicles(config,{readFolder:readProjectFolder,
   createFolder:createProjectFolder?parts=>createProjectFolder(parts,{vehicleOnly:true}):projects?.createVehicle});
+ const fleetSettings=createFleetCustomerSettings(config,{readFolder:readProjectFolder,async loadRelation(number,session){
+  const headers={'oai-authenticated-user-id':session.user.id,'oai-authenticated-user-email':session.user.email.toLowerCase()};
+  const result=await worker.fetch(new Request(new URL('/api/directory/customer?number='+number,config.origin),{headers}),config.workerEnv);
+  return result.ok?(await result.json()).customer:null;
+ }});
  const supplierAccess=createSupplierAccess(config,data);
  const rosterStore=config.rosterAccessGatewayKey?createRosterStore(config):null;
  const personnelAccess=config.personnelAccessGatewayKey?createPersonnelAccessStore(config):null;
@@ -118,6 +124,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
      else if(url.pathname==='/api/orders/projects/preview')result=await projectPreview(request,session);
      else if(url.pathname==='/api/orders/projects/imported')result=await importedProjectList(request,session);
      else if(url.pathname==='/api/directory/vehicles')result=await fleetVehicles(request,session);
+     else if(url.pathname==='/api/directory/fleet-settings')result=await fleetSettings(request,session);
      else if(url.pathname==='/api/orders/archive/edits')result=await orderEdits.handle(request,session);
      else if(url.pathname==='/api/orders/lookup')result=await importedOrderLookup.handle(request,session);
      else if(url.pathname==='/api/production-completion-mail')result=await productionCompletionMail(request,session);

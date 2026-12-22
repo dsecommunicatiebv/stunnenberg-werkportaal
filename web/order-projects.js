@@ -12,7 +12,11 @@ const OrderProjects=(()=>{
  }
  function vehicleOrder(header,lines=(db.orders||[]).filter(line=>
   String(line.orderNumber||String(line.id??'').split('-')[0])===String(header.orderNumber)&&(!header.central||line.central))){
-  return typeof MontageVehicle!=='undefined'&&Object.keys(ProjectFleets.orderScope(header.client)).length>0&&[header,...lines].some(MontageVehicle.vehicleWork);
+  return typeof MontageVehicle!=='undefined'&&Object.keys(orderFolderScope(header.client,header.customerNumber)).length>0&&[header,...lines].some(MontageVehicle.vehicleWork);
+ }
+ function orderFolderScope(client,number){
+  const scope=typeof FleetCustomerSettings==='undefined'?ProjectFleets.effectiveScope(client,number):FleetCustomerSettings.scope(client,number);
+  return Object.fromEntries(Object.entries(scope).map(([manager,names])=>[manager,names.filter(name=>ProjectFleets.includes(manager,name))]).filter(([,names])=>names.length));
  }
  function fleetSelection(values){
   const {fleetManager:manager,fleetCustomer:customer}=values;
@@ -26,13 +30,13 @@ const OrderProjects=(()=>{
  }
  function fleetFields(header){
   const [, , route, manager, customer]=(projectEntry(header)?.root||'').split('\\');
-  return route===ProjectFleets.root?fleetSelectFields(manager,customer,header.client):fleetSelectFields('','',header.client);
+  return route===ProjectFleets.root?fleetSelectFields(manager,customer,header.client,header.customerNumber):fleetSelectFields('','',header.client,header.customerNumber);
  }
- function fleetSelectFields(manager='',customer='',client){
-  const scoped=client===undefined?ProjectFleets.customers:ProjectFleets.orderScope(client),managers=Object.keys(scoped);
+ function fleetSelectFields(manager='',customer='',client,number){
+  const scoped=client===undefined?ProjectFleets.customers:orderFolderScope(client,number),managers=Object.keys(scoped);
   const initial=Object.hasOwn(scoped,manager)?manager:client!==undefined&&managers.length===1?managers[0]:'';
   const names=scoped[initial]||[],initialCustomer=names.includes(customer)?customer:client!==undefined&&names.length===1?names[0]:'';
-  return `<label><span class="label">Wagenparkbeheerder</span><select class="field" name="fleetManager" required ${client===undefined?'':`data-fleet-order-client="${esc(client)}"`}>
+  return `<label><span class="label">Wagenparkbeheerder</span><select class="field" name="fleetManager" required ${client===undefined?'':`data-fleet-order-client="${esc(client)}" data-fleet-order-number="${esc(number??'')}"`}>
    <option value="">Kies een beheerder</option>${managers.map(name=>
     `<option value="${esc(name)}" ${name===initial?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
    <label><span class="label">Klant in het wagenpark</span><select class="field" name="fleetCustomer" required ${initial?'':'disabled'}>
@@ -114,6 +118,7 @@ const OrderProjects=(()=>{
   </section>`;
  }
  function editDescription(header){
+  if(typeof FleetCustomerSettings!=='undefined'&&!FleetCustomerSettings.ready())return FleetCustomerSettings.whenReady(()=>editDescription(header));
   const number=String(header.orderNumber),prefix=number+'_',root=projectEntry(header)?.root||'';
   const fleet=vehicleOrder(header);
   const folder=root.split('\\').at(-1),suggestion=folder.startsWith(prefix)?folder.slice(prefix.length):String(header.title||'').slice(0,100);
@@ -329,7 +334,8 @@ const OrderProjects=(()=>{
   const field=event.target;
   if(field.name!=='fleetManager'||!['order-projects-form','order-conversion-form','fleet-vehicle-form'].includes(field.form?.id))return;
   const customer=field.form.elements.namedItem('fleetCustomer');
-  customer.innerHTML=customerOptions(field.value,'',field.dataset?.fleetOrderClient===undefined?undefined:ProjectFleets.orderScope(field.dataset.fleetOrderClient));
+  customer.innerHTML=customerOptions(field.value,'',field.dataset?.fleetOrderClient===undefined?undefined:
+   orderFolderScope(field.dataset.fleetOrderClient,field.dataset.fleetOrderNumber));
   customer.disabled=!field.value;
  });
  document.addEventListener('submit',async event=>{
