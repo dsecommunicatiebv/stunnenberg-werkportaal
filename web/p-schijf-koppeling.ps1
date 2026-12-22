@@ -37,13 +37,25 @@ function Get-ProjectDirectory([string[]]$Parts, [bool]$Create) {
 function Invoke-ProjectTask($Task) {
     $parts = @()
     if ($null -ne $Task.parts) { $parts = @($Task.parts) }
+    $fleetRoot = "$([char]0x2022) Wagenparken"
+    $fleetManagers = @('Bliq Mobility', 'van Leer Mobility')
+    if ($Task.action -eq 'vehicle-folder') {
+        if ($parts.Count -ne 4 -or $parts[0] -cne $fleetRoot -or $parts[1] -cnotin $fleetManagers) {
+            throw 'Ongeldige voertuigmap.'
+        }
+        $null = Get-ProjectDirectory -Parts $parts -Create $true
+        return @{ ok = $true }
+    }
     if ($Task.action -eq 'setup') {
         $bullet = [char]0x2022
-        if ($parts.Count -ne 4 -or $parts[0] -notmatch "^$bullet 20[0-9]{2}$" -or
-            $parts[3] -notmatch '^[0-9]{6}_.{1,100}$') {
+        if ($parts.Count -ne 4 -or $parts[3] -notmatch '^[0-9]{6}_.{1,100}$') {
             throw 'Ongeldige ordermap.'
         }
-        if ($parts[2] -ne ("$bullet " + $parts[3].Substring(0, 3))) {
+        if ($parts[0] -ceq $fleetRoot) {
+            if ($parts[1] -cnotin $fleetManagers) {
+                throw 'Onbekende wagenparkbeheerder.'
+            }
+        } elseif ($parts[0] -notmatch "^$bullet 20[0-9]{2}$" -or $parts[2] -ne ("$bullet " + $parts[3].Substring(0, 3))) {
             throw 'Ongeldige ordergroep.'
         }
         foreach ($folder in $folders) {
@@ -116,6 +128,7 @@ function Set-ConnectorToken {
 
 Set-ConnectorToken
 $http.DefaultRequestHeaders.Add('X-Projects-Preview', '1')
+$http.DefaultRequestHeaders.Add('X-Projects-Fleet', '1')
 Write-Host 'P:-koppeling gestart. Laat dit venster open tijdens de test.'
 try {
     while ($true) {

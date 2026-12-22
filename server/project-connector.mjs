@@ -1,6 +1,7 @@
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {projectFolderParts} from '../worker/index.mjs';
 import {previewBytesLimit} from './project-preview.mjs';
+import ProjectFleets from '../web/project-fleets.js';
 
 const prefix='/api/internal/project-connector/';
 const headers={'Cache-Control':'no-store'};
@@ -15,7 +16,7 @@ export function acceptsProjectConnector(token,authorization){
 export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
  if(!token)return null;
  const jobs=new Map(),polls=new Set();
- let lastSeen=0,previewSupported=false;
+ let lastSeen=0,previewSupported=false,fleetSupported=false;
  const reply=(value,status=200)=>Response.json(value,{status,headers});
  const noJob=()=>new Response(null,{status:204,headers});
  const offline=()=>Object.assign(Error('De Windows-koppeling voor de P:-schijf is niet actief.'),{code:'PROJECTS_OFFLINE'});
@@ -30,6 +31,9 @@ export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
  function run(action,parts,countOnly=false){
   if(Date.now()-lastSeen>pollMs*3)return Promise.reject(offline());
   if(jobs.size>=20)return Promise.reject(offline());
+  if((action==='vehicle-folder'||action==='setup'&&parts[0]===ProjectFleets.root)&&!fleetSupported){
+   return Promise.reject(Object.assign(Error('Werk de Windows-koppeling voor P: bij om voertuigprojectmappen aan te maken.'),{code:'PROJECTS_FLEET_UPDATE'}));
+  }
   if(action==='preview'){
    if(!previewSupported)return Promise.reject(Object.assign(Error('P:-koppeling bijwerken'),{code:'PROJECTS_PREVIEW_UPDATE'}));
    if([...jobs.values()].some(job=>job.task.action==='preview'))return Promise.reject(Object.assign(Error('P:-koppeling bezet'),{code:'PROJECTS_UNAVAILABLE'}));
@@ -65,7 +69,7 @@ export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
    const code=['ENOENT','PROJECTS_FILE_TOO_LARGE'].includes(result?.code)?result.code:'PROJECTS_UNAVAILABLE';
    throw Object.assign(Error('De Windows-koppeling kon de map niet verwerken.'),{code});
   }
-  if(task.action==='setup')return;
+  if(task.action==='setup'||task.action==='vehicle-folder')return;
   if(task.action==='preview'){
    const encoded=result.content;
    if(typeof encoded!=='string'||!encoded||encoded.length>Math.ceil(previewBytesLimit/3)*4||
@@ -91,6 +95,7 @@ export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
   if(route==='next'&&request.method==='GET'){
    lastSeen=Date.now();
    previewSupported=request.headers.get('x-projects-preview')==='1';
+   fleetSupported=request.headers.get('x-projects-fleet')==='1';
    return waitForJob(request.signal);
   }
   if(route==='result'&&request.method==='POST'){
@@ -108,5 +113,6 @@ export function createProjectConnector(token,{pollMs=8000,requestMs=18000}={}){
   return reply({error:'Onbekende koppeling.'},404);
  }
 
- return {handle,read:(parts,{countOnly=false}={})=>run('list',parts,countOnly),create:parts=>run('setup',parts),preview:parts=>run('preview',parts)};
+ return {handle,read:(parts,{countOnly=false}={})=>run('list',parts,countOnly),create:parts=>run('setup',parts),
+  createVehicle:parts=>run('vehicle-folder',parts),preview:parts=>run('preview',parts)};
 }

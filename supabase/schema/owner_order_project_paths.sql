@@ -1,4 +1,17 @@
-create function public.portal_save_owner_order_projects(p_id text,p_revision integer,p_locations jsonb,p_root text default null)
+create or replace function public.portal_fleet_customer_allowed(manager text,customer text)
+returns boolean language sql immutable set search_path = ''
+as $$
+  select coalesce((catalogue.customers->manager) ? customer,false)
+  from (values ('{
+    "Bliq Mobility":["Orona","Peterson - TLR","A&D Post","Belfor","Tums - Censo","Control Union","Elite - van Noort",
+      "Home made By","ICT Conceet","Lagaay","Lantmannen","Lifecheck - Robidusgroep","MES Liften","Q-park",
+      "RIG Rail Innovation Group","Rollepaal","Solarge","Stadgenoot","TM Techniek","Tools 2 Grow"],
+    "van Leer Mobility":["Hommerson","Basic Arbodiensten","Impact Personeel"]
+  }'::jsonb)) as catalogue(customers);
+$$;
+revoke all on function public.portal_fleet_customer_allowed(text,text) from public,anon,authenticated,service_role;
+
+create or replace function public.portal_save_owner_order_projects(p_id text,p_revision integer,p_locations jsonb,p_root text default null)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -21,9 +34,14 @@ begin
   if p_root is not null then
     parts:=string_to_array(p_root,delimiter);
     if cardinality(parts)<>6 or upper(parts[1])<>'P:' or lower(parts[2])<>'projects'
-      or parts[3] !~ '^• 20[0-9]{2}$' or parts[4]=''
-      or parts[5]<>('• '||substr(p_id,7,3))
       or substr(parts[6],1,7)<>(substr(p_id,7)||'_') or length(parts[6]) not between 8 and 107 then
+      raise exception using errcode='22023',message='De projectmap past niet bij het ordernummer.';
+    end if;
+    if parts[3]='• Wagenparken' then
+      if not public.portal_fleet_customer_allowed(parts[4],parts[5]) then
+        raise exception using errcode='22023',message='Kies een geldige wagenparkbeheerder en klant.';
+      end if;
+    elsif parts[3] !~ '^• 20[0-9]{2}$' or parts[4]='' or parts[5]<>('• '||substr(p_id,7,3)) then
       raise exception using errcode='22023',message='De projectmap past niet bij het ordernummer.';
     end if;
   end if;

@@ -10,13 +10,47 @@ const OrderProjects=(()=>{
   if(!name||!/[\p{L}\p{N}]/u.test(name)||name.length>100)throw Error('Vul een mapomschrijving in van maximaal 100 tekens.');
   return name;
  }
- function generated(header,value){
-  const number=String(header.orderNumber),client=segment(header.client,' ');
-  const created=new Date(header.createdAt);
-  if(!/^\d{6}$/.test(number)||!client||!Number.isFinite(created.getTime()))throw Error('Ordernummer, klant of aanmaakdatum ontbreekt voor de projectmappen.');
-  const year=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',year:'numeric'}).format(created);
-  const name=description(value);
-  const root=['P:','Projects','• '+year,client,'• '+number.slice(0,3),number+'_'+name].join('\\');
+ function vehicleOrder(header,lines=(db.orders||[]).filter(line=>
+  String(line.orderNumber||String(line.id??'').split('-')[0])===String(header.orderNumber)&&(!header.central||line.central))){
+  return typeof MontageVehicle!=='undefined'&&[header,...lines].some(MontageVehicle.vehicleWork);
+ }
+ function fleetSelection(values){
+  const {fleetManager:manager,fleetCustomer:customer}=values;
+  if(!ProjectFleets.includes(manager,customer))throw Error('Kies een wagenparkbeheerder en een klant van die beheerder.');
+  return {manager,customer};
+ }
+ function customerOptions(manager,selected){
+  const names=Object.hasOwn(ProjectFleets.customers,manager)?ProjectFleets.customers[manager]:[];
+  return '<option value="">'+(names.length?'Kies een klant':'Kies eerst een beheerder')+'</option>'+names.map(name=>
+   `<option value="${esc(name)}" ${name===selected?'selected':''}>${esc(name)}</option>`).join('');
+ }
+ function fleetFields(header){
+  const [, , route, manager, customer]=(projectEntry(header)?.root||'').split('\\');
+  return route===ProjectFleets.root?fleetSelectFields(manager,customer):fleetSelectFields();
+ }
+ function fleetSelectFields(manager='',customer=''){
+  const selected=ProjectFleets.includes(manager,customer);
+  return `<label><span class="label">Wagenparkbeheerder</span><select class="field" name="fleetManager" required>
+   <option value="">Kies een beheerder</option>${Object.keys(ProjectFleets.customers).map(name=>
+    `<option value="${esc(name)}" ${selected&&name===manager?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
+   <label><span class="label">Klant in het wagenpark</span><select class="field" name="fleetCustomer" required ${selected?'':'disabled'}>
+    ${customerOptions(selected?manager:'',selected?customer:'')}</select></label>`;
+ }
+ function generated(header,value,fleet){
+  const number=String(header.orderNumber),name=description(value);
+  let parent;
+  if(fleet){
+   if(!/^\d{6}$/.test(number))throw Error('Ordernummer ontbreekt voor de projectmappen.');
+   const {manager,customer}=fleet;
+   if(!ProjectFleets.includes(manager,customer))throw Error('Kies een geldige wagenparkbeheerder en klant.');
+   parent=[ProjectFleets.root,manager,customer];
+  }else{
+   const client=segment(header.client,' '),created=new Date(header.createdAt);
+   if(!/^\d{6}$/.test(number)||!client||!Number.isFinite(created.getTime()))throw Error('Ordernummer, klant of aanmaakdatum ontbreekt voor de projectmappen.');
+   const year=new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',year:'numeric'}).format(created);
+   parent=['• '+year,client,'• '+number.slice(0,3)];
+  }
+  const root=[projectsRoot,...parent,number+'_'+name].join('\\');
   return {action:'orderProjectsChanged',root,locations:paths(Object.fromEntries(Object.entries(diskNames).map(([key,folder])=>[key,root+'\\'+folder])))};
  }
  async function setup(header){
@@ -30,10 +64,10 @@ const OrderProjects=(()=>{
  function recordLocations(header,entry,history){
   return header.central?CloudStorage.saveOrderProjects(header.id,entry,history):OrderAddresses.recordChange(header,entry,history);
  }
- async function configure(header,value,{replace=false,history=header.workflowHistory}={}){
+ async function configure(header,value,{replace=false,history=header.workflowHistory,fleet}={}){
   const previous=locations(header);
   if(replace||!Object.values(previous).some(Boolean)){
-   const next=generated(header,value);
+   const next=generated(header,value,fleet);
    try{
     if(JSON.stringify(previous)!==JSON.stringify(next.locations)||projectEntry(header)?.root!==next.root){
      await recordLocations(header,next,history);
@@ -79,15 +113,17 @@ const OrderProjects=(()=>{
  }
  function editDescription(header){
   const number=String(header.orderNumber),prefix=number+'_',root=projectEntry(header)?.root||'';
+  const fleet=vehicleOrder(header)||root.split('\\')[2]===ProjectFleets.root;
   const folder=root.split('\\').at(-1),suggestion=folder.startsWith(prefix)?folder.slice(prefix.length):String(header.title||'').slice(0,100);
   showModal('Projectmappen aanmaken',`<form id="order-projects-form" class="box">
+   ${fleet?`<div class="form-grid">${fleetFields(header)}</div>`:''}
    <label><span class="label">Ordermapnaam</span>
     <input class="field" name="projectDescription" maxlength="100" required value="${esc(suggestion)}" placeholder="Kropman_Peugeot_308_Z-888-BV"></label>
    <p class="note" data-projects-error hidden role="alert"></p>
    <div class="actions"><button type="submit" class="btn primary">Aanmaken</button>
     <button type="button" class="btn" data-return-existing-order="${esc(number)}">Terug naar order</button></div>
   </form>`,'Order '+number);
-  sessions.set(document.querySelector('#order-projects-form'),{header,generate:true,history:structuredClone(header.workflowHistory)});
+  sessions.set(document.querySelector('#order-projects-form'),{header,generate:true,fleet,history:structuredClone(header.workflowHistory)});
  }
  async function readFolder(path,{countOnly=false,archiveKey='',folder=''}={}){
   const url=archiveKey?'/api/orders/projects/imported?'+new URLSearchParams({archiveKey,folder}):
@@ -287,6 +323,13 @@ const OrderProjects=(()=>{
   if(button.hasAttribute('data-order-project-pick'))return pick(header,button.dataset.orderProjectPick);
   return openFolder(section,button,header);
  });
+ document.addEventListener('change',event=>{
+  const field=event.target;
+  if(field.name!=='fleetManager'||!['order-projects-form','order-conversion-form','fleet-vehicle-form'].includes(field.form?.id))return;
+  const customer=field.form.elements.namedItem('fleetCustomer');
+  customer.innerHTML=customerOptions(field.value);
+  customer.disabled=!field.value;
+ });
  document.addEventListener('submit',async event=>{
   const form=event.target,session=sessions.get(form);
   if(clientMode||!session)return;
@@ -295,9 +338,9 @@ const OrderProjects=(()=>{
   if(button.disabled)return;
   button.disabled=true;error.hidden=true;
   try{
-   const {header,history,generate,key}=session,values=Object.fromEntries(new FormData(form));
+   const {header,history,generate,key,fleet}=session,values=Object.fromEntries(new FormData(form));
    let message='Map gekoppeld aan de order.';
-   if(generate)message=await configure(header,description(values.projectDescription),{replace:true,history});
+   if(generate)message=await configure(header,values.projectDescription,{replace:true,history,fleet:fleet?fleetSelection(values):undefined});
    else{
     const previous=locations(header),next=paths({...previous,[key]:values.path});
     if(!next[key])throw Error('Kies een map onder P:\\Projects.');
@@ -308,5 +351,5 @@ const OrderProjects=(()=>{
   }catch(err){error.textContent=err.message;error.hidden=false;}
   finally{button.disabled=false;}
  });
- return {panel,paths,locations,generated,description,configure,hydrate};
+ return {panel,paths,locations,generated,description,configure,hydrate,vehicleOrder,fleetFields,fleetSelection,fleetSelectFields};
 })();

@@ -1,3 +1,4 @@
+import ProjectFleets from '../web/project-fleets.js';
 import {materialCatalogRoute} from './material-catalog.mjs';
 import {panelVisionPrices} from './panel-vision.mjs';
 import {supplierPriceSharePoint} from './supplier-price-sharepoint.mjs';
@@ -50,6 +51,7 @@ function orderProjectRoot(path){
  const parts=projectFolderParts(path);
  if(!parts||parts.length!==4)return null;
  const [year,customer,prefix,order]=parts,number=/^(\d{6})_.{1,100}$/u.exec(order)?.[1];
+ if(year===ProjectFleets.root)return number&&ProjectFleets.includes(customer,prefix)?parts:null;
  return /^• 20\d{2}$/.test(year)&&customer&&number&&prefix==='• '+number.slice(0,3)?parts:null;
 }
 export function createWorker(assets={},options={}){
@@ -245,7 +247,7 @@ export function createWorker(assets={},options={}){
   if(!parts)return json({error:'De projectmap past niet bij de afgesproken orderstructuur.'},400);
   if(typeof options.createProjectFolders==='function'){
    try{await options.createProjectFolders(parts);return json({ready:true});}
-   catch(error){return json({error:error.code==='PROJECTS_OFFLINE'?error.message:'De projectmappen konden niet op P: worden aangemaakt.'},503);}
+   catch(error){return json({error:['PROJECTS_OFFLINE','PROJECTS_FLEET_UPDATE'].includes(error.code)?error.message:'De projectmappen konden niet op P: worden aangemaakt.'},503);}
   }
   const service=env.CUSTOMER_HTTP_PROJECTS;
   if(!service)return json({error:'De P:-schijf is in deze omgeving nog niet aangesloten.'},503);

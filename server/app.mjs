@@ -13,6 +13,7 @@ import {createAccessOrderEdits} from './access-order-edits.mjs';
 import {withCentralInvoiceBilling} from './customer-directory.mjs';
 import {createWorkInvoiceApi} from './work-invoices.mjs';
 import {createProjectConnector} from './project-connector.mjs';
+import {createFleetVehicles} from './fleet-vehicles.mjs';
 import {createImportedProjectList,createProjectPreview,projectPreviewReader} from './project-preview.mjs';
 import {createProductionCompletionMail} from './production-completion-mail.mjs';
 import {createQuoteTestMail} from './quote-test-mail.mjs';
@@ -41,7 +42,7 @@ export function projectReader(directory){
 }
 export function projectCreator(directory){
  if(!directory)return undefined;
- return async parts=>{
+ return async (parts,{vehicleOnly=false}={})=>{
   const root=await realpath(directory);
   let current=root;
   async function directoryAt(parent,part){
@@ -52,16 +53,19 @@ export function projectCreator(directory){
    return path;
   }
   for(const part of parts)current=await directoryAt(current,part);
-  for(const folder of orderProjectSubfolders)await directoryAt(current,folder);
+  if(!vehicleOnly)for(const folder of orderProjectSubfolders)await directoryAt(current,folder);
  };
 }
 export function createApp(config,{auth,assets={},data={},worker}={}){
  const projects=createProjectConnector(config.projectsConnectorToken);
  const readProjectFolder=projectReader(config.projectsDir)??projects?.read;
+ const createProjectFolder=projectCreator(config.projectsDir);
  worker??=createWorker(assets,{...data,
   projectFolders:readProjectFolder,
-  createProjectFolders:projectCreator(config.projectsDir)??projects?.create
+  createProjectFolders:createProjectFolder??projects?.create
  });
+ const fleetVehicles=createFleetVehicles(config,{readFolder:readProjectFolder,
+  createFolder:createProjectFolder?parts=>createProjectFolder(parts,{vehicleOnly:true}):projects?.createVehicle});
  const supplierAccess=createSupplierAccess(config,data);
  const rosterStore=config.rosterAccessGatewayKey?createRosterStore(config):null;
  const personnelAccess=config.personnelAccessGatewayKey?createPersonnelAccessStore(config):null;
@@ -113,6 +117,7 @@ export function createApp(config,{auth,assets={},data={},worker}={}){
      if(!session.user)result=url.pathname.startsWith('/api/')?json('Aanmelding vereist.',401):new Response(null,{status:303,headers:{Location:'/login?returnTo='+encodeURIComponent(url.pathname+url.search)}});
      else if(url.pathname==='/api/orders/projects/preview')result=await projectPreview(request,session);
      else if(url.pathname==='/api/orders/projects/imported')result=await importedProjectList(request,session);
+     else if(url.pathname==='/api/directory/vehicles')result=await fleetVehicles(request,session);
      else if(url.pathname==='/api/orders/archive/edits')result=await orderEdits.handle(request,session);
      else if(url.pathname==='/api/orders/lookup')result=await importedOrderLookup.handle(request,session);
      else if(url.pathname==='/api/production-completion-mail')result=await productionCompletionMail(request,session);

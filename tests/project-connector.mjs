@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir,mkdtemp,readdir,rm,symlink,truncate,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,rm,symlink,truncate,writeFile} from 'node:fs/promises';
+import {createContext,runInContext} from 'node:vm';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createProjectConnector} from '../server/project-connector.mjs';
@@ -10,8 +11,9 @@ import {createImportedProjectList,createProjectPreview,previewBytesLimit} from '
 const origin='https://app.stunnenberg.nl';
 const prefix='/api/internal/project-connector/';
 const token='9'.repeat(64);
-const request=(path,{secret=token,body,preview=false}={})=>new Request(origin+prefix+path,{
- method:body?'POST':'GET',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json',...(preview?{'X-Projects-Preview':'1'}:{})},
+const request=(path,{secret=token,body,preview=false,fleet=false,signal}={})=>new Request(origin+prefix+path,{
+ signal,
+ method:body?'POST':'GET',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json',...(preview?{'X-Projects-Preview':'1'}:{}),...(fleet?{'X-Projects-Fleet':'1'}:{})},
  ...(body?{body:JSON.stringify(body)}:{})
 });
 
@@ -129,6 +131,115 @@ test('Werkportaal and the outbound connector create and list the order folders w
   const listed=await (await listing).json();
   assert.equal(listed.fileCount,1);
   assert.deepEqual(listed.entries,[{name:'proef.pdf',directory:false}]);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('vehicle project folders use the selected fleet customer and require an updated connector',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'werkportaal-fleet-'));
+ const parts=['• Wagenparken','Bliq Mobility','Orona','600007_Proef'];
+ const path='P:\\Projects\\'+parts.join('\\');
+ const config={origin,supabase:'https://example.supabase.co',secure:true,publicKey:'test',workerEnv:{},projectsConnectorToken:token};
+ const session={user:{id:'owner',email:'arnoud@stunnenberg.nl'},setCookies:[]};
+ const app=createApp(config,{auth:{async handle(){return null;},async authenticate(){return session;}}});
+ const setup=location=>app(new Request(origin+'/api/orders/projects/setup',{
+  method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({path:location})
+ }));
+ try{
+  assert.equal((await setup(path.replace('Orona','Hommerson'))).status,400);
+  assert.equal((await setup(path.replace('Orona','..'))).status,400);
+  const oldConnector=new AbortController();
+  const oldPoll=app(request('next',{signal:oldConnector.signal}));
+  const unavailable=await setup(path);
+  assert.equal(unavailable.status,503);
+  assert.match((await unavailable.json()).error,/Werk de Windows-koppeling/);
+  oldConnector.abort();
+  assert.equal((await oldPoll).status,204);
+  const orderDir=join(root,...parts);
+  await mkdir(join(orderDir,'ontwerp'),{recursive:true});
+  const original=join(orderDir,'ontwerp','bestaand.pdf');
+  await writeFile(original,'bestaande inhoud');
+  const poll=app(request('next',{fleet:true}));
+  const pending=setup(path);
+  const job=await (await poll).json();
+  assert.deepEqual(job.parts,parts);
+  await projectCreator(root)(job.parts);
+  await app(request('result',{body:{id:job.id,result:{ok:true}}}));
+  assert.deepEqual(await (await pending).json(),{ready:true});
+  assert.deepEqual((await readdir(orderDir)).sort(),['aangeleverd',"foto's",'ontwerp','proeven'].sort());
+  assert.equal(await readFile(original,'utf8'),'bestaande inhoud');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('the project form offers only the selected fleet customers and generates both order routes',async()=>{
+ const events={};
+ const context=createContext({document:{addEventListener:(name,handler)=>{events[name]=handler;}},db:{}});
+ for(const name of ['project-fleets','montage-vehicle','order-projects']){
+  runInContext(await readFile(new URL('../web/'+name+'.js',import.meta.url),'utf8'),context);
+ }
+ runInContext(`const esc=String;
+  const header={orderNumber:600007,client:'Factuurklant',createdAt:'2026-12-17'};
+  db.orders=[{orderNumber:'600007',type:'voertuigbelettering'}];`,context);
+ const evaluate=expression=>runInContext(expression,context);
+ assert.equal(evaluate('OrderProjects.vehicleOrder(header)'),true);
+ assert.equal(evaluate("OrderProjects.vehicleOrder(header,[{type:'anders'}])"),false);
+ assert.match(evaluate('OrderProjects.fleetFields(header)'),/Wagenparkbeheerder/);
+ const customer={disabled:true};
+ const manager={name:'fleetManager',value:'Bliq Mobility',form:{id:'order-projects-form',elements:{namedItem:()=>customer}}};
+ events.change({target:manager});
+ assert.equal(customer.disabled,false);
+ assert.match(customer.innerHTML,/Orona/);
+ assert.doesNotMatch(customer.innerHTML,/Hommerson/);
+ manager.value='van Leer Mobility';
+ events.change({target:manager});
+ assert.match(customer.innerHTML,/Hommerson/);
+ assert.doesNotMatch(customer.innerHTML,/Orona/);
+ assert.throws(()=>evaluate("OrderProjects.fleetSelection({fleetManager:'van Leer Mobility',fleetCustomer:'Orona'})"),/klant van die beheerder/);
+ const saved=evaluate("OrderProjects.generated(header,'Proef order',{manager:'van Leer Mobility',customer:'Impact Personeel'})");
+ assert.equal(saved.locations.design,'P:\\Projects\\• Wagenparken\\van Leer Mobility\\Impact Personeel\\600007_Proef_order\\ontwerp');
+ context.saved=saved;
+ assert.match(evaluate('OrderProjects.fleetFields({...header,workflowHistory:[saved]})'),/value="Impact Personeel" selected/);
+ assert.equal(evaluate("OrderProjects.generated(header,'Proef order').root"),'P:\\Projects\\• 2026\\Factuurklant\\• 600\\600007_Proef_order');
+});
+
+test('Relatiegegevens can create and link a single make-and-model folder',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'werkportaal-relation-vehicles-'));
+ const config={origin,supabase:'https://example.supabase.co',secure:true,publicKey:'test',workerEnv:{},projectsDir:root};
+ const session={user:{id:'owner',email:'arnoud@stunnenberg.nl'},accessToken:'owner-token',setCookies:[]};
+ const app=createApp(config,{auth:{async handle(){return null;},async authenticate(){return session;}}});
+ const url=origin+'/api/directory/vehicles?relation=123';
+ const send=body=>app(new Request(url,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}));
+ const selection={manager:'Bliq Mobility',customer:'Orona',make:'Peuget',model:'Expert'};
+ const expected=['• Wagenparken','Bliq Mobility','Orona','Peuget Expert'];
+ const path='P:\\Projects\\'+expected.join('\\');
+ const id='81f683ad-26c2-4972-abe1-2aae17dffc3a';
+ let stored;
+ t.mock.method(globalThis,'fetch',async(address,options)=>{
+  assert.equal(options.headers.Authorization,'Bearer owner-token');
+  const body=JSON.parse(options.body);
+  assert.equal(body.p_relation,123);
+  if(address.pathname.endsWith('/portal_read_fleet_vehicles'))return Response.json(stored?[stored]:[]);
+  assert.equal(address.pathname,'/rest/v1/rpc/portal_save_fleet_vehicle');
+  stored={...body.p_vehicle,id,revision:1};
+  return Response.json(stored);
+ });
+ try{
+  assert.deepEqual(await (await app(new Request(url))).json(),[]);
+  const initial=await send({...selection,action:'create-folder'});
+  assert.deepEqual(await initial.json(),{path});
+  assert.deepEqual(await readdir(join(root,...expected)),[]);
+  const document=join(root,...expected,'bestaand.txt');
+  await writeFile(document,'bestaande inhoud');
+  assert.equal((await send({...selection,action:'create-folder'})).status,200);
+  assert.equal(await readFile(document,'utf8'),'bestaande inhoud');
+  assert.equal((await send({...selection,action:'create-folder',customer:'Hommerson'})).status,422);
+  assert.equal((await send({...selection,action:'save',plate:'AB-12-CD',path:path.replace('Expert','onbekend')})).status,404);
+  assert.equal((await send({...selection,action:'save',plate:'AB-12-CD',path:path.replace('Orona','..')})).status,422);
+  const result=await send({...selection,action:'save',plate:'AB-12-CD',year:'2025',path});
+  assert.equal(result.status,200);
+  assert.deepEqual(await result.json(),{...selection,plate:'AB12CD',year:'2025',path,id,revision:1});
+  assert.deepEqual(await (await app(new Request(url))).json(),[stored]);
+  session.user.email='ander@example.test';
+  assert.equal((await app(new Request(url))).status,403);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

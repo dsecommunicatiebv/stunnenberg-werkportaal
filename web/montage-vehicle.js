@@ -28,5 +28,5 @@ const MontageVehicle=(()=>{
   return fields.some(Boolean)||sources.some(vehicleWork)?fields:null;
  }
 
- return {vehicleKeys,vehicleLabels,vehicleValue,vehicleId,vehicleDetails};
+ return {vehicleKeys,vehicleLabels,vehicleValue,vehicleId,vehicleWork,vehicleDetails};
 })();
