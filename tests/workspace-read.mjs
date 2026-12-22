@@ -241,3 +241,23 @@ test('numbered invoice registration uses the verified owner RPC and leaves numbe
   }),owner);
   assert.equal((await result.json()).number,'Bfac-27-0002');
 });
+
+test('vehicle order details use the owner RPC and preserve revision checks',async()=>{
+  const values={vehicleData:{kenteken:'TEST-600008',chassisnummer:'TESTVIN600008ORONA'}};
+  const record={kind:'orders',id:'600008-1',revision:6,data:values};
+  const request=()=>new Request('https://app.stunnenberg.nl/api/cloud/order-details',{
+    method:'POST',headers:{origin:'https://app.stunnenberg.nl','Content-Type':'application/json'},
+    body:JSON.stringify({kind:'orders',id:record.id,revision:5,values})
+  });
+  let calls=0;
+  const access=createWorkspaceAccess(config,async (url,init)=>{
+    assert.equal(url.pathname,'/rest/v1/rpc/portal_save_owner_order_details');
+    assert.equal(init.headers.Authorization,'Bearer authenticated-token');
+    assert.deepEqual(JSON.parse(init.body),{p_kind:'orders',p_id:record.id,p_revision:5,p_values:values});
+    return ++calls===1?Response.json(record):Response.json({code:'40001',message:'Gewijzigd'},{status:409});
+  });
+  assert.equal((await access(request(),{user:{email:'other@example.test'},accessToken:'token'})).status,403);
+  assert.equal(calls,0);
+  assert.deepEqual(await (await access(request(),owner)).json(),record);
+  assert.equal((await access(request(),owner)).status,409);
+});

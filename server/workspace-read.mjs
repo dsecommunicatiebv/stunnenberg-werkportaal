@@ -11,6 +11,7 @@ export function createWorkspaceAccess(config, fetcher = fetch,{readFolder}={}) {
     const read = request.method === 'GET' && url.pathname === '/api/cloud/read' && kind !== 'plan';
     const projectPaths = request.method === 'POST' && url.pathname === '/api/cloud/order-projects';
     const vehicleFolder = request.method === 'POST' && url.pathname === '/api/cloud/order-line-vehicle-folder';
+    const orderDetails = request.method === 'POST' && url.pathname === '/api/cloud/order-details';
     const confirmation = request.method === 'POST' && url.pathname === '/api/cloud/order-confirmation';
     const archive = request.method === 'POST' && url.pathname === '/api/cloud/archive-request';
     const issueLink = request.method === 'POST' && url.pathname === '/api/cloud/issue-quote-link';
@@ -27,7 +28,7 @@ export function createWorkspaceAccess(config, fetcher = fetch,{readFolder}={}) {
       ['requests', 'dossiers', 'orderPlanningSettings'].includes(write.kind) ||
       write.kind === 'plan' && !String(write.data?.sourceLineId || '').startsWith('access:102:')
     );
-    if (!read && !archive && !productionState && !productionCompletion && !invoiceRegistration && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths && !vehicleFolder) return null;
+    if (!read && !archive && !productionState && !productionCompletion && !invoiceRegistration && !ownerWrite && !issueLink && !quoteUpdates && !confirmation && !testQuote && !acceptQuote && !createOrder && !projectPaths && !vehicleFolder && !orderDetails) return null;
 
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return forbidden();
@@ -38,8 +39,8 @@ export function createWorkspaceAccess(config, fetcher = fetch,{readFolder}={}) {
       return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
     }
 
-    const payload = invoiceRegistration || productionCompletion || archive || issueLink || confirmation || testQuote || acceptQuote || createOrder || projectPaths || vehicleFolder ? await request.json().catch(() => null) : null;
-    if ((invoiceRegistration || productionCompletion || archive || confirmation || testQuote || acceptQuote || createOrder || projectPaths || vehicleFolder) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
+    const payload = invoiceRegistration || productionCompletion || archive || issueLink || confirmation || testQuote || acceptQuote || createOrder || projectPaths || vehicleFolder || orderDetails ? await request.json().catch(() => null) : null;
+    if ((invoiceRegistration || productionCompletion || archive || confirmation || testQuote || acceptQuote || createOrder || projectPaths || vehicleFolder || orderDetails) && (!payload || typeof payload !== 'object' || Array.isArray(payload))) {
       return Response.json({error: 'Ongeldige aanvraag.'}, {status: 400});
     }
     if (issueLink && (typeof payload?.token !== 'string' || !/^[a-f0-9]{64}$/.test(payload.token))) {
@@ -65,6 +66,9 @@ export function createWorkspaceAccess(config, fetcher = fetch,{readFolder}={}) {
     } else if (vehicleFolder) {
       name = 'portal_save_order_line_vehicle_folder';
       args = {p_id:payload.id,p_revision:payload.revision,p_path:payload.path};
+    } else if (orderDetails) {
+      name = 'portal_save_owner_order_details';
+      args = {p_kind:payload.kind,p_id:payload.id,p_revision:payload.revision,p_values:payload.values};
     } else if (projectPaths) {
       name = 'portal_save_owner_order_projects';
       args = {p_id:payload.id,p_revision:payload.revision,p_locations:payload.locations,p_root:payload.root??null};
@@ -133,9 +137,10 @@ export function createWorkspaceAccess(config, fetcher = fetch,{readFolder}={}) {
         return response.ok && data?.ok === true && data.header && Array.isArray(data.records) ? Response.json(data) : unavailable();
       }
       if (quoteUpdates) return response.ok && Array.isArray(data?.records) ? Response.json({records: data.records}) : unavailable();
-      if ((archive || confirmation || projectPaths || vehicleFolder) && data?.code === '40001') return Response.json({error: data.message, conflict: true}, {status: 409});
-      if ((archive || confirmation || projectPaths || vehicleFolder) && ['22023', '22P02'].includes(data?.code)) return Response.json({error: data.code === '22023' ? data.message : 'Ongeldige aanvraag.'}, {status: 400});
+      if ((archive || confirmation || projectPaths || vehicleFolder || orderDetails) && data?.code === '40001') return Response.json({error: data.message, conflict: true}, {status: 409});
+      if ((archive || confirmation || projectPaths || vehicleFolder || orderDetails) && ['22023', '22P02'].includes(data?.code)) return Response.json({error: data.code === '22023' ? data.message : 'Ongeldige aanvraag.'}, {status: 400});
       if (confirmation || projectPaths) return response.ok && data?.kind === 'orderHeaders' && Number.isInteger(data.revision) ? Response.json(data) : unavailable();
+      if(orderDetails)return response.ok&&data?.kind===payload.kind&&data.id===payload.id&&Number.isInteger(data.revision)?Response.json(data):unavailable();
       if(vehicleFolder)return response.ok&&data?.kind==='orders'&&Number.isInteger(data.revision)?Response.json(data):unavailable();
       if (data?.code === '22023') return Response.json({error: 'Ongeldige aanvraag voor centrale gegevens.'}, {status: 400});
       if (!response.ok || !Array.isArray(data?.records) || (archive ? data.ok !== true : typeof data.more !== 'boolean')) return unavailable();

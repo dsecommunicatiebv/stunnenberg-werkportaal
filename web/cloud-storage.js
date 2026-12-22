@@ -378,7 +378,11 @@ const CloudStorage=(()=>{
    }
    if(Object.keys(changes).every(field=>JSON.stringify(old.data[field])===JSON.stringify(changes[field])))return;
    const data={...old.data,...changes};
-   const response=await api('write',{kind,id,data,deleted:false,revision:old.revision});
+   const event=kind==='orderHeaders'&&changes.workflowHistory?.at(-1);
+   const fields=kind==='orders'&&Object.hasOwn(changes,'vehicleData')?changes:
+    event?.action==='orderBillingSetupChanged'?{billingSetup:event.setup}:null;
+   const response=fields?await api('order-details',{kind,id,revision:old.revision,values:fields}):
+    await api('write',{kind,id,data,deleted:false,revision:old.revision});
    const canonical={...old,data:response.data||data,revision:response.revision};
    canonical.hash=await signature(canonical);
    baseline.set(key,canonical);
