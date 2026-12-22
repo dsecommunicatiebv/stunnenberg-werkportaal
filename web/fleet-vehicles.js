@@ -6,11 +6,17 @@ const FleetVehicles=(()=>{
  const foldersOnly=result=>result.entries.filter(item=>item.directory&&item.name&&!/[\\/]/.test(item.name)&&!/^\.\.?$/.test(item.name));
  const companyName=value=>String(value??'').toLocaleLowerCase('nl-NL').normalize('NFD').replace(/\p{M}/gu,'')
   .replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+(?:b ?v|n ?v|v ?o ?f|b ?v ?b ?a|b ?a)$/,'');
+ function managerName(value){
+  const name=companyName(value);
+  if(name==='bliq')return 'bliq mobility';
+  if(name==='van leer')return 'van leer mobility';
+  return name;
+ }
  function matchesCustomer(folder,name,manager){
   const key=companyName(name),fullName=companyName(folder);
   if(!key)return false;
   if(fullName===key)return true;
-  const configured=Object.entries(ProjectFleets.customers).find(([label])=>companyName(label)===companyName(manager))?.[1];
+  const configured=Object.entries(ProjectFleets.customers).find(([label])=>managerName(label)===managerName(manager))?.[1];
   const alias=configured?.find(label=>companyName(label)===fullName);
   return alias?.split(' - ').some(part=>companyName(part)===key)===true;
  }
@@ -39,7 +45,14 @@ const FleetVehicles=(()=>{
   try{
    const listing=await request(folderUrl(root));
    if(!node.isConnected)return;
-   const results=await Promise.allSettled(foldersOnly(listing).map(async manager=>{
+   const folders=foldersOnly(listing),relationName=companyName(customer.name);
+   const ownManager=relationName&&(folders.find(folder=>companyName(folder.name)===relationName)||
+    folders.find(folder=>managerName(folder.name)===managerName(customer.name)));
+   if(ownManager){
+    children.innerHTML=branch(root+'\\'+ownManager.name,ownManager.name,true);
+    return expand(children.firstElementChild);
+   }
+   const results=await Promise.allSettled(folders.map(async manager=>{
     const path=root+'\\'+manager.name,result=await request(folderUrl(path));
     const matches=foldersOnly(result).filter(folder=>matchesCustomer(folder.name,customer.name,manager.name));
     return {path,name:manager.name,matches,truncated:result.truncated};
@@ -152,7 +165,7 @@ const FleetVehicles=(()=>{
   const customer=treeScopes.get(tree);
   if(customer){
    const [, , , manager,folder]=createdPath.split('\\');
-   if(matchesCustomer(folder,customer.name,manager))void showTree(tree,customer);
+   if(managerName(manager)===managerName(customer.name)||matchesCustomer(folder,customer.name,manager))void showTree(tree,customer);
    return;
   }
   const path=createdPath.toLowerCase();
