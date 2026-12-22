@@ -22,7 +22,7 @@ const lines = ['TEST-01','TEST-02'].map((kenteken,index)=>({
 test('vehicle identifiers find the order and repeating copies exactly one vehicle to a new draft',()=>{
  const db={orderHeaders:[structuredClone(head)],orders:structuredClone(lines),plan:[],requests:[],dossiers:[]};
  const context=vm.createContext({
-  db,structuredClone,clientMode:false,window:{location:{}},document:{addEventListener(){}},
+  db,structuredClone,crypto:require('node:crypto').webcrypto,clientMode:false,window:{location:{}},document:{addEventListener(){}},
   CustomerBrands:{known:[],number:row=>row.customerNumber},
   MaterialWishes:{article:value=>value,types:()=>['voertuigbelettering']},
   DateFields:{timestamp:()=>''},

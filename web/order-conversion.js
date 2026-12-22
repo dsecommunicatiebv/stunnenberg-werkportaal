@@ -280,7 +280,8 @@ const OrderConversion=(()=>{
     ${hasSpecification?QuoteLetter.specificationEditor(record):''}
     <label><span class="label">Uitvoeringsdetails</span><textarea class="field" name="description" maxlength="4000" rows="5">${esc(record.description||'')}</textarea></label>
     ${plateEditable?`<fieldset class="wide"><legend>Voertuiggegevens voor de factuur</legend><div class="form-grid">
-    ${Object.entries(vehicleFields).map(([key,label])=>`<label><span class="label">${label}</span>
+    ${Object.entries(vehicleFields).map(([key,label])=>key==='leasemaatschappij'&&typeof LeaseCompanies!=='undefined'?
+     LeaseCompanies.vehicleField(record):`<label><span class="label">${label}</span>
      <input class="field" name="vehicle-${key}" maxlength="${key==='kenteken'?20:150}" value="${esc(record.vehicleData?.[key]??record[key]??OrderSearch.vehicleValues?.(record,key)[0]??
       (key==='leasemaatschappij'&&typeof BillingSetup!=='undefined'?BillingSetup.leaseName?.(record):'')??'')}"></label>`).join('')}
     </div>
@@ -301,6 +302,7 @@ const OrderConversion=(()=>{
     ${lineId?lineCompletionButtons(completionByLine(header,true).get(String(record.id))):''}
     <button type="button" class="btn" data-return-existing-order="${esc(number)}">Terug naar order</button></div>
    </form>`,'Order '+number);
+  if(plateEditable&&typeof LeaseCompanies!=='undefined')void LeaseCompanies.mountVehicle(document.querySelector('#existing-order-edit'),record);
  }
  document.addEventListener('click',e=>{
   if(clientMode)return;
@@ -341,6 +343,7 @@ const OrderConversion=(()=>{
       if(value.length>(key==='kenteken'?20:150))throw Error('Controleer de ingevulde voertuiggegevens.');
       vehicleData[key]=key==='kenteken'?value.toUpperCase():value;
      }
+     if(typeof LeaseCompanies!=='undefined')LeaseCompanies.readVehicle(form,vehicleData);
      changes.vehicleData=vehicleData;
      if(expected.kenteken!==undefined&&vehicleData.kenteken!==undefined)changes.kenteken=vehicleData.kenteken;
     }

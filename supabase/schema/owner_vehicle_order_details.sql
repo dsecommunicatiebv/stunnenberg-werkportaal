@@ -4,6 +4,8 @@ as $$
 declare
   result jsonb;
   entry jsonb;
+  lease_number text;
+  lease_name text;
 begin
   perform public.portal_require_planning_owner();
   if p_id is null or length(p_id) not between 1 and 150 or p_revision is null or p_revision<1
@@ -40,6 +42,21 @@ begin
           or length(btrim(coalesce(a->>'description',''))) not between 1 and 200
           or coalesce(a->>'cents','') !~ '^[1-9][0-9]{0,14}$') then
         raise exception using errcode='22023',message='Controleer de aanvullende factuurregels.';
+      end if;
+    end if;
+    lease_number:=p_values#>>'{vehicleData,leaseCompanyNumber}';
+    if lease_number is not null then
+      if lease_number !~ '^[1-9][0-9]{0,15}$' then
+        raise exception using errcode='22023',message='Kies een geldige leasemaatschappij.';
+      end if;
+      select relation_name into lease_name from public.portal_lease_companies
+        where relation_number=lease_number::bigint and enabled;
+      if lease_name is not null then
+        p_values:=jsonb_set(p_values,'{vehicleData,leasemaatschappij}',to_jsonb(lease_name));
+      elsif not exists(select from public.portal_app_order_lines l where l.id=p_id and not l.deleted
+        and l.data#>>'{vehicleData,leaseCompanyNumber}'=lease_number
+        and l.data#>>'{vehicleData,leasemaatschappij}' is not distinct from p_values#>>'{vehicleData,leasemaatschappij}') then
+        raise exception using errcode='22023',message='Kies een actieve leasemaatschappij.';
       end if;
     end if;
     update public.portal_app_order_lines l set data=l.data||p_values,

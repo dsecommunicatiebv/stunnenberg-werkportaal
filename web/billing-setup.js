@@ -146,7 +146,8 @@ const BillingSetup=(()=>{
   sessions.set(form,{...current,role,line,setup,history:structuredClone(current.record.workflowHistory),token:0});
   drawerBack=()=>home(kind,id);
   const number=Number(role==='billEndCustomer'?endCustomer(current.record,item)?.customerNumber:saved.customerNumber||(endCustomerRole(role)?0:current.record.customerNumber));
-  if(lease)void searchRelations(form,lease,{suggest:true});
+  if(lease&&Number(item.vehicleData?.leaseCompanyNumber)>0)void choose(form,Number(item.vehicleData.leaseCompanyNumber));
+  else if(lease)void searchRelations(form,lease,{suggest:true});
   else if(number)void choose(form,number,saved);
  }
  async function store(form,clear=false){

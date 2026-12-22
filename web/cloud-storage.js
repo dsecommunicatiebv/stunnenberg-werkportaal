@@ -400,6 +400,19 @@ const CloudStorage=(()=>{
    catch{throw Error('De wijziging staat centraal. De lokale kopie kon niet worden opgeslagen.');}
   }finally{busy=false;repaint();}
  }
+ async function saveRepeatedVehicle(draft,line,sourceId){
+  if(clientMode)throw Error('Alleen medewerkers kunnen een orderregel herhalen.');
+  await idle();
+  const source=baseline.get(recordKey('orders',sourceId));
+  if(!source?.revision||source.deleted)throw Error('Open eerst de actuele centrale orderregel.');
+  busy=true;
+  try{
+   const records=await api('repeat-vehicle-line',{source:sourceId,revision:source.revision,draft,line});
+   if(!Array.isArray(records)||!records.some(row=>row.kind==='dossiers'&&row.id===draft.id)||
+    !records.some(row=>row.kind==='requests'&&row.id===line.id))throw Error('Het herhaalconcept kon niet worden bevestigd.');
+   await acceptCentralRecords(records);
+  }finally{busy=false;repaint();}
+ }
  async function acceptCentralRecords(records){
   const updated=[];
   for(const record of records){
@@ -669,5 +682,5 @@ const CloudStorage=(()=>{
   return [...baseline.values()].filter(row=>row.deleted&&['orders','requests'].includes(row.kind)&&row.data?.id&&row.data.retiredDemo!==true&&row.data.retiredBeforeAccess!==true)
    .map(({kind,data})=>({kind,data:structuredClone(data)}));
  }
- return {archivedWork,saveOrderProjects,saveLineVehicleFolder,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,syncOrderProduction,productionPending,refreshForActions,currentPlanning,refreshOrderProduction,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
+ return {archivedWork,saveRepeatedVehicle,saveOrderProjects,saveLineVehicleFolder,saveOrderConfirmation,archiveRequest,newQuoteLink,issueQuoteLink,advanceQuoteTest,acceptQuote,adoptCustomer,customerChange,page,saved,upload,download,flush,boot,snapshot,mergeForUpload,sync,syncOrderPlanning,syncOrderProduction,productionPending,refreshForActions,currentPlanning,refreshOrderProduction,refreshAccessPlanning,saveAccessPlanning,updateExistingOrder,addOrderRepair,pasteOrderLine,registerInvoice,registerCreditNotes,convertOrder,nextPlanId,status:()=>({mode,error,busy,lastSave}),signature};
 })();
