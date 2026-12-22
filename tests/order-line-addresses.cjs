@@ -61,3 +61,26 @@ test('relation labels report saved debtor and creditor states separately from th
  assert.match(html,/>Debiteur uit<\/button>/);
  assert.match(html,/>Leverancier aan<\/button>/);
 });
+
+test('the order retains both defaults and clearing one does not revive an old choice',()=>{
+ const legacyShipping=destination('shipping',{...standard,street:'Oud historisch verzendadres'});
+ const legacyMontage=destination('montage',montage);
+ const events=[
+  {action:'orderDestinationChanged',destination:legacyShipping},
+  {action:'orderDestinationChanged',destination:legacyMontage}
+ ];
+ const order={orderNumber:'600008',workflowHistory:events};
+ assert.equal(addresses.orderDestination(order,'shipping'),null);
+ assert.equal(addresses.orderDestination(order,'montage').address.street,montage.street);
+ events.push({action:'orderDestinationChanged',purpose:'shipping',destination:destination('shipping',shipping)});
+ events.push({action:'orderDestinationChanged',purpose:'montage',destination:legacyMontage});
+ assert.equal(addresses.effectiveLineDestination(order,{},'shipping').address.street,shipping.street);
+ assert.equal(addresses.effectiveLineDestination(order,{},'montage').address.street,montage.street);
+ assert.match(addresses.info(order,[],true),/Standaard verzendadres bewerken/);
+ assert.match(addresses.info(order,[],true),/Standaard montageadres bewerken/);
+ assert.throws(()=>addresses.destination('workshop','shipping'),/soort adres|Kies een volledig adres/);
+ events.push({action:'orderDestinationChanged',purpose:'shipping',destination:{source:'none',use:'shipping'}});
+ assert.equal(addresses.orderDestination(order,'shipping').source,'none');
+ assert.equal(addresses.orderDestination(order,'montage').address.street,montage.street);
+ assert.equal(labels.details({id:'600008-1'},order).address,'');
+});

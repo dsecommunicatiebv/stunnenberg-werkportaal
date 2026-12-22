@@ -739,6 +739,8 @@ th.row-number,td.row-number{width:42px;min-width:36px;text-align:right;font-vari
 }
 .order-card-actions { margin-top: auto; padding-top: 10px; }
 .order-card-actions .order-card-edit:not(:disabled):is(:hover, :focus-visible) { background: #e4f0dc; border-color: #95ac87; }
+.order-default-addresses { gap: 12px; }
+.order-default-address + .order-default-address { border-top: 1px solid var(--line); padding-top: 12px; }
 .order-address-summary h3 { margin: 0 0 10px; font-size: 1rem; }
 .order-address-summary dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; margin: 0; }
 .order-address-summary dt { color: #565f54; }

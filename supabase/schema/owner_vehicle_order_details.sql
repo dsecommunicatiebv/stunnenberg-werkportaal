@@ -4,6 +4,7 @@ as $$
  select coalesce(
   jsonb_typeof(p_value)='object' and p_value->>'use'=p_use and p_use in ('shipping','montage')
   and case
+   when p_value->>'source'='none' then p_value - array['source','use']='{}'::jsonb
    when p_value->>'source' in ('email','pickup') then p_use='shipping' and not (p_value?'address')
    when p_value->>'source' in ('manual','customer','relation','workshop') then
     (p_value->>'source'<>'workshop' or p_use='montage') and jsonb_typeof(p_value->'address')='object'
@@ -36,7 +37,8 @@ begin
       entry:=jsonb_build_object('action','orderBillingSetupChanged','setup',p_values->'billingSetup','at',now(),'actor',auth.uid());
     elsif p_values - 'destination' = '{}'::jsonb
       and public.portal_valid_order_destination(p_values->'destination',p_values#>>'{destination,use}') then
-      entry:=jsonb_build_object('action','orderDestinationChanged','destination',p_values->'destination','at',now(),'actor',auth.uid());
+      entry:=jsonb_build_object('action','orderDestinationChanged','purpose',p_values#>>'{destination,use}',
+        'destination',p_values->'destination','at',now(),'actor',auth.uid());
     else
       raise exception using errcode='22023',message='Controleer de factuur-, relatie- of adresgegevens.';
     end if;

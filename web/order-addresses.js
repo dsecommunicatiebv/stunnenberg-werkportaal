@@ -8,7 +8,6 @@ const OrderAddresses=(()=>{
  const snapshot=a=>Object.fromEntries(Object.keys(fields).map(key=>[key,text(a?.[key])]));
  const complete=a=>!!(text(a?.street)&&text(a?.postalCode)&&text(a?.city));
  const eventValue=(header,action,field)=>(header?.workflowHistory||[]).findLast(event=>event.action===action)?.[field];
- const saved=header=>eventValue(header,'orderDestinationChanged','destination')||header.calculationDestination;
  const contact=header=>eventValue(header,'orderContactChanged','contact')||{id:header.contactId,name:header.contactName,phone:header.contactPhone,mobile:header.contactMobile,email:header.contactEmail};
  const invoice=header=>eventValue(header,'orderInvoiceAddressChanged','address')||header?.invoiceAddress;
  const addressOption=(a,selected)=>`<option value="${esc(a.id)}" ${selected?'selected':''}>${esc(addressText(a))}</option>`;
@@ -72,8 +71,12 @@ const OrderAddresses=(()=>{
  const purposes={shipping:'Verzendadres',montage:'Montageadres'};
  function orderDestination(header,use){
   if(!header)return null;
-  const configured=saved(header);
-  if(configured?.use===use)return configured;
+  const events=(header.workflowHistory||[]).filter(event=>event.action==='orderDestinationChanged');
+  const dedicated=events.findLast(event=>event.purpose===use);
+  if(dedicated)return dedicated.destination;
+  // Before the split, only the last address change was active.
+  const legacy=events.findLast(event=>!event.purpose)?.destination||header.calculationDestination;
+  if(legacy?.use===use)return legacy;
   return use==='shipping'&&header.verzendadres?{use,address:header.verzendadres}:null;
  }
  function legacyLineDestination(line,use){
@@ -156,26 +159,23 @@ const OrderAddresses=(()=>{
   if(legacy)legacy.hidden=field.value!=='legacy';
  });
 
- function initial(header,lines){
-  const destination=saved(header);
-  if(destination)return destination;
-  const shipping=header.verzendadres;
-  if(shipping)return {use:'shipping',address:shipping};
-  const withAddress=lines.filter(line=>line.executionAddress||line.verzendadres||line.executionMode==='werkplaats');
-  if(!withAddress.length)return null;
-  const destinations=withAddress.map(line=>line.executionMode==='werkplaats'
-   ?{use:'montage',source:'workshop',address:workshop}
-   :{use:line.executionMode==='verzenden'||line.verzendadres?'shipping':'montage',address:line.verzendadres||line.executionAddress});
-  return destinations.every(d=>d.use===destinations[0].use&&addressText(d.address)===addressText(destinations[0].address))
-   ?destinations[0]:{multiple:true};
- }
-
  const editAction=(action,header,label,disabled=false)=>`<div class="order-card-actions"><button type="button" class="btn small order-card-edit"
   ${action}="${esc(header.orderNumber)}" aria-label="${label}" ${disabled?'disabled':''}>Bewerken</button></div>`;
+ const defaultLabel=use=>'Standaard '+purposes[use].toLowerCase();
+ function orderAddressCard(header,use,editable){
+  const value=orderDestination(header,use);
+  return `<section class="order-default-address" aria-label="${defaultLabel(use)}">
+   <h3>${defaultLabel(use)}</h3>
+   <label class="visually-hidden" for="order-destination-${use}">${defaultLabel(use)} kiezen</label>
+   <select class="field" id="order-destination-${use}" data-order-destination-select="${use}" disabled>
+    <option value="">${esc(destinationText(value)||'Niet ingesteld')}</option></select>
+   ${editable?`<div class="order-card-actions"><button type="button" class="btn small order-card-edit"
+    data-order-destination="${esc(header.orderNumber)}" data-order-destination-use="${use}"
+    aria-label="${defaultLabel(use)} bewerken">Bewerken</button></div>`:''}
+  </section>`;
+ }
  function info(header,lines,editable){
-  const destination=initial(header,lines),person=contact(header),billing=invoice(header),po=poDetails(header,lines);
-  const destinationLabel=destination?.use==='shipping'?'Verzendgegevens':destination?.use==='montage'?'Montageadres':'Verzend- of montageadres';
-  const value=destination?.multiple?'Verschillende adressen per orderregel':destination?.address?addressText(destination.address):shippingMethods[destination?.source]||'Nog niet gekozen';
+  const person=contact(header),billing=invoice(header),po=poDetails(header,lines);
   return `<div class="order-address-summary" data-order-address-summary data-order-number="${esc(header.orderNumber)}">
    <div><h3>Klant en contact</h3>
     <dl><dt>Klant</dt><dd>${esc(header.client||'—')}${header.customerNumber?' · '+esc(header.customerNumber):''}</dd>
@@ -186,17 +186,10 @@ const OrderAddresses=(()=>{
     <dt>Gsm</dt><dd data-order-mobile>${esc(person.mobile||'—')}</dd>
     <dt>E-mail</dt><dd>${esc(person.email||'—')}</dd></dl>
     ${editable?editAction('data-order-customer-edit',header,'Klantgegevens bewerken',!header.customerNumber):''}</div>
-   <div><h3>${destinationLabel}</h3>
-    <label class="visually-hidden" for="order-use-select">Adres gebruiken voor</label>
-    <select class="field" id="order-use-select" data-order-use-select ${!editable||destination?.source==='workshop'?'disabled':''}>
-     <option value="shipping" ${destination?.use==='shipping'?'selected':''}>Verzendadres</option>
-     <option value="montage" ${destination?.use!=='shipping'?'selected':''}>Montageadres</option></select>
-    <label class="visually-hidden" for="order-destination-select">Adres kiezen</label>
-    <select class="field" id="order-destination-select" data-order-destination-select ${editable?'':'disabled'}>
-     <option value="workshop" ${destination?.source==='workshop'?'selected':''}>${esc(workshopLabel)}</option>
-     <option value="" ${destination?.source!=='workshop'?'selected':''}>${esc(value)}</option></select>
-    ${sources[destination?.source]?`<p class="subtext">${esc(sources[destination.source])}</p>`:''}
-    ${editable?editAction('data-order-destination',header,'Verzend- of montageadres bewerken'):''}</div>
+   <div class="order-default-addresses">
+    ${orderAddressCard(header,'shipping',editable)}
+    ${orderAddressCard(header,'montage',editable)}
+   </div>
    <div><h3>Factuuradres orderklant</h3><label class="visually-hidden" for="order-invoice-select">Factuuradres</label>
     <select class="field" id="order-invoice-select" data-order-invoice-select disabled><option value="">${esc(addressText(billing)||'Nog niet beschikbaar')}</option></select>
     <p class="order-address-value" data-order-invoice-address>${esc(addressText(billing))}</p>
@@ -236,30 +229,31 @@ const OrderAddresses=(()=>{
    root.querySelector('[data-order-po-required]').textContent=po.needed?'Ja':'Nee';
    root.querySelector('[data-order-invoice-po]').textContent=po.po||'—';
    root.querySelector('[data-order-po-warning]').hidden=!po.missing;
-   const destination=saved(header),dSelect=root.querySelector('[data-order-destination-select]');
-   const selected=destination?.source==='customer'?String(destination.address?.id||''):destination?.source||'';
-   const options=Directory.addressChoices(data).filter(complete);
-   const placeholder=dSelect.querySelector?.('option[value=""]')?.textContent||'Kies een adres';
-   const shipping=(destination||initial(header,lines))?.use==='shipping';
-   const optionsHtml=shipping?Object.entries(shippingMethods).map(([key,label])=>choice(key,label,selected)).join(''):
-    choice('workshop',workshopLabel,selected);
-   const customerSelected=options.some(a=>String(a.id)===selected),methodSelected=shipping?Object.hasOwn(shippingMethods,selected):selected==='workshop';
-   dSelect.innerHTML=optionsHtml+choice('',customerSelected||methodSelected?'Kies een adres':placeholder,customerSelected||methodSelected?null:'')+
-    options.map(a=>addressOption(a,String(a.id)===selected)).join('')+
-    '<option value="mode:manual">Eenmalig handmatig…</option><option value="mode:relation">Bij andere relatie / klant…</option>';
-   dSelect.disabled=!editable;
+   const addresses=Directory.addressChoices(data).filter(complete);
+   for(const dSelect of root.querySelectorAll('[data-order-destination-select]')){
+    const use=dSelect.dataset.orderDestinationSelect,value=orderDestination(header,use);
+    const selected=value?.source==='customer'?'customer:'+String(value.address?.id||''):value?.source||'';
+    const methods=use==='shipping'?Object.entries(shippingMethods):[['workshop',workshopLabel]];
+    const choices=addresses.map(address=>['customer:'+String(address.id),addressText(address)]);
+    const options=[...methods,...choices];
+    const matched=options.some(([key])=>key===selected);
+    dSelect.innerHTML=choice('',matched?'Kies een adres':destinationText(value)||'Niet ingesteld',matched?null:'')+
+     options.map(([key,label])=>choice(key,label,selected)).join('')+
+     choice('mode:manual','Eenmalig handmatig…',null)+choice('mode:relation','Bij andere relatie / klant…',null);
+    dSelect.disabled=!editable;
+   }
   }catch{}
  }
 
  document.addEventListener('change',async event=>{
   const field=event.target,root=field.closest?.('[data-order-address-summary]'),data=summaryData.get(root);
-  if(clientMode||!root||!field.value||!field.matches?.('[data-order-contact-select],[data-order-invoice-select],[data-order-destination-select],[data-order-use-select]'))return;
+  if(clientMode||!root||!field.value||!field.matches?.('[data-order-contact-select],[data-order-invoice-select],[data-order-destination-select]'))return;
   const pickingWorkshop=field.matches('[data-order-destination-select]')&&field.value==='workshop';
   if(!data&&!pickingWorkshop)return;
   const header=(db.orderHeaders||[]).find(h=>String(h.orderNumber)===root.dataset.orderNumber);
   if(!header)return;
-  const use=root.querySelector('[data-order-use-select]').value;
-  if(field.matches('[data-order-destination-select]')&&field.value.startsWith('mode:'))return open(String(header.orderNumber),field.value.slice(5),use);
+  const use=field.dataset.orderDestinationSelect;
+  if(field.matches('[data-order-destination-select]')&&field.value.startsWith('mode:'))return open(String(header.orderNumber),use,field.value.slice(5));
   field.disabled=true;
   try{
    let entry;
@@ -271,14 +265,11 @@ const OrderAddresses=(()=>{
     const address=invoiceChoices(data).find(a=>billingKey(a)===field.value);
     if(!address)return;
     entry={action:'orderInvoiceAddressChanged',address};
-   }else if(field.matches('[data-order-use-select]')){
-    const selected=saved(header);
-    if(!selected||selected.source==='workshop'||Object.hasOwn(shippingMethods,selected.source))return open(String(header.orderNumber),'customer',use);
-    entry={action:'orderDestinationChanged',destination:{...selected,use}};
    }else{
-    const address=pickingWorkshop?null:Directory.addressChoices(data).find(a=>String(a.id)===field.value);
-    const selected=pickingWorkshop?destination('workshop','montage'):Object.hasOwn(shippingMethods,field.value)?destination(field.value,'shipping'):destination('customer',use,{},address,header.customerNumber);
-    entry={action:'orderDestinationChanged',destination:selected};
+    const address=field.value.startsWith('customer:')?Directory.addressChoices(data)
+     .find(a=>String(a.id)===field.value.slice(9)):null;
+    const source=address?'customer':field.value;
+    entry={action:'orderDestinationChanged',purpose:use,destination:destination(source,use,{},address,header.customerNumber)};
    }
    await recordChange(header,entry);
    if(root.isConnected)OrderConversion.show(header.orderNumber,{editable:true});
@@ -368,8 +359,8 @@ const OrderAddresses=(()=>{
  function mode(form){
   const session=sessions.get(form),source=select(form,'source').value;
   session.token=++sequence;session.addresses=[];
-  for(const name of ['purpose','picker','relation','manual','workshop'])form.querySelector('[data-address-'+name+']').hidden=
-   name==='purpose'?source==='workshop'||Object.hasOwn(shippingMethods,source):name==='picker'?!['customer','relation'].includes(source):source!==name;
+  for(const name of ['picker','relation','manual','workshop'])form.querySelector('[data-address-'+name+']').hidden=
+   name==='picker'?!['customer','relation'].includes(source):source!==name;
   if(source==='customer')loadAddresses(form,session.header.customerNumber);
   if(source==='relation'){
    form.querySelector('[data-relation-results]').innerHTML='';
@@ -377,18 +368,17 @@ const OrderAddresses=(()=>{
   }
  }
 
- function open(number,forcedSource,forcedUse){
+ function open(number,use,forcedSource){
   const header=(db.orderHeaders||[]).find(h=>String(h.orderNumber)===number);
-  if(clientMode||!header||Dossiers.inactive(header))return;
-  const original=saved(header),lines=(db.orders||[]).filter(o=>String(o.orderNumber||o.id.split('-')[0])===number);
-  const prev=original||initial(header,lines);
-  showModal('Verzend- of montageadres',`<form id="order-destination-form" class="box">
+  if(clientMode||!header||Dossiers.inactive(header)||!Object.hasOwn(purposes,use))return;
+  const prev=orderDestination(header,use);
+  const options={customer:sources.customer,manual:sources.manual,relation:sources.relation,
+   ...(use==='shipping'?shippingMethods:{workshop:sources.workshop})};
+  showModal(defaultLabel(use),`<form id="order-destination-form" class="box">
    <label><span class="label">Adres kiezen</span><select class="field" name="source">
-    ${Object.entries({...sources,...shippingMethods}).map(([key,label])=>`<option value="${key}" ${(forcedSource||prev?.source||'customer')===key?'selected':''}>${label}</option>`).join('')}
+    ${Object.entries({...options,none:'Geen standaardadres'}).map(([key,label])=>
+     choice(key,label,forcedSource||prev?.source||'customer')).join('')}
    </select></label>
-   <label data-address-purpose><span class="label">Gebruiken als</span><select class="field" name="use">
-    <option value="shipping" ${(forcedUse||prev?.use)==='shipping'?'selected':''}>Verzendadres</option>
-    <option value="montage" ${(forcedUse||prev?.use)!=='shipping'?'selected':''}>Montageadres</option></select></label>
    <p data-address-workshop hidden>${esc(addressText(workshop))}</p>
    <div data-address-relation hidden><label><span class="label">Andere relatie zoeken</span>
     <input class="field" data-order-relation-query autocomplete="off" placeholder="Klantnaam of klantnummer" value="${prev?.source==='relation'?esc(prev.relationshipName||prev.address?.name||''):''}"></label>
@@ -402,13 +392,13 @@ const OrderAddresses=(()=>{
     <button class="btn" type="button" data-return-existing-order="${esc(number)}">Terug naar order</button></div>
   </form>`,'Order '+number);
   const form=document.querySelector('#order-destination-form');
-  sessions.set(form,{header,initial:original,history:structuredClone(header.workflowHistory),addresses:[]});
+  sessions.set(form,{header,use,initial:prev,history:structuredClone(header.workflowHistory),addresses:[]});
   mode(form);
  }
 
  function destination(source,use,manual,selected,relationshipNumber){
   if(use==='shipping'&&Object.hasOwn(shippingMethods,source))return {source,use};
-  if(source==='workshop')return {source,use:'montage',address:{...workshop}};
+  if(use==='montage'&&source==='workshop')return {source,use,address:{...workshop}};
   if(!Object.hasOwn(sources,source)||!['shipping','montage'].includes(use))throw Error('Kies het soort adres.');
   if(source==='manual'){
    const address=snapshot(manual);
@@ -579,7 +569,7 @@ const OrderAddresses=(()=>{
   if(clientMode)return;
   const button=event.target.closest?.('[data-order-destination],[data-order-relation-pick]');
   if(!button)return;
-  if(button.dataset.orderDestination)return open(button.dataset.orderDestination);
+  if(button.dataset.orderDestination)return open(button.dataset.orderDestination,button.dataset.orderDestinationUse);
   const form=button.closest('form');
   form.querySelector('[data-order-relation-query]').value=button.textContent.trim();
   form.querySelector('[data-relation-results]').innerHTML='';
@@ -593,10 +583,11 @@ const OrderAddresses=(()=>{
   if(button.disabled)return;
   button.disabled=true;error.hidden=true;
   try{
-   const {header,history,addresses,relationshipNumber}=session,values=new FormData(form);
+   const {header,use,history,addresses,relationshipNumber}=session,values=new FormData(form);
    const selected=addresses.find(a=>String(a.id)===String(values.get('addressId')));
-   const entry={action:'orderDestinationChanged',at:new Date().toISOString(),
-    destination:destination(values.get('source'),Object.hasOwn(shippingMethods,values.get('source'))?'shipping':values.get('use'),Object.fromEntries(values),selected,relationshipNumber)};
+   const source=values.get('source');
+   const entry={action:'orderDestinationChanged',purpose:use,
+    destination:source==='none'?{source,use}:destination(source,use,Object.fromEntries(values),selected,relationshipNumber)};
    await recordChange(header,entry,history);
    if(current(form))OrderConversion.show(header.orderNumber,{editable:true});
    toast('Orderadres opgeslagen.');
@@ -604,5 +595,5 @@ const OrderAddresses=(()=>{
   finally{button.disabled=false;}
  });
 
- return {routeAddress,orderDestination,effectiveLineDestination,activityDestination,destinationText,lineAddressFields,readLineAddresses,travelDestination,workshopRouteAddress,info,hydrate,initial,saved,destination,draftPanel,mountDraft,draftCustomer,readDraft,lineDestination,contact,invoice,billingDetails,poDetails,missingPO,recordChange};
+ return {routeAddress,orderDestination,effectiveLineDestination,activityDestination,destinationText,lineAddressFields,readLineAddresses,travelDestination,workshopRouteAddress,info,hydrate,destination,draftPanel,mountDraft,draftCustomer,readDraft,lineDestination,contact,invoice,billingDetails,poDetails,missingPO,recordChange};
 })();
